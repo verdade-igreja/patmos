@@ -1654,6 +1654,7 @@ impl PatmosApp {
                 view::Intent::Reset => self.reset_presentation(ui.ctx()),
                 view::Intent::ToggleProjection => self.toggle_projection(),
                 view::Intent::Shortcuts => self.toggle_shortcuts(),
+                view::Intent::Search => self.open_find_any(ui.ctx()),
                 view::Intent::PreviousSlide => actions.push(Action::Command(Command::Previous)),
                 view::Intent::NextSlide => actions.push(Action::Command(Command::Next)),
                 // Opened above.

@@ -1334,6 +1334,7 @@ fn show_topic(
         input.library.is_some()
             || orders.is_some()
             || matches!(input.setup, Some(run_setup::Page::Templates(_))),
+        None,
         // The library's four topics are one page, titled "Biblioteca". The settings
         // topics are one page, titled "Configurações".
         &tr.t(if input.library.is_some() {
@@ -1439,18 +1440,37 @@ fn show_page(
             .map(|state| state.song.to_owned())
             .unwrap_or_default(),
     };
-    let framed = page::frame(ui, rect, metrics, tr, open, &title);
+    let can_undo = match open {
+        page::Page::Song => Some(input.song_page.as_ref().is_some_and(|state| state.can_undo)),
+        page::Page::TextLook => Some(
+            input
+                .text_models
+                .as_ref()
+                .is_some_and(|state| state.can_undo),
+        ),
+        _ => None,
+    };
+    let framed = match can_undo {
+        Some(can_undo) => page::frame_editing(ui, rect, metrics, tr, open, can_undo, &title),
+        None => page::frame(ui, rect, metrics, tr, open, &title),
+    };
     out.back = framed.back;
     if open == page::Page::Song {
         if let Some(state) = &input.song_page {
             out.song_page =
                 song_page::show(ui, framed.parts, framed.title_left, metrics, tr, state).intents;
+            if framed.undo {
+                out.song_page.push(song_page::Intent::Undo);
+            }
         }
         return out;
     }
     if open == page::Page::TextLook {
         if let Some(state) = &input.text_models {
             out.text_models = text_models::show(ui, framed.parts, metrics, tr, state).intents;
+            if framed.undo {
+                out.text_models.push(text_models::Intent::Undo);
+            }
         }
         return out;
     }

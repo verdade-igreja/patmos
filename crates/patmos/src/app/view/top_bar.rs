@@ -150,6 +150,8 @@ pub(crate) enum Intent {
     ToggleProjection,
     /// Ver → Atalhos, F1.
     Shortcuts,
+    /// The search of everything, Ctrl/Cmd+K.
+    Search,
     OpenTopic(Topic),
     /// "Anterior" in the bottom bar.
     PreviousSlide,
@@ -553,6 +555,13 @@ const SHORTCUT_RESET: usize = 5;
 /// Auto, the weighted button at the end of the row.
 const SHORTCUT_AUTO: usize = 6;
 
+/// The search of everything, first in the row, before the F keys.
+const SEARCH_KEY: &str = if cfg!(target_os = "macos") {
+    "⌘ K"
+} else {
+    "Ctrl K"
+};
+
 /// The shortcuts, left to right, in the order of their F keys. F2, F3 and F5 also have a second
 /// label; the strings here are the ones drawn while the flag is off.
 const SHORTCUT_KEYS: [&str; SHORTCUT_COUNT] = ["F2", "F3", "F4", "F5", "F6", "F8", "A"];
@@ -915,6 +924,33 @@ fn commands(
     row.set_clip_rect(rect.expand2(Vec2::new(pad, 0.0)));
     let mut auto_button = None;
     let clear_ink = row.theme().black_text;
+    let search = tr.t("shortcut-search");
+    let can_search = !state.recording;
+    let response = patmos_kit::command_key(
+        &mut row,
+        metrics,
+        "bottom-key-search",
+        patmos_kit::CommandKey {
+            key: SEARCH_KEY,
+            word: &search,
+            widest: &search,
+            tip: &tr.t(if can_search {
+                "tip-search"
+            } else {
+                "why-recording"
+            }),
+            on: false,
+            enabled: can_search,
+            warm: false,
+            height: rect.height() / metrics.scale,
+            word_ink: None,
+        },
+    );
+    if can_search && response.intent.is_some() {
+        out.intents.push(Intent::Search);
+    }
+    out.placed.push(response.rect);
+    row.add_space(metrics.space(patmos_kit::space::XS));
     for (index, spec) in specs.iter().enumerate().take(shown) {
         let (word, widest) = match index {
             SHORTCUT_TEXT => (

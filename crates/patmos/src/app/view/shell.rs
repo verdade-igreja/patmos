@@ -1345,7 +1345,10 @@ fn show_topic(
             || matches!(input.setup, Some(run_setup::Page::Templates(_))),
         match &input.setup {
             Some(run_setup::Page::Templates(state)) => Some(state.can_undo),
-            _ => input.settings.is_some().then_some(input.settings_can_undo),
+            _ => match &input.library {
+                Some(state) => state.can_undo,
+                None => input.settings.is_some().then_some(input.settings_can_undo),
+            },
         },
         // The library's four topics are one page, titled "Biblioteca". The settings
         // topics are one page, titled "Configurações".
@@ -1380,6 +1383,9 @@ fn show_topic(
         out.library_across = shown.across;
         out.library_searching = shown.searching;
         out.announce = shown.announce;
+        if framed.undo {
+            out.library.push(library::Intent::Undo);
+        }
         return out;
     }
     if let Some(run_setup::Page::Templates(state)) = &input.setup {

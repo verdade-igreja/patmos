@@ -7,6 +7,7 @@
 //! [`PatmosApp`] and the frame loop.
 
 mod announce;
+mod announce_undo;
 mod atlas;
 mod auto_mode;
 mod background;
@@ -569,6 +570,7 @@ pub struct PatmosApp {
     sound: sound::SoundSettings,
     /// "Desfazer" of the pages of Configurações.
     settings_undo: settings_undo::SettingsUndo,
+    announce_undo: Vec<announce_undo::Kept>,
     updates: updates::Updates,
     backup: backup::Backup,
     /// Address, token and church for reading Emet. The token stays in the library.
@@ -982,6 +984,7 @@ impl PatmosApp {
             output_watch: output_watch::OutputWatch::default(),
             sound,
             settings_undo: Default::default(),
+            announce_undo: Vec::new(),
             sound_dirty: false,
             audio_devices,
             parked: None,
@@ -3005,6 +3008,17 @@ impl PatmosApp {
         {
             let ctx = ui.ctx().clone();
             self.undo_setting(&ctx);
+            return;
+        }
+        if library_panel::library_topic(self.floating.topic())
+            == Some(view::RunLibrary::Announcements)
+            && self.floating.sheet().is_none()
+            && !self.announce_undo.is_empty()
+            && !ui.ctx().text_edit_focused()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            let ctx = ui.ctx().clone();
+            self.undo_announcement(&ctx);
             return;
         }
         if self.floating.floats() || ui.ctx().text_edit_focused() || self.field_before.is_some() {

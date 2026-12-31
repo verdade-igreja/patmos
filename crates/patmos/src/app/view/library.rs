@@ -164,6 +164,9 @@ pub(crate) struct State<'a> {
     pub as_list: bool,
     /// What "Tudo" is kept to: one collection, or one colour.
     pub only: Option<Only>,
+    /// "Desfazer" beside "Voltar": only Anúncios has it, and `true` when there is something
+    /// to give back.
+    pub can_undo: Option<bool>,
     /// The name of a new collection while it is typed.
     pub naming: Option<&'a str>,
     /// How many items "Adicionar" would add.
@@ -244,6 +247,8 @@ pub(crate) enum Intent {
     AsList(bool),
     /// Keep "Tudo" to a collection or a colour; `None` shows everything.
     Only(Option<Only>),
+    /// "Desfazer" of the announcement editor.
+    Undo,
     /// A collection chip; `None` is "Toda a mídia".
     Collection(Option<usize>),
     /// "+ Nova coleção": the name field opens in its place.
@@ -2201,6 +2206,7 @@ mod tests {
             by_name: false,
             as_list: false,
             only: None,
+            can_undo: None,
             naming: None,
             marked: 0,
             locked: false,

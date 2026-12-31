@@ -6693,3 +6693,26 @@ fn the_arrows_in_the_slides_change_nothing_on_air_and_enter_does() {
         assert!(after.is_some() && after != before, "one click {one_click}");
     }
 }
+
+#[test]
+fn programa_keeps_its_place_and_its_window_after_a_restart() {
+    use super::view::{ProgramaIntent as Intent, ProgramaPlace as Place};
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let library = patmos_library::Library::open(&path).expect("library");
+    let (mut app, _) = app_on(library);
+    assert_eq!(app.programa.place, Place::Panel);
+    app.toggle_flag(super::Flag::Panel);
+    app.apply_programa(vec![Intent::Place(Place::Under)]);
+    assert!(
+        app.ui.state.visibility.panel,
+        "choosing a minimized panel opens it"
+    );
+    app.apply_programa(vec![Intent::Window([40.0, 50.0, 400.0]), Intent::Released]);
+    app.flush_writes();
+    drop(app);
+
+    let restarted = restart(&path);
+    assert_eq!(restarted.programa.place, Place::Under);
+    assert_eq!(restarted.programa.window, Some([40.0, 50.0, 400.0]));
+}

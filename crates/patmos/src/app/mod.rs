@@ -502,6 +502,8 @@ pub struct PatmosApp {
     bg_search: String,
     /// Fundos fills the middle column. Memory only: a restart starts docked.
     bg_expanded: bool,
+    /// Where the operator put Programa.
+    programa: view::Programa,
     /// The player opened by "Pré-visualizar" on a background video.
     bg_preview: Option<backgrounds_panel::BackgroundPreview>,
     find_any: find_any::FindAny,
@@ -688,6 +690,14 @@ impl PatmosApp {
                 Err(err) => (TemplateStore::empty(), Some(library_notice(&tr, &err))),
             };
         let ui = ui_state::UiStore::load(&session.library, session.preview_mode);
+        let setting = |key| session.library.setting(key).ok().flatten();
+        let programa = view::Programa {
+            place: setting("ui_programa")
+                .map(|text| view::ProgramaPlace::parse(&text))
+                .unwrap_or_default(),
+            window: setting("ui_programa_window").and_then(|text| view::parse_window(&text)),
+            closed: false,
+        };
         let made_videos = backgrounds_panel::made_videos(&session.library);
         // Off by default: the output starts empty, and what was live at close stays off it.
         let resume = ui.state.resume_live;
@@ -933,6 +943,7 @@ impl PatmosApp {
             bg_lists: backgrounds_panel::BackgroundLists::default(),
             bg_search: String::new(),
             bg_expanded: false,
+            programa,
             bg_preview: None,
             find_any: find_any::FindAny::default(),
             used_fundo: None,
@@ -1485,6 +1496,7 @@ impl PatmosApp {
             notice_count: notice_count.as_deref(),
             add_in: add_in.as_deref(),
             fundo_side: fundo_side.as_ref(),
+            programa: self.programa,
             notice_action: notice_action.as_deref(),
             progress: progress
                 .as_ref()
@@ -1552,6 +1564,29 @@ impl PatmosApp {
             self.paint_live_in(ui, rect, false, true);
         }
         self.paint_song_pictures(ui, painted.song_pictures, song_chosen);
+        // The floating Programa goes over the pictures painted above.
+        let mut programa_asked = painted.programa;
+        if let Some(at) = painted.floating_programa {
+            let metrics = view::window_metrics(ui.max_rect().size(), self.ui.state.size);
+            let window = view::show_programa(
+                ui,
+                &at,
+                self.programa.window,
+                metrics,
+                &self.tr,
+                &input.monitors,
+            );
+            programa_asked.extend(window.intents);
+            if let Some(rect) = window.picture {
+                self.paint_live_in(ui, rect, true, projection_open);
+                let hidden = input.bar.projection_hidden;
+                let free = self.recording.is_none();
+                if view::show_projection(ui, rect, metrics, &self.tr, hidden, free) {
+                    projection_clicked = true;
+                }
+            }
+        }
+        self.apply_programa(programa_asked);
         let mut actions = Vec::new();
         for intent in &painted.live_rows {
             match *intent {
@@ -2018,9 +2053,13 @@ impl PatmosApp {
 
     fn toggle_flag(&mut self, flag: Flag) {
         match flag {
-            Flag::Panel => self.ui.state.visibility.panel = !self.ui.state.visibility.panel,
+            Flag::Panel => {
+                self.ui.state.visibility.panel = !self.ui.state.visibility.panel;
+                self.programa.closed = false;
+            }
             Flag::Live => {
                 self.ui.state.visibility.live_monitor = !self.ui.state.visibility.live_monitor;
+                self.programa.closed = false;
             }
             Flag::Graph => self.ui.state.visibility.graph = !self.ui.state.visibility.graph,
             Flag::Fundos => {
@@ -2029,6 +2068,31 @@ impl PatmosApp {
             }
         }
         // Written by `persist_ui` at the end of this frame.
+    }
+
+    /// Where Programa goes. A change is saved when it happens, a drag when it ends.
+    fn apply_programa(&mut self, intents: Vec<view::ProgramaIntent>) {
+        for intent in intents {
+            // Choosing a minimized panel opens it, or nothing would seem to happen.
+            if let view::ProgramaIntent::Place(place) = intent {
+                let visibility = self.ui.state.visibility;
+                if place == view::ProgramaPlace::Panel && !visibility.live_monitor {
+                    self.toggle_flag(Flag::Live);
+                } else if place == view::ProgramaPlace::Under && !visibility.panel {
+                    self.toggle_flag(Flag::Panel);
+                }
+            }
+            self.programa.apply(intent, self.ui.state.visibility);
+            if matches!(intent, view::ProgramaIntent::Window(_)) {
+                continue;
+            }
+            self.writer
+                .set_setting("ui_programa", self.programa.place.key().to_owned());
+            if let Some(window) = self.programa.window {
+                self.writer
+                    .set_setting("ui_programa_window", view::window_text(window));
+            }
+        }
     }
 
     fn toggle_preview(&mut self) {

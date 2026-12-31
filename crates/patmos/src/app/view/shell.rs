@@ -11,9 +11,10 @@
 //! middle column. The strip is not drawn then, and the right column goes back to full height.
 //! Recording keeps the strip.
 
-use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, Vec2};
 use patmos_library::Library;
 
+use super::programa::Shown;
 use super::{DESIGN_W, SizeChoice, window_metrics};
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, ThemeExt};
@@ -696,6 +697,8 @@ pub(crate) struct FrameIn<'a> {
     pub notice_count: Option<&'a str>,
     /// "Adicionar em <seção>", when what is open is outside the run order.
     pub add_in: Option<&'a str>,
+    /// Where the operator put Programa.
+    pub programa: super::programa::Programa,
     /// The look beside expanded Fundos.
     pub fundo_side: Option<&'a super::fundo::PluginsIn>,
     /// Label of the notice bar's action, when the notice has one.
@@ -775,6 +778,9 @@ pub(crate) struct FrameOut {
     /// "Cancelar" on the progress bar.
     pub progress_cancelled: bool,
     pub live_picture: Option<Rect>,
+    /// Programa floats: the caller draws the window after its own pictures.
+    pub floating_programa: Option<super::programa::Floating>,
+    pub programa: Vec<super::programa::Intent>,
     /// A row under Programa was clicked.
     pub live_rows: Vec<live_rows::Intent>,
     pub floating: Vec<floating::Intent>,
@@ -848,7 +854,10 @@ pub(crate) fn frame(
         page: centre.page || input.floating.topic().is_some(),
         ..centre
     };
-    let laid = layout(window, visibility, metrics, centre, input.floating.flags());
+    let mut laid = layout(window, visibility, metrics, centre, input.floating.flags());
+    let shown_programa = input.programa.shown(visibility);
+    let programa_header = super::programa::arrange(&mut laid, shown_programa, visibility, metrics);
+    let laid = laid;
     let flags = RegionFlags::from_busy(centre.busy);
     let mut top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
     let bottom = bottom_parts(&laid, metrics);
@@ -1037,7 +1046,14 @@ pub(crate) fn frame(
             &tr.t("floating-close"),
         )
     };
-    let theme = ui.theme();
+    let mut programa_asked = Vec::new();
+    if let Some(header) = programa_header {
+        ui.painter()
+            .rect_filled(laid.monitors, 0, ui.theme().surface.bg);
+        if monitors::show_minimize(ui, header, metrics, &tr.t("panel-minimize")) {
+            top.intents.push(top_bar::Intent::LiveMonitor);
+        }
+    }
     let live_picture = monitors::show(
         ui,
         laid.live_monitor,
@@ -1050,23 +1066,35 @@ pub(crate) fn frame(
         !matches!(input.bar.kind, top_bar::Kind::Nothing),
         input.bar.projection,
     );
-    if live_picture.is_some()
-        && monitors::show_minimize(ui, laid.live_monitor, metrics, &tr.t("panel-minimize"))
-    {
-        top.intents.push(top_bar::Intent::LiveMonitor);
+    if live_picture.is_some() {
+        let index = if shown_programa == Shown::Panel {
+            if monitors::show_minimize(ui, laid.live_monitor, metrics, &tr.t("panel-minimize")) {
+                top.intents.push(top_bar::Intent::LiveMonitor);
+            }
+            1
+        } else {
+            0
+        };
+        programa_asked.extend(super::programa::place_button(
+            ui,
+            laid.live_monitor,
+            metrics,
+            tr,
+            index,
+            shown_programa,
+        ));
+    }
+    if shown_programa == Shown::Under {
+        let line = ui.theme().border.subtle;
+        let slot = laid.live_monitor;
+        ui.painter()
+            .hline(slot.x_range(), slot.top(), Stroke::new(1.0, line));
+        ui.painter()
+            .vline(slot.right() - 0.5, slot.y_range(), Stroke::new(1.0, line));
     }
     if let Some(picture) = live_picture {
         // Outside the picture. A hairline control border when nothing is live.
-        let (outlined, stroke) = if live {
-            (
-                picture.expand(1.0),
-                Stroke::new(monitors::LIVE_STROKE, theme.emphasis),
-            )
-        } else {
-            (picture, Stroke::new(1.0, theme.border.control))
-        };
-        ui.painter()
-            .rect_stroke(outlined, 0, stroke, StrokeKind::Outside);
+        super::programa::outline(ui, picture, live);
     }
     let live_rows = if laid.live_rows.width() > 0.0 && laid.live_rows.height() > 0.0 {
         live_rows::show(ui, laid.live_rows, metrics, input.live_rows.as_ref())
@@ -1078,8 +1106,10 @@ pub(crate) fn frame(
     if laid.monitors.width() > 0.0 {
         let used = if laid.live_rows.height() > 0.0 {
             laid.live_rows.bottom()
-        } else {
+        } else if shown_programa == Shown::Panel {
             laid.live_monitor.bottom()
+        } else {
+            laid.monitors.bottom()
         };
         let gap = Rect::from_min_max(Pos2::new(laid.monitors.left(), used), laid.monitors.max);
         if gap.width() > 0.0 && gap.height() > 0.0 {
@@ -1200,6 +1230,28 @@ pub(crate) fn frame(
         }
         None => Vec::new(),
     };
+    let floating_programa = (shown_programa == Shown::Float).then(|| {
+        // Under the top bar and over the bottom one, and above a notice while there is one.
+        let noticed = input.notice.is_some_and(|text| !text.is_empty()) || input.progress.is_some();
+        let floor = if noticed {
+            laid.notice.top()
+        } else {
+            laid.bottom.top()
+        };
+        super::programa::Floating {
+            room: Rect::from_min_max(
+                Pos2::new(laid.window.left(), laid.top.bottom()),
+                Pos2::new(laid.window.right(), floor),
+            ),
+            home: Rect::from_min_max(
+                laid.centre.min,
+                Pos2::new(laid.centre.right(), floor.min(laid.centre.bottom())),
+            ),
+            right: visibility.live_monitor.then_some(laid.monitors),
+            left: visibility.panel.then_some(laid.panel),
+            live,
+        }
+    });
     FrameOut {
         find_any,
         intents: top.intents,
@@ -1210,6 +1262,8 @@ pub(crate) fn frame(
         notice_hovered,
         progress_cancelled,
         live_picture,
+        floating_programa,
+        programa: programa_asked,
         live_rows,
         floating: shown.intents,
         settings: {
@@ -3006,6 +3060,7 @@ mod tests {
             notice_count: None,
             add_in: None,
             fundo_side: None,
+            programa: Default::default(),
             notice_action: None,
             progress: None,
             monitors: super::monitors::State {

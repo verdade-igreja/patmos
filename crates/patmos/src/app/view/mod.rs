@@ -34,6 +34,7 @@ mod new_song;
 mod on_air;
 mod page;
 mod placeholder;
+mod programa;
 mod purpose;
 mod recording;
 mod run_order;
@@ -215,3 +216,7 @@ pub(crate) fn test_dropped_file(
     }
     std::sync::Arc::new(Dropped(path.into()))
 }
+pub(crate) use programa::{
+    Intent as ProgramaIntent, Place as ProgramaPlace, Programa, parse_window,
+    show as show_programa, window_text,
+};

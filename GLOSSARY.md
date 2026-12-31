@@ -43,6 +43,11 @@ A phone or tablet on the local network that controls the output, so someone else
 member, can choose a song and move through its slides.
 _Avoid_: Controller, companion app
 
+**Programa**:
+The picture in the operator's window of what the output shows now. It sits in the right panel,
+floats in a mini window, or goes under the run order.
+_Avoid_: Live monitor, live view
+
 **Preview**:
 A small monitor in the operator's window that shows a slide without putting it on the output.
 _Avoid_: Program, stage preview

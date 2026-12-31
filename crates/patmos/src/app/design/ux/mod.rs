@@ -12,6 +12,7 @@ pub(super) mod new_song;
 pub(super) mod new_song_built;
 pub(super) mod panels;
 mod pen;
+pub(super) mod programa_built;
 pub(super) mod ready;
 pub(super) mod ready_built;
 pub(super) mod search;

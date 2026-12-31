@@ -506,6 +506,7 @@ pub(super) fn draw_with(
         notice_count: None,
         add_in: None,
         fundo_side: None,
+        programa: Default::default(),
         progress: None,
         notice_action: None,
         monitors: MonitorState {

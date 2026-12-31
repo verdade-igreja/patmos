@@ -159,6 +159,7 @@ pub(super) fn paint(
         notice_count: None,
         add_in: None,
         fundo_side: None,
+        programa: Default::default(),
         progress: base.progress,
         notice_action: base.notice_action,
         monitors: base.monitors,

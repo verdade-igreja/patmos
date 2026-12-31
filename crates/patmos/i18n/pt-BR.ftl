@@ -893,6 +893,23 @@ run-remove-section-live = Um deles está no ar: ao tirar os itens, ele sai da te
 run-remove-section-only = Só a seção
 run-remove-section-items = Tirar também os itens
 run-locked-notice = O roteiro está travado. Destrave para mudar os itens.
+run-section-pin = Fixar em todos os roteiros
+run-section-unpin = Deixar de fixar
+run-section-fixed = Em todos os roteiros
+run-add-fixed = { $name } (fixa)
+run-remove-fixed-body = { $count ->
+    [0] Ela está em todos os roteiros.
+    [1] Ela está em todos os roteiros, com 1 item. As músicas, os slides e a mídia ficam na Biblioteca.
+   *[other] Ela está em todos os roteiros, com { $count } itens. As músicas, os slides e a mídia ficam na Biblioteca.
+}
+run-remove-fixed-live = O que está no ar sai da tela.
+run-remove-fixed-here = Só neste roteiro
+run-remove-fixed-everywhere = De todos os roteiros
+run-fixed-done = { $name } está em todos os roteiros
+run-unfixed-done = { $name } ficou só neste roteiro
+run-removed-here = { $name } saiu deste roteiro
+run-removed-everywhere = { $name } saiu de todos os roteiros
+run-fixed-locked = Mudou também no roteiro travado: { $name }
 undo = Desfazer
 undo-on-air = Este item está no ar
 run-removed = { $name } saiu do roteiro

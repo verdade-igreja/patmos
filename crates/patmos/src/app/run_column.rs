@@ -27,6 +27,8 @@ pub(in crate::app) enum RunPending {
     RemoveMany,
     /// Remove a section that has items: only its header, or the items too.
     RemoveSection(ItemId),
+    /// Remove a fixed section: from this run order, or from all of them.
+    RemoveFixed(ItemId),
     /// Close the run order while something is on air.
     Close,
     /// Slides asked to delete a deck that is on air.
@@ -51,6 +53,8 @@ pub(in crate::app) struct RunData {
     video_ends: Vec<Option<VideoEnd>>,
     air: Vec<Option<u64>>,
     special: Vec<bool>,
+    fixed: Vec<bool>,
+    pub(in crate::app) missing: Vec<(i64, String)>,
     autos: Vec<Option<RunAutoMenu>>,
     options: Vec<(i64, String)>,
     presets: Vec<(u32, String)>,
@@ -60,7 +64,7 @@ pub(in crate::app) struct RunData {
     count: String,
     locked: bool,
     can_close: bool,
-    confirm: Option<RunConfirm>,
+    pub(in crate::app) confirm: Option<RunConfirm>,
     pick: patmos_core::Pick<i64>,
     checks: Vec<(String, bool)>,
     projection: bool,
@@ -98,6 +102,7 @@ impl RunData {
                 },
                 air: self.air[index],
                 special: self.special[index],
+                fixed: self.fixed[index],
                 auto: self.autos[index],
             })
             .collect()
@@ -132,6 +137,7 @@ impl RunData {
             projection: self.projection,
             pick: &self.pick,
             one_open: self.one_open,
+            missing: &self.missing,
         }
     }
 }
@@ -177,6 +183,8 @@ impl super::PatmosApp {
             video_ends: Vec::new(),
             air: Vec::new(),
             special: Vec::new(),
+            fixed: Vec::new(),
+            missing: self.run_missing_fixed.clone(),
             autos: Vec::new(),
             options,
             presets,
@@ -202,6 +210,14 @@ impl super::PatmosApp {
                 RunPending::Close => RunConfirm::Close,
                 RunPending::RemoveLive(_) | RunPending::DeleteLiveDeck(_) => RunConfirm::RemoveLive,
                 RunPending::RemoveMany => RunConfirm::RemoveManyLive(self.run_pick.ids.len()),
+                RunPending::RemoveFixed(id) => {
+                    let items = self.section_items(id);
+                    RunConfirm::RemoveFixed {
+                        id: id.0,
+                        items: items.len(),
+                        live: self.live.is_some_and(|live| items.contains(&live)),
+                    }
+                }
                 RunPending::RemoveSection(id) => {
                     let items = self.section_items(id);
                     RunConfirm::RemoveSection {
@@ -272,6 +288,8 @@ impl super::PatmosApp {
             });
             data.special
                 .push(matches!(item, RunItem::Section(section) if section.special));
+            data.fixed
+                .push(matches!(item, RunItem::Section(section) if section.fixed));
             data.autos.push(match item {
                 RunItem::Section(section) if !section.special => {
                     let settings = self.section_settings(id);
@@ -311,6 +329,8 @@ impl super::PatmosApp {
             log::warn!("event checklist: {err}");
             Vec::new()
         });
+        drop(library);
+        self.reload_fixed();
     }
 
     /// Ticks, removes or adds a checklist item, then reads the list again. Not a run-order row,
@@ -429,6 +449,8 @@ impl super::PatmosApp {
                         self.run_pending = Some(RunPending::RemoveLive(id));
                     } else if self.run_locked {
                         self.notice = Some(self.tr.t("run-locked-notice"));
+                    } else if super::run_fixed::fixed_of(&self.items, id) == Some(id) {
+                        self.run_pending = Some(RunPending::RemoveFixed(id));
                     } else if !self.section_items(id).is_empty() {
                         self.run_pending = Some(RunPending::RemoveSection(id));
                     } else {
@@ -500,6 +522,11 @@ impl super::PatmosApp {
                         self.remove_item(id, ctx);
                     }
                     Some(RunPending::RemoveMany) => self.remove_chosen(ctx),
+                    Some(RunPending::RemoveFixed(id)) => {
+                        let name = self.run_item_name(id);
+                        let left = self.tr.t_args("run-removed-here", &[("name", name)]);
+                        self.remove_items(&[id], left, ctx);
+                    }
                     Some(RunPending::Close) => self.close_run_order(ctx),
                     Some(RunPending::DeleteLiveDeck(id)) => {
                         self.finish_delete_library_deck(id, ctx);
@@ -513,14 +540,31 @@ impl super::PatmosApp {
                     }
                     None => {}
                 },
-                RunIntent::ConfirmItemsToo => {
-                    if let Some(RunPending::RemoveSection(id)) = self.run_pending.take() {
+                RunIntent::ConfirmItemsToo => match self.run_pending.take() {
+                    Some(RunPending::RemoveSection(id)) => {
                         let mut ids = vec![id];
                         ids.extend(self.section_items(id));
                         let left = self.run_left(self.run_item_name(id));
                         self.remove_items(&ids, left, ctx);
                     }
+                    Some(RunPending::RemoveFixed(id)) => self.delete_fixed(id, ctx),
+                    _ => {}
+                },
+                RunIntent::Pin(id) => {
+                    if self.run_locked {
+                        self.notice = Some(self.tr.t("run-locked-notice"));
+                    } else {
+                        self.pin_section(ItemId(id));
+                    }
                 }
+                RunIntent::Unpin(id) => {
+                    if self.run_locked {
+                        self.notice = Some(self.tr.t("run-locked-notice"));
+                    } else {
+                        self.unpin_section(ItemId(id));
+                    }
+                }
+                RunIntent::PlaceFixed(id) => self.place_fixed(ItemId(id)),
                 RunIntent::ConfirmNo => self.run_pending = None,
             }
         }
@@ -643,8 +687,17 @@ impl super::PatmosApp {
     /// A new section after `after` and its items; with `None`, at the end.
     fn add_run_section(&mut self, after: Option<ItemId>) {
         let name = default_section_title(&self.tr, &self.items);
-        let at =
-            after.map(|section| super::library_panel::insert_index(&self.items, Some(section)));
+        let at = match after {
+            Some(section) => Some(super::library_panel::insert_index(
+                &self.items,
+                Some(section),
+            )),
+            // Before the fixed sections that close the run order, when something else comes
+            // before them.
+            None => (!super::run_fixed::only_fixed(&self.items))
+                .then(|| super::run_fixed::closing(&self.items))
+                .flatten(),
+        };
         self.remember_run();
         let added = lock_library(&self.library).add_section(self.event.id, &name, at);
         match added {
@@ -733,7 +786,7 @@ impl super::PatmosApp {
 }
 
 /// "Seção N" / "Section N" for the smallest free N in this roteiro.
-fn default_section_title(tr: &crate::i18n::Tr, items: &[RunItem]) -> String {
+pub(in crate::app) fn default_section_title(tr: &crate::i18n::Tr, items: &[RunItem]) -> String {
     let n = next_section_number(
         items.iter().filter_map(|item| match item {
             RunItem::Section(section) => Some((section.name.as_str(), section.special)),
@@ -887,6 +940,7 @@ mod tests {
             name: "Louvor".into(),
             auto: None,
             special: false,
+            fixed: false,
         });
         assert_eq!(kind_of(&section), RunKind::Section);
     }

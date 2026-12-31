@@ -887,6 +887,23 @@ run-remove-section-live = One of them is on air: removing the items takes it off
 run-remove-section-only = Section only
 run-remove-section-items = Remove the items too
 run-locked-notice = The run order is locked. Unlock it to change the items.
+run-section-pin = Keep in every run order
+run-section-unpin = Stop keeping in every one
+run-section-fixed = In every run order
+run-add-fixed = { $name } (in every one)
+run-remove-fixed-body = { $count ->
+    [0] It is in every run order.
+    [1] It is in every run order, with 1 item. The songs, slides and media stay in the Library.
+   *[other] It is in every run order, with { $count } items. The songs, slides and media stay in the Library.
+}
+run-remove-fixed-live = What is on air leaves the screen.
+run-remove-fixed-here = Only from this one
+run-remove-fixed-everywhere = From every run order
+run-fixed-done = { $name } is in every run order
+run-unfixed-done = { $name } is now only in this run order
+run-removed-here = { $name } left this run order
+run-removed-everywhere = { $name } left every run order
+run-fixed-locked = Also changed in the locked run order: { $name }
 undo = Undo
 undo-on-air = This item is on air
 run-removed = { $name } left the run order

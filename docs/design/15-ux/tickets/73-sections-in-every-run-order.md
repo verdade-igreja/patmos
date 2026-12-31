@@ -1,6 +1,6 @@
 # 73 A section that is in every roteiro
 
-Status: open
+Status: built
 Priority: P2
 Size: L
 Blocked by: 04, 71
@@ -53,3 +53,33 @@ The recommendations were accepted with the drafts:
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+Choices made where the ticket and the references said nothing:
+
+- Data: `items.event_id` may be empty. A fixed section's header and items are rows no event owns;
+  each run order holds one row of kind `fixed` with its place. The migration only rebuilds the table.
+- "From today on" includes today and the free run order (no name). A locked run order is not given a
+  newly fixed section. "Deixar de fixar" and "De todos os roteiros" do take it from locked ones, and
+  the notice names them.
+- Fixing: an ordinary section of the same name in another run order is replaced when all it holds is
+  also in the fixed one, so nothing shows twice. Otherwise both stay.
+- An item added with no section chosen never falls into a fixed section that closes the run order:
+  it goes before them. In a run order with only fixed sections, a new section is made for it. A new
+  section also goes before the closing fixed ones.
+- Dragging or moving an item into a fixed section puts it in every run order; moving it out takes it
+  from all of them. A fixed section moves whole, and only between other sections.
+- A run template saved from a run order keeps the names of its fixed sections.
+- A slide deck in a fixed section is one item everywhere, so editing it offers no "Só neste roteiro".
+- The notice about a locked run order follows changes that are a run-order undo step (add, remove,
+  move, rename, pin). Editing the slides of a deck or a section's autoplay does not say it.
+
+Look, against `reference/ux-fixed-*` (`scripts/view-screenshots.sh ux-fixed-built`), differences:
+
+- The header menu is today's: "Autoplay da seção…" first under a line, then "Renomear", the pin
+  entry, "Subir", "Descer" and "Tirar" (the draft has "Remover…").
+- The dialog's title says "Tirar a seção", as ticket 71's does today.
+- The column is today's: "Seções" head with "+ Seção", names in capitals, a "⋯" on every row and an
+  "Adicionar" row under each section. The top and bottom bars are today's too ("NO AR", key order).
+

@@ -112,6 +112,7 @@ fn registry() -> &'static [Screen] {
         ux::fundos::SCREEN,
         ux::fundos_built::SCREEN,
         ux::fixed::SCREEN,
+        ux::fixed_built::SCREEN,
         ux::fit::SCREEN,
         ux::library::SCREEN,
     ]

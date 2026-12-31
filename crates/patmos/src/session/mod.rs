@@ -14,7 +14,7 @@ use patmos_library::{ImportMode, ImportProblem, ImportReport, Library, LibraryEr
 
 use crate::i18n::Tr;
 
-pub use live::{deleting_ends_live, kept_selection, removing_ends_live};
+pub use live::{deleting_ends_live, kept_selection};
 pub use recovery::{
     CrashLive, CrashOffer, RestoredLive, Session, database_path, load_session, startup_message,
 };
@@ -257,7 +257,7 @@ mod tests {
         RecoveryNotice, Selection, activate, chip_row, database_path, default_event_name,
         deleting_ends_live, export_file_name, format_event_date, import_and_report, iso_date,
         kept_selection, load_session, node_target, pointer_effect, preview_of_detour,
-        preview_of_row, preview_picture, recover, removing_ends_live, startup_message,
+        preview_of_row, preview_picture, recover, startup_message,
     };
     use crate::i18n::Tr;
 
@@ -1026,10 +1026,6 @@ mod tests {
     fn only_the_live_item_or_its_song_ends_the_output() {
         let live = ItemId(2);
         let other = ItemId(3);
-        assert!(removing_ends_live(Some(live), live));
-        assert!(!removing_ends_live(Some(live), other));
-        assert!(!removing_ends_live(None, live));
-
         let song = SongId(7);
         let items = vec![
             RunItem::Song(Item {

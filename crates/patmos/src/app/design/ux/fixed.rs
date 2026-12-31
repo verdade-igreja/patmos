@@ -4,7 +4,7 @@ use eframe::egui::{self, Rect, Vec2};
 use patmos_kit::{Icon, TextRole, radius, size, space};
 
 use super::super::Screen;
-use super::pen::{Bar, DESIGN, HEAD_H, Pen, Row, bottom_bar, middle, say, window};
+use super::pen::{Bar, DESIGN, HEAD_H, Parts, Pen, Row, bottom_bar, middle, say, window};
 use super::service::{FOLDED_H, fundos, live_rows, lyrics, song_centre};
 
 pub(in crate::app::design) const SCREEN: Screen = Screen {
@@ -17,23 +17,29 @@ pub(in crate::app::design) const SCREEN: Screen = Screen {
 const LIVE: usize = 2;
 const ROW_H: f32 = 35.0;
 
+/// The window around the run order, the same in the draft and in the built screen.
+pub(super) fn around(pen: &mut Pen<'_>, parts: &Parts, lang: &str) {
+    let song = lyrics(lang);
+    let strip = pen.m.px(FOLDED_H);
+    let (mut centre, mut right) = (parts.centre, parts.right);
+    centre.max.y -= strip;
+    right.max.y -= strip;
+    song_centre(pen, centre, &song, LIVE, Some(LIVE + 1), false, lang);
+    live_rows(pen, right, &song, LIVE, Some(LIVE + 1), lang);
+    let below = Rect::from_min_max(
+        centre.left_bottom(),
+        egui::Pos2::new(parts.window.right(), parts.bottom.top()),
+    );
+    fundos(pen, below, false, lang);
+    bottom_bar(pen, parts, lang, Bar::at(parts.left.right()));
+}
+
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let (parts, m) = window(ui, lang, true);
     let mut pen = Pen { ui, m };
     let theme = pen.theme();
     let song = lyrics(lang);
-    let strip = m.px(FOLDED_H);
-    let (mut centre, mut right) = (parts.centre, parts.right);
-    centre.max.y -= strip;
-    right.max.y -= strip;
-    song_centre(&mut pen, centre, &song, LIVE, Some(LIVE + 1), false, lang);
-    live_rows(&mut pen, right, &song, LIVE, Some(LIVE + 1), lang);
-    let below = Rect::from_min_max(
-        centre.left_bottom(),
-        egui::Pos2::new(parts.window.right(), parts.bottom.top()),
-    );
-    fundos(&mut pen, below, false, lang);
-    bottom_bar(&mut pen, &parts, lang, Bar::at(parts.left.right()));
+    around(&mut pen, &parts, lang);
 
     let list = Rect::from_min_max(
         parts.left.min + Vec2::new(1.0, m.px(HEAD_H)),

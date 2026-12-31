@@ -199,7 +199,9 @@ impl PatmosApp {
             let at = self
                 .live
                 .and_then(|live| self.items.iter().position(|item| item.id() == live))?;
-            section_of(&self.items, at).filter(|id| has(*id))
+            // Not a fixed one unless chosen: the song would be in every run order.
+            section_of(&self.items, at)
+                .filter(|id| has(*id) && super::run_fixed::fixed_of(&self.items, *id).is_none())
         });
         if self.page == Some(view::Page::NewSong) {
             return;
@@ -386,9 +388,7 @@ impl PatmosApp {
             library
                 .add_item_version(self.event.id, song, version)
                 .and_then(|item| {
-                    if at < self.items.len() {
-                        library.move_item(item, at)?;
-                    }
+                    library.move_item(item, at)?;
                     Ok(item)
                 })
         };
@@ -430,9 +430,7 @@ impl PatmosApp {
                     return Ok((id, None));
                 }
                 let item = library.add_item_version(self.event.id, id, None)?;
-                if at < self.items.len() {
-                    library.move_item(item, at)?;
-                }
+                library.move_item(item, at)?;
                 Ok((id, Some(item)))
             })
         };

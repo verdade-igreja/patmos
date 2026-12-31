@@ -694,7 +694,7 @@ fn delete_empty_decks(conn: &rusqlite::Connection) -> Result<(), LibraryError> {
         let mut stmt = conn
             .prepare(
                 "SELECT DISTINCT event_id FROM items
-                 WHERE kind = 'deck'
+                 WHERE kind = 'deck' AND event_id IS NOT NULL
                    AND NOT EXISTS (
                      SELECT 1 FROM deck_slides WHERE deck_id = items.deck_id
                    )",
@@ -725,8 +725,8 @@ fn delete_empty_decks(conn: &rusqlite::Connection) -> Result<(), LibraryError> {
     )
     .map_err(sqlite)?;
     for event in events {
-        let ids = super::item_ids(conn, event)?;
-        super::write_positions(conn, &ids)?;
+        let ids = super::fixed::flat_ids(conn, event)?;
+        super::fixed::store_flat(conn, event, &ids)?;
     }
     Ok(())
 }

@@ -94,6 +94,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 },
                 air: None,
                 special: false,
+                fixed: false,
                 auto: None,
             })
             .collect();

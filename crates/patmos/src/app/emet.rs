@@ -755,6 +755,13 @@ impl PatmosApp {
         }
         let mut added = 0;
         let mut refused = None;
+        // With only fixed sections there, the songs get a section of the run order's own.
+        if !missing.is_empty() && super::run_fixed::only_fixed(&items) {
+            let name = super::run_column::default_section_title(&self.tr, &items);
+            if let Err(err) = lock_library(&self.library).add_section(run, &name, None) {
+                refused = Some(library_notice(&self.tr, &err));
+            }
+        }
         for song in &missing {
             match lock_library(&self.library).add_item(run, *song) {
                 Ok(_) => added += 1,

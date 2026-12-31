@@ -209,6 +209,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             },
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         })
         .collect();
@@ -327,6 +328,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             projection: true,
             pick: &crate::app::view::RUN_NO_PICK,
             one_open: true,
+            missing: &[],
         },
         open_item: live.then_some(1),
         song,

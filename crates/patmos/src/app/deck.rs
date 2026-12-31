@@ -381,7 +381,7 @@ impl PatmosApp {
                         });
                     }
                 }
-            } else if crate::deck::is_image_file(path) {
+            } else if crate::deck::is_deck_file(path) {
                 images.push(path.clone());
             } else if is_video_file(path) {
                 video = true;

@@ -1,6 +1,6 @@
 # 57 Open a PDF as a deck
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 50, 53
@@ -29,3 +29,13 @@ Conversion runs off the window thread (docs/speed.md §1 and §6) and shows its 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- PDF library: `hayro` 0.10 (MIT or Apache-2.0), all Rust. Nothing to install on Linux, Mac or Windows, and no C library to bundle. PDFium was the other choice; it needs a binary per system shipped with Patmos.
+- A page is drawn on white to fit 1920×1080, in its own shape.
+- A PDF picked for a deck or dropped on the run order or the library becomes a deck named after the file; dropped into an open deck it adds its pages; on a Fundos collection each page joins the collection. The PDF stays where it was.
+- Progress is per page and can be cancelled (ticket 50); the pages done stay.
+- A broken page stops there: the pages before it stay and a message says the PDF is damaged.
+- `.ppt`, `.pptx`, `.pps`, `.odp` and `.key` get "Exporte como PDF…".
+- Not measured: stutter of the live output during a conversion (no window was opened). The drawing runs on the import thread, one page at a time.

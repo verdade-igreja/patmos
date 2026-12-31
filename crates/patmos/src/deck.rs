@@ -29,6 +29,16 @@ pub(crate) fn is_image_file(path: &Path) -> bool {
         })
 }
 
+/// A file a deck can be made of: an image, or a PDF, which gives one image per page.
+pub(crate) fn is_deck_file(path: &Path) -> bool {
+    is_image_file(path) || crate::pdf::is_pdf(path)
+}
+
+/// What the deck pickers offer.
+pub(crate) const DECK_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "heic", "heif", "bmp", "gif", "pdf",
+];
+
 /// The folder's own name. Empty when the path has none.
 pub(crate) fn deck_name_from_folder(folder: &Path) -> String {
     folder
@@ -58,7 +68,7 @@ pub(crate) fn gather_paths(paths: &[PathBuf]) -> ImagePick {
         if !path.is_file() {
             continue;
         }
-        if is_image_file(path) {
+        if is_deck_file(path) {
             images.push(path.clone());
         } else {
             skipped += 1;
@@ -77,7 +87,7 @@ pub(crate) fn gather_folder(folder: &Path) -> std::io::Result<ImagePick> {
         if !path.is_file() {
             continue;
         }
-        if is_image_file(&path) {
+        if is_deck_file(&path) {
             images.push(path);
         } else {
             skipped += 1;

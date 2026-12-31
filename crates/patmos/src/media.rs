@@ -17,7 +17,7 @@ pub(crate) const THUMB_PX: u32 = 160;
 /// Extensions the import dialog offers. The library accepts this same list.
 pub(crate) const MEDIA_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "heic", "heif", "bmp", "gif", "mp4", "mov", "mkv", "webm", "m4v",
-    "avi",
+    "avi", "pdf",
 ];
 
 /// `30_000` is `0:30`. Minutes are the whole duration; seconds are always two digits.

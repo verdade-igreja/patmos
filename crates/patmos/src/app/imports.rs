@@ -23,6 +23,7 @@ use crate::session::{ImportWords, Selection};
 use super::library_panel::Pick;
 use super::sidebar::media::file_label;
 use super::{library_notice, lock_library};
+use crate::pdf::{self, PdfError};
 
 /// Files that go to the same place.
 pub(in crate::app) struct Batch {
@@ -91,6 +92,14 @@ struct Stored {
     deck: Option<String>,
 }
 
+/// Why a file did not come in.
+enum Failure {
+    Library(LibraryError),
+    Pdf(PdfError),
+    /// A PowerPoint or the like.
+    Presentation,
+}
+
 /// The file being imported now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::app) struct Step {
@@ -112,7 +121,7 @@ enum Done {
     Media {
         stored: Vec<Stored>,
         /// The first file that failed, and why.
-        failed: Option<(String, LibraryError)>,
+        failed: Option<(String, Failure)>,
         stopped: Option<Stopped>,
         ask: Ask,
     },
@@ -273,10 +282,33 @@ fn worker(
                             break;
                         }
                         at += 1;
-                        match Library::import_media_shared(library, path) {
-                            Ok(id) => ids.push(id),
-                            Err(err) => {
-                                failed.get_or_insert((file_label(path), err));
+                        if pdf::is_presentation(path) {
+                            failed.get_or_insert((file_label(path), Failure::Presentation));
+                        } else if pdf::is_pdf(path) {
+                            let pages = import_pdf(library, path, &step);
+                            if let Some(failure) = pages.failed {
+                                failed.get_or_insert((file_label(path), failure));
+                            }
+                            if let Some((done, total)) = pages.stopped {
+                                stopped = Some(Stopped { done, total });
+                            }
+                            // Picked as a deck, its pages join that deck; else it is its own.
+                            if batch.deck.is_some() {
+                                ids.extend(pages.ids);
+                            } else if !pages.ids.is_empty() {
+                                stored.push(Stored {
+                                    ids: pages.ids,
+                                    deck: path
+                                        .file_stem()
+                                        .map(|stem| stem.to_string_lossy().into_owned()),
+                                });
+                            }
+                        } else {
+                            match Library::import_media_shared(library, path) {
+                                Ok(id) => ids.push(id),
+                                Err(err) => {
+                                    failed.get_or_insert((file_label(path), Failure::Library(err)));
+                                }
                             }
                         }
                     }
@@ -335,6 +367,59 @@ pub(in crate::app) fn unsupported(tr: &crate::i18n::Tr, file: &str) -> String {
     match ext {
         Some(ext) => tr.t_args("notice-media-unsupported", &[("ext", format!(".{ext}"))]),
         None => tr.t("error-unsupported-media"),
+    }
+}
+
+/// What came of one PDF.
+#[derive(Default)]
+struct Pages {
+    ids: Vec<MediaId>,
+    failed: Option<Failure>,
+    /// Pages done and in all, when the operator cancelled.
+    stopped: Option<(usize, usize)>,
+}
+
+/// Draws each page of the PDF at `path` and stores it as an image. `step` reports the page and
+/// says whether to go on.
+fn import_pdf(
+    library: &Mutex<Library>,
+    path: &Path,
+    step: &impl Fn(usize, usize, &Path) -> bool,
+) -> Pages {
+    let mut pages = Pages::default();
+    let dir = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(err) => {
+            pages.failed = Some(Failure::Library(LibraryError::Io(err)));
+            return pages;
+        }
+    };
+    let mut stopped = None;
+    let mut ids = Vec::new();
+    let mut failed = None;
+    let drawn = pdf::draw(
+        path,
+        dir.path(),
+        |at, total| {
+            let go = step(at, total, path);
+            if !go {
+                stopped = Some((at - 1, total));
+            }
+            go
+        },
+        |page| match Library::import_media_shared(library, &page) {
+            Ok(id) => ids.push(id),
+            Err(err) => failed = Some(Failure::Library(err)),
+        },
+    );
+    if let Err(err) = drawn {
+        // The pages before the bad one stay, as with a cancel.
+        failed = Some(Failure::Pdf(err));
+    }
+    Pages {
+        ids,
+        failed,
+        stopped,
     }
 }
 
@@ -453,14 +538,22 @@ impl super::PatmosApp {
     fn finish_media_import(
         &mut self,
         stored: Vec<Stored>,
-        failed: Option<(String, LibraryError)>,
+        failed: Option<(String, Failure)>,
         ask: Ask,
         ctx: &egui::Context,
     ) {
         // What follows may replace this with a reason of its own.
         self.notice = match failed {
-            Some((file, LibraryError::UnsupportedMedia)) => Some(unsupported(&self.tr, &file)),
-            Some((file, error)) => {
+            Some((_, Failure::Presentation)) => Some(self.tr.t("notice-presentation")),
+            Some((_, Failure::Pdf(PdfError::Password))) => Some(self.tr.t("notice-pdf-password")),
+            Some((file, Failure::Pdf(PdfError::Broken))) => {
+                Some(self.tr.t_args("notice-pdf-broken", &[("file", file)]))
+            }
+            Some((_, Failure::Pdf(PdfError::Disk))) => Some(self.tr.t("error-file")),
+            Some((file, Failure::Library(LibraryError::UnsupportedMedia))) => {
+                Some(unsupported(&self.tr, &file))
+            }
+            Some((file, Failure::Library(error))) => {
                 let why = library_notice(&self.tr, &error);
                 Some(
                     self.tr
@@ -475,6 +568,10 @@ impl super::PatmosApp {
         }
         let mut picks = Vec::new();
         let mut left_out = false;
+        let flat = matches!(
+            ask.after,
+            After::AppendToDeck { .. } | After::AddToPlaylist { .. }
+        );
         for Stored { mut ids, deck } in stored {
             // A moving GIF picked with pictures came in as a video: a deck holds pictures only.
             if deck.is_some() || matches!(ask.after, After::AppendToDeck { .. }) {
@@ -486,7 +583,7 @@ impl super::PatmosApp {
                 });
                 left_out |= ids.len() < picked;
             }
-            match deck {
+            match deck.filter(|_| !flat) {
                 Some(_) if ids.is_empty() => {}
                 Some(name) => picks.push(Pick::Deck(DeckEntry {
                     id: patmos_library::DeckId(0),
@@ -498,6 +595,9 @@ impl super::PatmosApp {
         }
         if left_out {
             self.notice = Some(self.tr.t("drop-deck-video"));
+        }
+        if matches!(ask.after, After::Stay) {
+            self.keep_decks(&picks);
         }
         if picks.is_empty() || matches!(ask.after, After::Stay) {
             return;
@@ -551,6 +651,21 @@ impl super::PatmosApp {
                     .collect();
                 self.append_to_deck(item, ids, ctx);
             }
+        }
+    }
+
+    /// Decks that go into no run order stay in the library's Slides.
+    fn keep_decks(&mut self, picks: &[Pick]) {
+        let mut made = false;
+        for pick in picks {
+            let Pick::Deck(deck) = pick else { continue };
+            match lock_library(&self.library).create_deck(&deck.name, &deck.images) {
+                Ok(_) => made = true,
+                Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            }
+        }
+        if made {
+            self.refresh_library_lists();
         }
     }
 
@@ -694,6 +809,54 @@ mod tests {
         app.finish_imports();
         assert_eq!(app.items.len(), rows + 1);
         assert!(app.notice.as_deref().unwrap().contains("sumiu.png"));
+    }
+
+    #[test]
+    fn a_pdf_becomes_a_deck_wherever_it_is_dropped() {
+        let (mut app, _, _) = two_songs();
+        let rows = app.items.len();
+        let dir = tempfile::tempdir().unwrap();
+        let sermon = dir.path().join("sermao.pdf");
+        std::fs::write(&sermon, crate::pdf::sample(&[(640, 480), (1280, 720)])).unwrap();
+        app.drop_on_run_order(std::slice::from_ref(&sermon), None);
+        app.finish_imports();
+        assert_eq!(app.items.len(), rows + 1);
+        assert!(matches!(
+            &app.items[rows],
+            RunItem::Deck(deck) if deck.images.len() == 2 && deck.name == "sermao"
+        ));
+        assert_eq!(app.notice, None);
+        assert!(sermon.is_file(), "the PDF stays where it was");
+
+        // Dropped on the library it is a deck in Slides, in no run order.
+        let other = dir.path().join("avisos.pdf");
+        std::fs::write(&other, crate::pdf::sample(&[(300, 300)])).unwrap();
+        app.take_files(vec![other]);
+        app.finish_imports();
+        assert_eq!(app.items.len(), rows + 1);
+        let decks = lock_library(&app.library).decks().unwrap();
+        assert!(decks.iter().any(|deck| deck.name == "avisos"), "{decks:?}");
+    }
+
+    #[test]
+    fn a_powerpoint_and_a_locked_pdf_say_what_to_do() {
+        let (mut app, _, _) = two_songs();
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes, key) in [
+            ("sermao.pptx", b"x".to_vec(), "notice-presentation"),
+            (
+                "senha.pdf",
+                crate::pdf::sample_locked(),
+                "notice-pdf-password",
+            ),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            app.take_files(vec![path]);
+            app.finish_imports();
+            assert_eq!(app.notice.take(), Some(app.tr.t(key)), "{name}");
+        }
+        assert!(app.media.is_empty());
     }
 
     #[test]

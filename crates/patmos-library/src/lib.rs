@@ -1580,6 +1580,22 @@ impl Library {
         Ok(id)
     }
 
+    /// A deck in the library alone, in no run order. The same name and images as a stored deck
+    /// give that one back.
+    pub fn create_deck(&mut self, name: &str, images: &[MediaId]) -> Result<DeckId, LibraryError> {
+        if images.is_empty() {
+            return Err(LibraryError::EmptyDeck);
+        }
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        require_images(&tx, images)?;
+        let deck = match matching_deck(&tx, name, images)? {
+            Some(id) => id,
+            None => insert_deck(&tx, name, images, &[])?,
+        };
+        tx.commit().map_err(sqlite)?;
+        Ok(deck)
+    }
+
     /// Appends a run-order item that points at library deck `deck`.
     pub fn add_library_deck(
         &mut self,

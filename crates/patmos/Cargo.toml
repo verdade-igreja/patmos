@@ -27,6 +27,8 @@ winit.workspace = true
 qrcode.workspace = true
 if-addrs.workspace = true
 image.workspace = true
+hayro = "0.10"
+tempfile.workspace = true
 clap.workspace = true
 log.workspace = true
 env_logger.workspace = true
@@ -52,7 +54,6 @@ rfd = { workspace = true }
 rusqlite.workspace = true
 patmos-kit = { path = "../patmos-kit", features = ["scroll-probe"] }
 fluent-syntax.workspace = true
-tempfile.workspace = true
 tiny_http.workspace = true
 
 # Icon and version info in the Windows exe. Host-only: build.rs skips it elsewhere.

@@ -91,7 +91,8 @@ The text shown on the output at one time. A section holds one or more slides.
 _Avoid_: Page, screen, frame
 
 **Deck**:
-A run-order item that shows a sequence of images, such as the announcements, one at a time.
+A run-order item that shows a sequence of images, such as the announcements, one at a time. A PDF
+becomes one, an image per page.
 _Avoid_: Slideshow, presentation, slides
 
 **Deck image**:

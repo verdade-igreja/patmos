@@ -24,6 +24,7 @@ mod media;
 mod monitors;
 mod operator;
 mod output;
+mod pdf;
 mod reveal;
 mod session;
 mod slide_fonts;

@@ -38,3 +38,7 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
   folder of lyrics keeps its own entry, since a file dialog cannot pick files and folders at once.
   A file Patmos cannot read is told by its type (".xyz"), not by its name. Media brought this way
   still joins the run order, as before.
+- 2026-12-31, look at the open menu (1080 and 510, pt-BR) beside `library-new-create`: names are
+  bold now. Left different, on purpose: six entries, not five (two for slides, one for a lyrics
+  folder, no "Fundo animado" until 04), and some of the lines under the names are worded otherwise.
+  No entry is lit when it opens. The menu fits at 510.

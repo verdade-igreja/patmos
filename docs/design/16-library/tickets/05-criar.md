@@ -48,3 +48,5 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
   960x510, wall and list, in both languages (menus closed).
 - 2026-12-31: a new announcement is scrolled to on Anúncios, where it is chosen for editing, and a
   search that would hide it is cleared.
+- 2026-12-31: "Criar" has "Fundo animado" (second entry, seven in all). It opens the same editor as
+  "Novo fundo" in the strip, and a look saved there is chosen on "Tudo" when the editor closes.

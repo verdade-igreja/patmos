@@ -274,6 +274,8 @@ pub(crate) enum Intent {
     /// What the song beside the list asked for.
     Preview(song_detail::Intent),
     /// "+ Novo anúncio": creates one and chooses it.
+    /// The editor on a new fundo animado, as "Novo fundo" in the Fundos strip.
+    NewLook,
     NewAnnounce,
 }
 
@@ -923,13 +925,19 @@ fn create_menu(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, out: &mut Out
 }
 
 /// The entries of "Criar", in the order of the menu.
-fn creations() -> [(Icon, &'static str, &'static str, Vec<Intent>); 6] {
+fn creations() -> [(Icon, &'static str, &'static str, Vec<Intent>); 7] {
     [
         (
             Icon::MusicNote,
             "lib-make-song",
             "lib-make-song-hint",
             vec![Intent::NewSong],
+        ),
+        (
+            Icon::Waves,
+            "lib-make-look",
+            "lib-make-look-hint",
+            vec![Intent::NewLook],
         ),
         (
             Icon::SquaresFour,

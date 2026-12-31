@@ -368,7 +368,7 @@ impl PatmosApp {
         };
         match stored {
             Ok(version) => self.add_known_song(target, song, Some(version), ctx),
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -395,7 +395,7 @@ impl PatmosApp {
         match result {
             Ok(item) => {
                 if let Err(err) = self.reload_lists() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.refresh_library_lists();
                 self.close_page();
@@ -404,7 +404,7 @@ impl PatmosApp {
             }
             Err(err) => {
                 self.forget_run();
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }
@@ -416,7 +416,7 @@ impl PatmosApp {
         };
         let song = page.model(&self.tr);
         if let Err(err) = song.validate() {
-            self.notice = Some(song_problem_text(&self.tr, &err));
+            self.notice.problem(song_problem_text(&self.tr, &err));
             return;
         }
         let at = add_index(&self.items, page.target, self.live);
@@ -439,7 +439,7 @@ impl PatmosApp {
         match result {
             Ok((id, item)) => {
                 if let Err(err) = self.reload_lists() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.refresh_library_lists();
                 self.close_page();
@@ -453,7 +453,7 @@ impl PatmosApp {
                 if add {
                     self.forget_run();
                 }
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }

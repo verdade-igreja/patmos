@@ -438,8 +438,8 @@ impl PatmosApp {
             return;
         }
         let message = library_notice(&self.tr, &err);
-        if self.notice.as_ref() != Some(&message) {
-            self.notice = Some(message);
+        if self.notice.as_deref() != Some(message.as_str()) {
+            self.notice.problem(message);
         }
     }
 }

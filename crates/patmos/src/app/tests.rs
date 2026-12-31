@@ -2006,7 +2006,7 @@ fn a_video_card_goes_on_air_from_the_start_and_enter_selects_first() {
 
     app.preview_mode = true;
     app.preview = None;
-    app.notice = None;
+    app.notice.clear();
     assert_eq!(app.live, None);
     app.enter_on_card(&ctx);
     assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
@@ -3786,7 +3786,7 @@ fn a_crash_with_a_song_offers_to_put_that_slide_back() {
     let mut app = open_crash_app(&path);
     assert_eq!(app.live, None, "nothing goes on air without the click");
     assert!(offered(&app), "{:?}", app.notice);
-    let notice = app.notice.clone().expect("notice");
+    let notice = app.notice.as_deref().map(str::to_owned).expect("notice");
     assert!(notice.contains("Ilha de visões"), "{notice}");
     assert!(notice.contains("slide 2"), "{notice}");
     app.back_on_air(&ctx);
@@ -5296,7 +5296,7 @@ fn another_notice_does_not_carry_the_voltar_ao_ar_button() {
     let mut app = open_crash_app(&path);
     assert!(offered(&app), "{:?}", app.notice);
     assert_eq!(app.crash_notice_action().as_deref(), Some("Voltar ao ar"));
-    app.notice = Some("Não foi possível abrir o vídeo.".to_owned());
+    app.notice.problem("Não foi possível abrir o vídeo.");
     assert_eq!(app.crash_notice_action(), None);
 }
 
@@ -5646,7 +5646,7 @@ fn a_detour_crash_notice_names_the_song_without_a_slide_number() {
 
     let mut app = open_crash_app(&path);
     assert!(offered(&app), "{:?}", app.notice);
-    let notice = app.notice.clone().expect("notice");
+    let notice = app.notice.as_deref().map(str::to_owned).expect("notice");
     assert!(notice.contains("Ilha de visões"), "{notice}");
     assert!(!notice.contains("slide"), "{notice}");
     app.back_on_air(&ctx);

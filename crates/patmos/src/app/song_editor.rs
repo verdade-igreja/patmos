@@ -296,7 +296,7 @@ impl PatmosApp {
             EditorRequest::Edit(version) => self.open_song_page(version),
             EditorRequest::NewVersion { from } => match self.copy_version_freely(from) {
                 Ok(version) => self.open_song_page(version),
-                Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+                Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
             },
             EditorRequest::NewSong => self.open_new_song(),
             EditorRequest::NewVersionPick => {
@@ -330,7 +330,7 @@ impl PatmosApp {
             Some(value) => {
                 let restored = self.restore_editor(&value);
                 if restored.is_none() {
-                    self.notice = Some(self.tr.t("recovery-draft-lost"));
+                    self.notice.problem(self.tr.t("recovery-draft-lost"));
                 }
                 restored.or_else(|| Some(SongEditor::blank(Target::NewSong)))
             }
@@ -650,7 +650,7 @@ impl PatmosApp {
                 self.open_songs_on(song_id, version);
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.song_editor = Some(editor);
             }
         }

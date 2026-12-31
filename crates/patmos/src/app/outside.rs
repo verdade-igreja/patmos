@@ -114,7 +114,7 @@ impl PatmosApp {
         let stored = version.map_or_else(String::new, |version| version.0.to_string());
         let saved = lock_library(&self.library).set_setting(OUTSIDE_VERSION, &stored);
         if let Err(err) = saved {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         let before = self.outside.replace(OutsideSong {
             item: Item {

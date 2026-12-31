@@ -57,6 +57,7 @@ find-under-sheet = Close the open window to search for songs.
 no-lyrics = no lyrics
 run-meta-count = { $count } items
 import-folder = Import folder…
+notice-count = 1 of { $total }
 notice-no-slides = This song has no slides to show.
 notice-one-screen = No projector found. Plug in the cable: Patmos notices on its own.
 notice-new-screen = A new screen was connected.

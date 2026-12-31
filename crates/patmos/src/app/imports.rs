@@ -433,8 +433,8 @@ impl super::PatmosApp {
         after: After,
     ) {
         if batches.iter().all(|batch| batch.paths.is_empty()) {
-            if note.is_some() {
-                self.notice = note;
+            if let Some(note) = note {
+                self.notice.info(note);
             }
             return;
         }
@@ -460,7 +460,7 @@ impl super::PatmosApp {
 
     fn start_import(&mut self, job: Job) {
         if !self.imports.send(job) {
-            self.notice = Some(self.tr.t("import-stopped"));
+            self.notice.problem(self.tr.t("import-stopped"));
         }
     }
 
@@ -514,14 +514,14 @@ impl super::PatmosApp {
                     arrived = false;
                     self.finish_media_import(stored, failed, ask, ctx);
                     if let Some(stopped) = stopped {
-                        self.notice = Some(self.stopped_notice(stopped));
+                        self.notice.problem(self.stopped_notice(stopped));
                     }
                 }
                 Done::Songs { result, stopped } => {
                     arrived = false;
                     self.finish_song_import(result);
                     if let Some(stopped) = stopped {
-                        self.notice = Some(self.stopped_notice(stopped));
+                        self.notice.problem(self.stopped_notice(stopped));
                     }
                 }
                 Done::Replaced { id, result } => self.finish_replace_media(id, result, ctx),
@@ -542,8 +542,8 @@ impl super::PatmosApp {
         ask: Ask,
         ctx: &egui::Context,
     ) {
-        // What follows may replace this with a reason of its own.
-        self.notice = match failed {
+        // What follows may add a reason of its own.
+        let failure = match failed {
             Some((_, Failure::Presentation)) => Some(self.tr.t("notice-presentation")),
             Some((_, Failure::Pdf(PdfError::Password))) => Some(self.tr.t("notice-pdf-password")),
             Some((file, Failure::Pdf(PdfError::Broken))) => {
@@ -562,8 +562,11 @@ impl super::PatmosApp {
             }
             None => ask.note,
         };
+        if let Some(failure) = failure {
+            self.notice.problem(failure);
+        }
         if let Err(err) = self.refresh_media() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         let mut picks = Vec::new();
@@ -594,7 +597,7 @@ impl super::PatmosApp {
             }
         }
         if left_out {
-            self.notice = Some(self.tr.t("drop-deck-video"));
+            self.notice.info(self.tr.t("drop-deck-video"));
         }
         if matches!(ask.after, After::Stay) {
             self.keep_decks(&picks);
@@ -607,7 +610,7 @@ impl super::PatmosApp {
                 let Pick::Media(media) = pick else { continue };
                 let added = lock_library(&self.library).add_to_playlist(playlist, *media);
                 if let Err(err) = added {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
             }
             self.refresh_library_lists();
@@ -616,7 +619,7 @@ impl super::PatmosApp {
         }
         if ask.event != self.event.id {
             // The operator opened another run order: the rows do not belong in it.
-            self.notice = Some(self.tr.t("import-other-event"));
+            self.notice.problem(self.tr.t("import-other-event"));
             return;
         }
         match ask.after {
@@ -661,7 +664,7 @@ impl super::PatmosApp {
             let Pick::Deck(deck) = pick else { continue };
             match lock_library(&self.library).create_deck(&deck.name, &deck.images) {
                 Ok(_) => made = true,
-                Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+                Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
             }
         }
         if made {
@@ -673,15 +676,15 @@ impl super::PatmosApp {
         match result {
             Ok(report) => {
                 let words = ImportWords::new(&self.tr, &report);
-                self.notice = Some(words.summary.clone());
+                self.notice.info(words.summary.clone());
                 self.import_report = Some(words);
                 self.import_open = true;
                 if let Err(err) = self.reload_summaries() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
             }
             Err(err) => {
-                self.notice = Some({
+                self.notice.problem({
                     log::warn!("import folder: {err}");
                     self.tr.t("import-unreadable")
                 });
@@ -758,7 +761,7 @@ mod tests {
         let library = Arc::clone(&app.library);
         let held = lock_library(&library);
         app.import_files(vec![Batch::files(paths.clone())], None, After::Stay);
-        app.notice = Some("Outro aviso".to_owned());
+        app.notice.info("Outro aviso");
         let ctx = egui::Context::default();
         let start = std::time::Instant::now();
         while app.imports.progress().is_none_or(|step| step.at == 0) {
@@ -869,7 +872,7 @@ mod tests {
         app.finish_imports();
         assert_eq!(app.notice, Some(unsupported(&app.tr, "arte.psd")));
         assert!(app.notice.as_deref().unwrap().contains(".psd"));
-        app.notice = None;
+        app.notice.clear();
         app.take_files(vec![art]);
         app.finish_imports();
         assert_eq!(app.notice, Some(unsupported(&app.tr, "arte.psd")));

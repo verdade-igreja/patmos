@@ -687,6 +687,8 @@ pub(crate) struct FrameIn<'a> {
     pub bar: top_bar::BarState<'a>,
     pub notice: Option<&'a str>,
     pub notice_warning: bool,
+    /// "1 de 3" when more notices wait.
+    pub notice_count: Option<&'a str>,
     /// Label of the notice bar's action, when the notice has one.
     pub notice_action: Option<&'a str>,
     /// An import or another long job: its words and how far it is, from 0 to 1.
@@ -755,6 +757,8 @@ pub(crate) struct FrameOut {
     pub notice_closed: bool,
     /// The notice bar's action was clicked.
     pub notice_action: bool,
+    /// The pointer is on the notice bar, which holds its time.
+    pub notice_hovered: bool,
     /// "Cancelar" on the progress bar.
     pub progress_cancelled: bool,
     pub live_picture: Option<Rect>,
@@ -1002,8 +1006,8 @@ pub(crate) fn frame(
     }
     // Docked, the notice sits on the centre above the strip. Expanded, it is painted after
     // the panel so it stays visible on top of it.
-    let (notice_closed, notice_action) = if laid.fundos_expanded {
-        (false, false)
+    let (notice_closed, notice_action, notice_hovered) = if laid.fundos_expanded {
+        (false, false, false)
     } else {
         paint_notice(
             ui,
@@ -1011,6 +1015,7 @@ pub(crate) fn frame(
             metrics,
             input.notice,
             input.notice_warning,
+            input.notice_count,
             input.notice_action,
             &tr.t("floating-close"),
         )
@@ -1094,18 +1099,19 @@ pub(crate) fn frame(
         paint_library_drop(ui, laid.fundos, picked.drop_slot, laid.fundos, metrics, tr);
         picked.intents
     };
-    let (notice_closed, notice_action) = if laid.fundos_expanded {
+    let (notice_closed, notice_action, notice_hovered) = if laid.fundos_expanded {
         paint_notice(
             ui,
             laid.notice,
             metrics,
             input.notice,
             input.notice_warning,
+            input.notice_count,
             input.notice_action,
             &tr.t("floating-close"),
         )
     } else {
-        (notice_closed, notice_action)
+        (notice_closed, notice_action, notice_hovered)
     };
     let progress_cancelled = paint_progress(ui, laid.notice, metrics, tr, input.progress);
     let shown = floating::show(
@@ -1165,6 +1171,7 @@ pub(crate) fn frame(
         viewer_frame: viewed.frame,
         notice_closed,
         notice_action,
+        notice_hovered,
         progress_cancelled,
         live_picture,
         live_rows,
@@ -1457,20 +1464,22 @@ fn paint_library_drop(ui: &egui::Ui, hit: Rect, slot: Rect, clip: Rect, metrics:
 
 /// The notice bar over the bottom of the centre. An empty message is not drawn, so it does not
 /// cover the slides. Closing returns true.
+#[allow(clippy::too_many_arguments)]
 fn paint_notice(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
     text: Option<&str>,
     warning: bool,
+    count: Option<&str>,
     action: Option<&str>,
     close_label: &str,
-) -> (bool, bool) {
+) -> (bool, bool, bool) {
     let Some(text) = text.filter(|text| !text.is_empty()) else {
-        return (false, false);
+        return (false, false, false);
     };
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return (false, false);
+        return (false, false, false);
     }
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -1493,11 +1502,13 @@ fn paint_notice(
                 patmos_kit::NoticeTone::Info
             },
             action,
+            count,
         },
     );
     (
         matches!(response.intent, Some(patmos_kit::NoticeIntent::Close)),
         matches!(response.intent, Some(patmos_kit::NoticeIntent::Action)),
+        ui.rect_contains_pointer(rect),
     )
 }
 
@@ -2954,6 +2965,7 @@ mod tests {
             },
             notice: Some("O item ao vivo não está mais no roteiro."),
             notice_warning: false,
+            notice_count: None,
             notice_action: None,
             progress: None,
             monitors: super::monitors::State {

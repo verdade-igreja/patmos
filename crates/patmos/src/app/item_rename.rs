@@ -264,7 +264,7 @@ impl PatmosApp {
             }
             LibraryError::Duplicate(_) => self.mark_name(NameFault::Duplicate),
             _ => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.name_prompt = None;
             }
         }
@@ -313,7 +313,7 @@ impl PatmosApp {
             Ok(()) => {
                 self.name_prompt = None;
                 if let Err(err) = self.refresh_media() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
             }
             Err(err) => self.finish_rename(err),

@@ -37,6 +37,7 @@ pub(crate) use backup::KEY_KEPT;
 pub(crate) use modals::song_problem_text;
 mod native_menu;
 mod new_song;
+mod notices;
 mod obs;
 mod output_frame;
 mod output_mode;
@@ -423,7 +424,9 @@ pub struct PatmosApp {
     generated: generated::GeneratedStills,
     /// Run templates and runs the Roteiro page read last.
     setup_reads: Option<run_setup::SetupReads>,
-    notice: Option<String>,
+    notice: notices::Notices,
+    /// The pointer was on the notice bar in the last frame.
+    notice_hovered: bool,
     /// The notice bar offers "Mostrar na pasta" for the last finished export.
     export_folder_notice: bool,
     /// Undo steps, newest last. Memory only: not saved. Opening another run order drops every
@@ -597,7 +600,7 @@ impl PatmosApp {
     #[must_use]
     pub fn with_output_mode(mut self, mode: OutputMode) -> Self {
         if mode == OutputMode::WindowedNoMonitor && !self.program_only() {
-            self.notice = Some(self.tr.t("notice-one-screen"));
+            self.notice.problem(self.tr.t("notice-one-screen"));
         }
         self
     }
@@ -714,10 +717,15 @@ impl PatmosApp {
         let crash_notice = crash.as_ref().map(|offer| crash_notice(&tr, offer));
         let notice = recovery_notice
             .filter(|_| resume)
-            .map(|reason| tr.t(reason.fluent_id()))
-            .or(crash_notice)
-            .or(library_error)
-            .or(template_error);
+            .map(|reason| tr.t(reason.fluent_id()));
+        let mut notice_queue = notices::Notices::default();
+        // The last one put shows first.
+        for text in [template_error, library_error, crash_notice, notice]
+            .into_iter()
+            .flatten()
+        {
+            notice_queue.problem(text);
+        }
         let (live, selection, shown, mut live_state, _) = restored_start(restored, max_lines);
         let live_song = live.and_then(|_| shown.as_ref().map(|shown| shown.song.clone()));
         let restore_paused =
@@ -878,7 +886,8 @@ impl PatmosApp {
             ui,
             preview: None,
             saved: None,
-            notice,
+            notice: notice_queue,
+            notice_hovered: false,
             export_folder_notice: false,
             undo: Vec::new(),
             deck_copy: None,
@@ -966,19 +975,15 @@ impl PatmosApp {
         let lost = app.restore_open();
         let draft_lost = app.ui.draft_unreadable() || announce_draft_lost;
         let reason = lost.or(draft_lost.then_some("recovery-draft-lost"));
-        if let Some(reason) = reason
-            && app.notice.is_none()
-        {
-            app.notice = Some(app.tr.t(reason));
+        if let Some(reason) = reason {
+            app.notice.problem(app.tr.t(reason));
         }
         app.refresh_timings();
         if start_auto {
             app.arm_auto(Instant::now());
         }
-        if let Err(err) = app.refresh_media()
-            && app.notice.is_none()
-        {
-            app.notice = Some(library_notice(&app.tr, &err));
+        if let Err(err) = app.refresh_media() {
+            app.notice.problem(library_notice(&app.tr, &err));
         }
         app.load_saved_screen();
         app.videos.enqueue_probes(&app.media);
@@ -1307,6 +1312,15 @@ impl PatmosApp {
                 auto_mode::format_auto_left(&self.tr, ms)
             })
             .unwrap_or_default();
+        let now = ui.input(|input| input.time);
+        let has_action = self.notice_action_label().is_some();
+        if let Some(wait) = self.notice.tick(now, self.notice_hovered, has_action) {
+            ui.ctx().request_repaint_after(wait);
+        }
+        let notice_count = (self.notice.len() > 1).then(|| {
+            self.tr
+                .t_args("notice-count", &[("total", self.notice.len().to_string())])
+        });
         let notice = view::notice_line(
             self.notice.as_deref(),
             self.background.error.as_deref(),
@@ -1444,7 +1458,8 @@ impl PatmosApp {
                 },
             },
             notice: notice_text,
-            notice_warning,
+            notice_warning: notice_warning || self.notice.is_problem(),
+            notice_count: notice_count.as_deref(),
             notice_action: notice_action.as_deref(),
             progress: progress
                 .as_ref()
@@ -1588,6 +1603,7 @@ impl PatmosApp {
         if !seeking {
             self.video_seek = None;
         }
+        self.notice_hovered = painted.notice_hovered;
         if painted.notice_action {
             self.apply_notice_action(ui.ctx());
         }
@@ -1684,7 +1700,7 @@ impl PatmosApp {
                     err
                 }
             };
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
     }
 
@@ -1989,16 +2005,29 @@ impl PatmosApp {
     }
 
     fn close_notice(&mut self) {
-        if self.notice.is_some() {
-            self.notice = None;
+        let Some(closed) = self.notice.as_deref().map(str::to_owned) else {
+            self.background_error_hidden = true;
+            return;
+        };
+        // Only what the closed notice offered ends with it.
+        if self.export_folder_notice && closed == self.tr.t("plugins-export-done") {
             self.export_folder_notice = false;
+        }
+        if self.undo_notice.as_ref() == Some(&closed) {
             self.undo_offer = None;
             self.undo_notice = None;
-            self.church_offer = None;
-            self.drop_crash_offer();
-        } else {
-            self.background_error_hidden = true;
         }
+        if closed == self.tr.t("notice-new-screen") {
+            self.church_offer = None;
+        }
+        if self
+            .crash
+            .as_ref()
+            .is_some_and(|offer| closed == crash_notice(&self.tr, offer))
+        {
+            self.drop_crash_offer();
+        }
+        self.notice.take();
     }
 
     /// "Voltar ao ar" only while the crash notice itself is on the bar.
@@ -2015,10 +2044,8 @@ impl PatmosApp {
         if !self.crash_offer && self.crash.is_none() {
             return;
         }
-        if let Some(offer) = self.crash.as_ref()
-            && self.notice.as_deref() == Some(crash_notice(&self.tr, offer).as_str())
-        {
-            self.notice = None;
+        if let Some(offer) = self.crash.as_ref() {
+            self.notice.retract(&crash_notice(&self.tr, offer));
         }
         self.crash_offer = false;
         self.crash = None;
@@ -2030,7 +2057,7 @@ impl PatmosApp {
             return;
         };
         self.crash_offer = false;
-        self.notice = None;
+        self.notice.retract(&crash_notice(&self.tr, &offer));
         let outside = outside::saved(&lock_library(&self.library), offer.item)
             .map(|song| (song.item.song, song.item.version));
         if outside.is_none() && !self.items.iter().any(|row| row.id() == offer.item) {
@@ -2080,7 +2107,7 @@ impl PatmosApp {
     /// After a successful export, offer "Mostrar na pasta" on the notice bar.
     pub(crate) fn offer_finished_export(&mut self) {
         if self.backdrop.take_export_offer() {
-            self.notice = Some(self.tr.t("plugins-export-done"));
+            self.notice.info(self.tr.t("plugins-export-done"));
             self.export_folder_notice = true;
         }
     }
@@ -2092,7 +2119,7 @@ impl PatmosApp {
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
             log::warn!("reveal the exported video: {err}");
-            self.notice = Some({
+            self.notice.problem({
                 log::warn!("show in folder: {err}");
                 self.tr.t("show-in-folder-failed")
             });
@@ -2277,13 +2304,13 @@ impl PatmosApp {
                 self.shown = None;
                 self.preview = None;
                 self.slide_edit = None;
-                self.notice = Some(self.tr.t("notice-song"));
+                self.notice.problem(self.tr.t("notice-song"));
             }
             Err(err) => {
                 self.shown = None;
                 self.preview = None;
                 self.slide_edit = None;
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }
@@ -2325,7 +2352,7 @@ impl PatmosApp {
         let resolved = self.look_of(Some(item));
         let max_lines = resolved.template.max_lines;
         let Some(mut playback) = Playback::new(&shown.song, &shown.arrangement, max_lines) else {
-            self.notice = Some(self.tr.t("notice-no-slides"));
+            self.notice.problem(self.tr.t("notice-no-slides"));
             return;
         };
         self.stop_auto_because_another_item();
@@ -2650,7 +2677,7 @@ impl PatmosApp {
                 .as_ref()
                 .is_some_and(|page| page.confirm_discard);
             if self.floating.sheet().is_some() {
-                self.notice = Some(self.tr.t("find-under-sheet"));
+                self.notice.info(self.tr.t("find-under-sheet"));
             } else if song_open {
                 self.open_slide_find();
             } else if !asking && !view::open_text_find(ui.ctx(), self.page) {
@@ -2910,7 +2937,7 @@ impl PatmosApp {
     /// item plays `song`. An arrangement with no rows ends the live item.
     fn reload_after_library_write(&mut self, ctx: &egui::Context, song: SongId) {
         if let Err(err) = self.reload_lists() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         self.prune_song(song);
         match self.selection {
@@ -2948,7 +2975,7 @@ impl PatmosApp {
         let song = match loaded {
             Ok(song) => song,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.end_live(ctx);
                 return;
             }

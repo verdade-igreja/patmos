@@ -1015,7 +1015,7 @@ impl super::PatmosApp {
     }
 
     fn notice_video_open_failed(&mut self, name: &str) {
-        self.notice = Some(
+        self.notice.problem(
             self.tr
                 .t_args("notice-video-open-failed", &[("name", name.to_owned())]),
         );
@@ -1126,7 +1126,7 @@ impl super::PatmosApp {
             self.forget_run();
         }
         if let Err(err) = saved {
-            self.notice = Some(super::library_notice(&self.tr, &err));
+            self.notice.problem(super::library_notice(&self.tr, &err));
             return;
         }
         if let Some(patmos_library::RunItem::Video(video)) =
@@ -1261,7 +1261,7 @@ impl super::PatmosApp {
             self.forget_run();
         }
         if let Err(err) = saved {
-            self.notice = Some(super::library_notice(&self.tr, &err));
+            self.notice.problem(super::library_notice(&self.tr, &err));
         }
     }
 }

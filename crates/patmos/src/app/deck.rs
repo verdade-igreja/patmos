@@ -154,7 +154,7 @@ impl PatmosApp {
         let pick = match gather_folder(&folder) {
             Ok(pick) => pick,
             Err(err) => {
-                self.notice = Some({
+                self.notice.problem({
                     log::warn!("import folder: {err}");
                     self.tr.t("import-unreadable")
                 });
@@ -166,7 +166,7 @@ impl PatmosApp {
 
     fn install_picked_deck(&mut self, name: String, pick: ImagePick, target: Option<ItemId>) {
         if let Some(note) = self.empty_pick_note(&pick) {
-            self.notice = Some(note);
+            self.notice.problem(note);
             return;
         }
         let note = (pick.skipped > 0).then(|| self.tr.t_count("deck-skipped", pick.skipped));
@@ -208,7 +208,7 @@ impl PatmosApp {
         match added {
             Ok(item) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                     return true;
                 }
                 if open {
@@ -218,7 +218,7 @@ impl PatmosApp {
                 true
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -375,7 +375,7 @@ impl PatmosApp {
                 match gather_folder(path) {
                     Ok(gathered) => images.extend(gathered.images),
                     Err(err) => {
-                        self.notice = Some({
+                        self.notice.problem({
                             log::warn!("import folder: {err}");
                             self.tr.t("import-unreadable")
                         });
@@ -387,13 +387,14 @@ impl PatmosApp {
                 video = true;
             } else {
                 let file = super::sidebar::media::file_label(path);
-                self.notice = Some(super::imports::unsupported(&self.tr, &file));
+                self.notice
+                    .problem(super::imports::unsupported(&self.tr, &file));
             }
         }
         let note = video.then(|| self.tr.t("drop-deck-video"));
         if images.is_empty() {
-            if note.is_some() {
-                self.notice = note;
+            if let Some(note) = note {
+                self.notice.info(note);
             }
             return;
         }
@@ -452,12 +453,12 @@ impl PatmosApp {
             Ok(before) => {
                 self.remember_deck(before);
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.sync_live_deck(ctx);
                 self.note_deck_edit(item, false);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -488,7 +489,7 @@ impl PatmosApp {
         match saved {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 with_shared(&self.shared, |shared| shared.remote_dirty = true);
                 self.sync_live_deck(ctx);
@@ -500,7 +501,7 @@ impl PatmosApp {
                 } else {
                     self.forget_run();
                 }
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -558,7 +559,7 @@ impl PatmosApp {
         let copied = lock_library(&self.library).duplicate_deck(id);
         match copied {
             Ok(_) => self.refresh_library_lists(),
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -599,7 +600,7 @@ impl PatmosApp {
         let kept = match lock_library(&self.library).capture_deck(deck.id) {
             Ok(kept) => kept,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return;
             }
         };
@@ -607,7 +608,7 @@ impl PatmosApp {
         match deleted {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.refresh_library_lists();
                 self.sync_live_deck(ctx);
@@ -616,7 +617,7 @@ impl PatmosApp {
                     .t_args("deck-deleted", &[("name", deck.name.clone())]);
                 self.offer_deck_undo(kept, notice);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -752,11 +753,11 @@ impl PatmosApp {
                                     self.remember_deck(before);
                                 }
                                 if let Err(err) = self.reload_items() {
-                                    self.notice = Some(library_notice(&self.tr, &err));
+                                    self.notice.problem(library_notice(&self.tr, &err));
                                 }
                                 self.refresh_library_lists();
                             }
-                            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+                            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
                         }
                         self.deck_prompt = None;
                     }
@@ -798,7 +799,7 @@ impl PatmosApp {
                             self.set_deck_interval(item, Some(ms), ctx);
                             self.deck_prompt = None;
                         }
-                        None => self.notice = Some(invalid),
+                        None => self.notice.problem(invalid),
                     },
                     Some(patmos_kit::ConfirmIntent::Cancel) => self.deck_prompt = None,
                     None => {}

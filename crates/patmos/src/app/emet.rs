@@ -600,7 +600,7 @@ impl PatmosApp {
         for (key, value) in pairs {
             if let Err(err) = library.set_setting(key, value) {
                 drop(library);
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return false;
             }
         }
@@ -618,7 +618,8 @@ impl PatmosApp {
         };
         self.emet.status = Status::Idle;
         if let Err(err) = self.emet.store.write(&self.emet.key) {
-            self.notice = Some(library_notice(&self.tr, &LibraryError::Io(err)));
+            self.notice
+                .problem(library_notice(&self.tr, &LibraryError::Io(err)));
             return;
         }
         let base = self.emet.base_url.trim().trim_end_matches('/').to_owned();
@@ -642,7 +643,8 @@ impl PatmosApp {
             return;
         }
         if let Err(err) = self.emet.store.write("") {
-            self.notice = Some(library_notice(&self.tr, &LibraryError::Io(err)));
+            self.notice
+                .problem(library_notice(&self.tr, &LibraryError::Io(err)));
             return;
         }
         self.emet.token.clear();
@@ -670,7 +672,7 @@ impl PatmosApp {
             Failure::Emet(error) => self.emet.status = Status::Failed(error),
             Failure::Library(err) => {
                 self.emet.status = Status::Idle;
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }
@@ -697,7 +699,7 @@ impl PatmosApp {
     fn finish_use(&mut self, ctx: &egui::Context, id: &str, result: Result<Applied, Failure>) {
         // A stopped batch may have stored songs and files before it stopped.
         if let Err(err) = self.refresh_media() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         let Applied { services, found } = match result {
             Ok(applied) => applied,
@@ -740,7 +742,7 @@ impl PatmosApp {
         let (run, items) = match run {
             Ok(run) => run,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return 0;
             }
         };
@@ -775,8 +777,8 @@ impl PatmosApp {
                 self.switch_event(run, ctx);
             }
         }
-        if refused.is_some() {
-            self.notice = refused;
+        if let Some(refused) = refused {
+            self.notice.problem(refused);
         }
         songs.len() - missing.len() + added
     }
@@ -809,7 +811,7 @@ impl PatmosApp {
     /// `None` when it is not known which songs, so the one on screen reloads anyway.
     fn songs_changed(&mut self, ctx: &egui::Context, ids: Option<&[SongId]>) {
         if let Err(err) = self.reload_summaries() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         self.refresh_touched(ctx, ids);
     }

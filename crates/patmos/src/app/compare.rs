@@ -150,14 +150,14 @@ impl PatmosApp {
             if intent == view::CompareIntent::UseEmet {
                 let done = use_emet(&mut lock_library(&self.library), at);
                 if let Err(err) = done {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                     return;
                 }
                 if let Err(err) = self.reload_lists() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.refresh_library_lists();
-                self.notice = Some(self.tr.t("compare-used-emet"));
+                self.notice.info(self.tr.t("compare-used-emet"));
             }
             self.compare = None;
             self.close_page();

@@ -335,7 +335,7 @@ impl super::PatmosApp {
         match result {
             // An empty label is ignored: Enter on a blank field does nothing.
             Ok(()) | Err(LibraryError::EmptyLabel) => {}
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
         self.reload_run_meta();
     }
@@ -412,7 +412,7 @@ impl super::PatmosApp {
                 RunIntent::RemoveMany(ids) => {
                     self.run_pick.ids = ids;
                     if self.run_locked {
-                        self.notice = Some(self.tr.t("run-locked-notice"));
+                        self.notice.info(self.tr.t("run-locked-notice"));
                     } else if self
                         .live
                         .is_some_and(|live| self.run_pick.ids.contains(&live.0))
@@ -427,7 +427,7 @@ impl super::PatmosApp {
                     if self.live == Some(id) {
                         self.run_pending = Some(RunPending::RemoveLive(id));
                     } else if self.run_locked {
-                        self.notice = Some(self.tr.t("run-locked-notice"));
+                        self.notice.info(self.tr.t("run-locked-notice"));
                     } else if !self.section_items(id).is_empty() {
                         self.run_pending = Some(RunPending::RemoveSection(id));
                     } else {
@@ -551,7 +551,7 @@ impl super::PatmosApp {
             }
         };
         if let Err(err) = shown {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
     }
 
@@ -623,7 +623,7 @@ impl super::PatmosApp {
             return;
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
-            self.notice = Some({
+            self.notice.problem({
                 log::warn!("show in folder: {err}");
                 self.tr.t("show-in-folder-failed")
             });
@@ -635,7 +635,7 @@ impl super::PatmosApp {
         let set = lock_library(&self.library).set_event_locked(self.event.id, locked);
         match set {
             Ok(()) => self.run_locked = locked,
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -683,7 +683,7 @@ impl super::PatmosApp {
     fn overwrite_run_template(&mut self) {
         let done = lock_library(&self.library).overwrite_run_template(self.event.id);
         if let Err(err) = done {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
     }
 
@@ -702,7 +702,7 @@ impl super::PatmosApp {
         let written = lock_library(&self.library).set_item_background(item, media);
         if let Err(err) = written {
             self.forget_run();
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         match media {
@@ -718,10 +718,10 @@ impl super::PatmosApp {
         match result {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 

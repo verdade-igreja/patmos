@@ -299,7 +299,7 @@ impl PatmosApp {
                 self.library_panel.cache = None;
             }
             // An empty or taken name stays in the box, with the reason as the notice.
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -310,7 +310,7 @@ impl PatmosApp {
             Ok(uses) => uses,
             Err(err) => {
                 drop(library);
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return;
             }
         };
@@ -377,7 +377,7 @@ impl PatmosApp {
         let deleted = lock_library(&self.library).delete_version(pending.version);
         if let Err(err) = deleted {
             self.forget_run();
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         self.library_panel.cache = None;

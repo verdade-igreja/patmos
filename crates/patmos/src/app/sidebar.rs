@@ -24,7 +24,7 @@ impl super::PatmosApp {
             self.shown = None;
             self.preview = None;
             self.slide_edit = None;
-            self.notice = Some(self.tr.t("notice-song"));
+            self.notice.problem(self.tr.t("notice-song"));
             return;
         };
         let Some(song) = item.as_song() else {
@@ -52,12 +52,12 @@ impl super::PatmosApp {
         match added {
             Ok(_) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 true
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -79,12 +79,12 @@ impl super::PatmosApp {
         match moved {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
             }
             Err(err) => {
                 self.forget_run();
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }
@@ -110,7 +110,7 @@ impl super::PatmosApp {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
                     self.items.retain(|item| !ids.contains(&item.id()));
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 if (self.crash.as_ref()).is_some_and(|offer| ids.contains(&offer.item)) {
                     self.drop_crash_offer();
@@ -123,7 +123,7 @@ impl super::PatmosApp {
             }
             Err(err) => {
                 self.forget_run();
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }
@@ -152,10 +152,10 @@ impl super::PatmosApp {
         match result {
             Ok(()) => {
                 if let Err(err) = self.reload_templates() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 }

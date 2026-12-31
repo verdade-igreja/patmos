@@ -410,7 +410,7 @@ impl PatmosApp {
                 (templates, events)
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.setup_reads = None;
                 (Vec::new(), Vec::new())
             }
@@ -584,7 +584,7 @@ impl PatmosApp {
                     let found = lock_library(&self.library).run_template(RunTemplateId(id));
                     match found {
                         Ok(template) => self.open_template_draft(Draft::from_template(&template)),
-                        Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+                        Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
                     }
                 }
                 SetupIntent::Create => {
@@ -644,7 +644,7 @@ impl PatmosApp {
         let checks = match lock_library(&self.library).event_checks(self.event.id) {
             Ok(checks) => checks.into_iter().map(|check| check.label).collect(),
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 Vec::new()
             }
         };
@@ -757,12 +757,12 @@ impl PatmosApp {
         match made {
             Ok(id) => {
                 if let Err(err) = self.reload_events() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.switch_event(id, ctx);
                 self.floating.close_topic();
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -779,11 +779,11 @@ impl PatmosApp {
         match target {
             Ok(id) => {
                 if let Err(err) = self.reload_events() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.switch_event(id, ctx);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 }

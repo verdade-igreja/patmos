@@ -27,7 +27,7 @@ If a kind of control exists in `patmos-kit`, use it. Never build a second one in
 - **Field:** `Field` (caption, control, reserved help or error line) with `TextInput` or `TextArea`.
   No hand-painted boxes, no raw `TextEdit` in a view.
 - **Icons:** `kit::Icon` (Phosphor font). No Unicode arrows or `x` as icons.
-- **Messages:** the fixed notice bar. No floating toasts: they would cover the monitors.
+- **Messages:** the fixed notice bar. No floating toasts: they would cover the monitors. Say which kind: `notice.info(..)` leaves by itself, `notice.problem(..)` stays until closed (`app/notices.rs`).
 
 ## 2. Tokens, never literals
 

@@ -788,7 +788,7 @@ impl PatmosApp {
             return;
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
-            self.notice = Some({
+            self.notice.problem({
                 log::warn!("show in folder: {err}");
                 self.tr.t("show-in-folder-failed")
             });
@@ -1374,13 +1374,13 @@ impl PatmosApp {
                     at += 1;
                 }
                 Err(err) => {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                     break;
                 }
             }
         }
         if let Err(err) = self.reload_items() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         if added == 0 {
             self.forget_run();
@@ -1439,7 +1439,7 @@ impl PatmosApp {
             }
         }
         if let Err(err) = self.reload_items() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         self.refresh_library_lists();
     }
@@ -1452,7 +1452,7 @@ impl PatmosApp {
                 self.library_panel.naming = None;
                 self.refresh_library_lists();
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -1491,7 +1491,7 @@ impl PatmosApp {
                 self.refresh_library_lists();
                 self.offer_collection_undo(kept);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -1524,7 +1524,7 @@ impl PatmosApp {
                     self.clear_orphaned_background(media);
                 }
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -1989,7 +1989,7 @@ mod tests {
             app.notice.as_deref(),
             Some(app.tr.t("run-locked-notice").as_str())
         );
-        app.notice = None;
+        app.notice.clear();
         app.refuse_drop(view::RunDropRefusal::Busy);
         assert_eq!(
             app.notice.as_deref(),
@@ -2040,7 +2040,7 @@ mod tests {
             app.notice.as_deref(),
             Some(app.tr.t("drop-deck-video").as_str())
         );
-        app.notice = None;
+        app.notice.clear();
         app.append_dropped_to_deck(deck, &[clip]);
         assert_eq!(app.deck_by_id(deck).expect("deck").images.len(), 2);
         assert_eq!(
@@ -2637,7 +2637,7 @@ mod tests {
     fn removing_a_deck_image_offers_undo_over_an_older_notice() {
         let (mut app, item, a, _) = deck_app();
         let ctx = eframe::egui::Context::default();
-        app.notice = Some("Aviso anterior".to_owned());
+        app.notice.info("Aviso anterior");
         app.remove_deck_image(item, 1, &ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
         assert_eq!(app.notice.as_deref(), Some("Imagem removida"));

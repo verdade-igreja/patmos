@@ -204,7 +204,8 @@ impl PatmosApp {
             kept
         };
         if !kept.is_empty() {
-            self.notice = Some(self.tr.t_args("backup-restored", &[("folder", kept)]));
+            self.notice
+                .info(self.tr.t_args("backup-restored", &[("folder", kept)]));
         }
     }
 }

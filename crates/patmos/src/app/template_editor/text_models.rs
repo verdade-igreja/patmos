@@ -216,7 +216,7 @@ impl crate::app::PatmosApp {
         let rows = match self.editor_rows() {
             Ok(rows) => rows,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.close_page();
                 return;
             }

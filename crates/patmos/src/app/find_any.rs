@@ -937,7 +937,7 @@ impl PatmosApp {
             return;
         };
         if self.run_locked {
-            self.notice = Some(self.tr.t("run-locked-notice"));
+            self.notice.info(self.tr.t("run-locked-notice"));
             return;
         }
         self.add_picks(vec![pick]);

@@ -763,7 +763,7 @@ impl PatmosApp {
     /// A click or double click on a fundo animado look, through the same on-air rule as a file.
     pub(in crate::app) fn press_look(&mut self, id: u64, double: bool, ctx: &egui::Context) {
         if self.bg_choosing.is_some() {
-            self.notice = Some(self.tr.t("bg-own-animated"));
+            self.notice.info(self.tr.t("bg-own-animated"));
             return;
         }
         let gesture = if double {
@@ -938,7 +938,8 @@ impl PatmosApp {
             }
             Err(err) => {
                 log::warn!("could not open the background preview: {err}");
-                self.notice = Some(self.tr.t_args("bg-preview-failed", &[("name", name)]));
+                self.notice
+                    .problem(self.tr.t_args("bg-preview-failed", &[("name", name)]));
             }
         }
     }
@@ -1006,7 +1007,8 @@ impl PatmosApp {
                     log::warn!("background preview {name}: {err}");
                     let name = name.clone();
                     self.bg_preview = None;
-                    self.notice = Some(self.tr.t_args("bg-preview-failed", &[("name", name)]));
+                    self.notice
+                        .problem(self.tr.t_args("bg-preview-failed", &[("name", name)]));
                     return;
                 }
                 Err(TryRecvError::Empty) => {
@@ -1015,7 +1017,8 @@ impl PatmosApp {
                 Err(TryRecvError::Disconnected) => {
                     let name = name.clone();
                     self.bg_preview = None;
-                    self.notice = Some(self.tr.t_args("bg-preview-failed", &[("name", name)]));
+                    self.notice
+                        .problem(self.tr.t_args("bg-preview-failed", &[("name", name)]));
                     return;
                 }
             }

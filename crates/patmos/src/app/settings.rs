@@ -73,7 +73,7 @@ impl PatmosApp {
         let stored = super::lock_library(&self.library)
             .set_setting(OUTPUT_PROGRAM_ONLY, if on { "1" } else { "0" });
         if let Err(err) = stored {
-            self.notice = Some(super::library_notice(&self.tr, &err));
+            self.notice.problem(super::library_notice(&self.tr, &err));
         }
     }
 
@@ -305,7 +305,7 @@ impl PatmosApp {
                             });
                         drop(library);
                         if let Err(err) = stored {
-                            self.notice = Some(super::library_notice(&self.tr, &err));
+                            self.notice.problem(super::library_notice(&self.tr, &err));
                         }
                     }
                 }
@@ -755,7 +755,7 @@ impl PatmosApp {
 
     pub(in crate::app) fn store_backdrop(&mut self) {
         if let Err(err) = self.backdrop.store(&mut super::lock_library(&self.library)) {
-            self.notice = Some(super::library_notice(&self.tr, &err));
+            self.notice.problem(super::library_notice(&self.tr, &err));
         }
     }
 }

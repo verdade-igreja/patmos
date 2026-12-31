@@ -383,7 +383,7 @@ impl super::PatmosApp {
                 self.announce.items = items;
                 self.announce.settle();
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -474,7 +474,7 @@ impl super::PatmosApp {
         self.drop_reset_undo();
         let marked = lock_library(&self.library).mark_announcement_used(id);
         if let Err(err) = marked {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         self.reload_announcements();
         ctx.request_repaint();
@@ -508,7 +508,7 @@ impl super::PatmosApp {
             }
             Err(LibraryError::EmptyName) if quiet => false,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -546,7 +546,7 @@ impl super::PatmosApp {
             Ok(()) => true,
             Err(LibraryError::EventLocked) if quiet => false,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -572,7 +572,7 @@ impl super::PatmosApp {
                 self.announce.select(id);
                 self.announce.draft = None;
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -594,10 +594,10 @@ impl super::PatmosApp {
                 self.announce.draft = None;
                 self.reload_announcements();
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -752,7 +752,7 @@ mod tests {
         app.apply_announce_intents(vec![AnnounceIntent::Save], &ctx);
         assert!(app.announce.dirty(), "the draft stays");
         assert!(app.notice.is_some());
-        app.notice = None;
+        app.notice.clear();
         type_into(&mut app, &ctx, "  ", "Farol");
         app.apply_announce_intents(vec![AnnounceIntent::Save], &ctx);
         assert!(app.notice.is_some(), "an empty name is refused");
@@ -813,7 +813,7 @@ mod tests {
             app.notice.is_some(),
             "the notice says the run order is locked"
         );
-        app.notice = None;
+        app.notice.clear();
         app.publish_announcement(id, &ctx);
         assert!(app.items.is_empty(), "not added");
         assert!(app.notice.is_none());

@@ -241,7 +241,7 @@ impl PatmosApp {
                 self.song_page = Some(page);
                 self.open_page(view::Page::Song);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -580,7 +580,7 @@ impl PatmosApp {
         }
         match self.build_song_page(version) {
             Ok(page) => self.song_page = Some(page),
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -598,7 +598,7 @@ impl PatmosApp {
                 self.reload_after_library_write(ctx, song);
                 self.switch_song_page(version, ctx);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 

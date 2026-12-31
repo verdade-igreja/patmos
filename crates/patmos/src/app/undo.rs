@@ -113,6 +113,23 @@ impl PatmosApp {
         self.undo_notice = None;
     }
 
+    /// The notice that offered an action has nothing left to offer.
+    fn retract_offer(&mut self) {
+        if let Some(text) = self.undo_notice.take() {
+            self.notice.retract(&text);
+        }
+        self.undo_offer = None;
+    }
+
+    /// Says `text` with a button for `offer`. It takes the place of an earlier offer.
+    fn offer(&mut self, text: String, offer: UndoOffer) {
+        self.retract_offer();
+        self.notice.info(text.clone());
+        self.undo_offer = Some(offer);
+        self.undo_notice = Some(text);
+        self.export_folder_notice = false;
+    }
+
     /// Puts a run-order capture taken before a change onto the stack.
     pub(in crate::app) fn push_run_before(&mut self, before: patmos_library::RunCapture) {
         self.push_undo(UndoStep::Run(RunStep {
@@ -161,7 +178,7 @@ impl PatmosApp {
 
     /// The notice bar's action, when it has one.
     pub(in crate::app) fn notice_action_label(&self) -> Option<String> {
-        self.notice.as_ref()?;
+        self.notice.as_deref()?;
         if let Some(back_on_air) = self.crash_notice_action() {
             return Some(back_on_air);
         }
@@ -175,8 +192,9 @@ impl PatmosApp {
                 _ => "undo",
             }));
         }
-        self.export_folder_notice
-            .then(|| self.tr.t("show-in-folder"))
+        (self.export_folder_notice
+            && self.notice.as_deref() == Some(self.tr.t("plugins-export-done").as_str()))
+        .then(|| self.tr.t("show-in-folder"))
     }
 
     /// Click on the notice bar's action.
@@ -199,8 +217,7 @@ impl PatmosApp {
             Some(UndoOffer::Collection) => self.undo_collection(),
             Some(UndoOffer::CopyDeck) => self.copy_deck_here(ctx),
             Some(UndoOffer::OpenRun(event)) => {
-                self.drop_notice_action();
-                self.notice = None;
+                self.retract_offer();
                 self.ask_to_open_run(event, ctx);
             }
             None => self.reveal_exported_video(),
@@ -244,9 +261,7 @@ impl PatmosApp {
             &[("name", kept.playlist.name.clone())],
         );
         self.push_undo(UndoStep::Collection(kept));
-        self.notice = Some(notice.clone());
-        self.undo_offer = Some(UndoOffer::Collection);
-        self.undo_notice = Some(notice);
+        self.offer(notice, UndoOffer::Collection);
     }
 
     fn undo_collection(&mut self) {
@@ -257,11 +272,10 @@ impl PatmosApp {
         let restored = lock_library(&self.library).restore_playlist(&kept);
         match restored {
             Ok(()) => {
-                self.drop_notice_action();
-                self.notice = None;
+                self.retract_offer();
                 self.refresh_library_lists();
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -275,10 +289,7 @@ impl PatmosApp {
             self.remember_deck(kept);
         }
         self.deck_copy = None;
-        self.notice = Some(notice);
-        self.undo_offer = Some(UndoOffer::Deck);
-        self.undo_notice = self.notice.clone();
-        self.export_folder_notice = false;
+        self.offer(notice, UndoOffer::Deck);
     }
 
     /// Another run order uses this deck: the notice offers "Só neste roteiro".
@@ -291,10 +302,8 @@ impl PatmosApp {
             self.remember_deck(kept.clone());
         }
         self.deck_copy = Some((item, kept));
-        self.notice = Some(self.tr.t("deck-shared"));
-        self.undo_offer = Some(UndoOffer::CopyDeck);
-        self.undo_notice = self.notice.clone();
-        self.export_folder_notice = false;
+        let text = self.tr.t("deck-shared");
+        self.offer(text, UndoOffer::CopyDeck);
     }
 
     /// Puts the captured deck back, including a deleted deck and its run-order items.
@@ -308,15 +317,14 @@ impl PatmosApp {
         match restored {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.refresh_library_lists();
                 self.sync_live_deck(ctx);
-                self.drop_notice_action();
-                self.notice = None;
+                self.retract_offer();
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.drop_notice_action();
             }
         }
@@ -332,17 +340,16 @@ impl PatmosApp {
         match copied {
             Ok(_) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.refresh_library_lists();
                 self.sync_live_deck(ctx);
-                self.drop_notice_action();
-                self.notice = None;
+                self.retract_offer();
             }
             Err(err) => {
                 self.forget_run();
                 self.deck_copy = Some((item, kept));
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.drop_notice_action();
             }
         }
@@ -351,10 +358,8 @@ impl PatmosApp {
     /// After Esc or "Fechar" dropped fundo changes: the notice offers "Desfazer".
     pub(in crate::app) fn offer_fundo_undo(&mut self, kept: crate::backdrop::EditorCapture) {
         self.push_undo(UndoStep::Fundo(kept));
-        self.notice = Some(self.tr.t("fundo-discarded"));
-        self.undo_offer = Some(UndoOffer::Fundo);
-        self.undo_notice = self.notice.clone();
-        self.export_folder_notice = false;
+        let text = self.tr.t("fundo-discarded");
+        self.offer(text, UndoOffer::Fundo);
     }
 
     /// Opens the fundo editor again with the draft as it was.
@@ -365,8 +370,7 @@ impl PatmosApp {
         self.undo.pop();
         self.backdrop.restore_editor(kept);
         self.open_fundo_sheet();
-        self.drop_notice_action();
-        self.notice = None;
+        self.retract_offer();
     }
 
     /// Snapshot of the live show, taken before Limpar tudo.
@@ -406,17 +410,14 @@ impl PatmosApp {
     /// After the search used the fundo `name`: the notice says so and offers the old one.
     pub(in crate::app) fn offer_fundo_back(&mut self, before: FundoBefore, name: String) {
         self.used_fundo = Some(before);
-        self.notice = Some(self.tr.t_args("fundo-used", &[("name", name)]));
-        self.undo_offer = Some(UndoOffer::OldFundo);
-        self.undo_notice = self.notice.clone();
-        self.export_folder_notice = false;
+        let text = self.tr.t_args("fundo-used", &[("name", name)]);
+        self.offer(text, UndoOffer::OldFundo);
     }
 
     /// The fundo, and what it took off the projection, as they were. What was put on air since
     /// stays: only the fundo behind it changes.
     fn undo_used_fundo(&mut self, ctx: &eframe::egui::Context) {
-        self.drop_notice_action();
-        self.notice = None;
+        self.retract_offer();
         let Some(before) = self.used_fundo.take() else {
             return;
         };
@@ -469,10 +470,8 @@ impl PatmosApp {
 
     /// After Limpar tudo: the notice offers "Desfazer".
     pub(in crate::app) fn offer_reset_undo(&mut self) {
-        self.notice = Some(self.tr.t("reset-done"));
-        self.undo_offer = Some(UndoOffer::Reset);
-        self.undo_notice = self.notice.clone();
-        self.export_folder_notice = false;
+        let text = self.tr.t("reset-done");
+        self.offer(text, UndoOffer::Reset);
     }
 
     /// Puts the same item, slide, clear flags and announcements back on air.
@@ -481,8 +480,7 @@ impl PatmosApp {
             return;
         };
         self.undo.pop();
-        self.drop_notice_action();
-        self.notice = None;
+        self.retract_offer();
         let announcements = capture.announcements.clone();
         self.put_show_back(capture, ctx);
         let now = Instant::now();
@@ -557,7 +555,7 @@ impl PatmosApp {
             return;
         }
         if self.run_locked {
-            self.notice = Some(self.tr.t("run-locked-notice"));
+            self.notice.info(self.tr.t("run-locked-notice"));
             self.drop_notice_action();
             return;
         }
@@ -568,7 +566,7 @@ impl PatmosApp {
                 .keeps(&lock_library(&self.library), live)
                 .unwrap_or(false);
             if !kept {
-                self.notice = Some(self.tr.t("undo-on-air"));
+                self.notice.info(self.tr.t("undo-on-air"));
                 return;
             }
         }
@@ -579,20 +577,19 @@ impl PatmosApp {
         match restored {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.reload_run_meta();
                 if let Err(err) = self.refresh_media() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.settle_selection();
                 // The song on air may have its earlier background back.
                 self.sync_background(ctx);
-                self.drop_notice_action();
-                self.notice = None;
+                self.retract_offer();
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.drop_notice_action();
             }
         }
@@ -600,19 +597,14 @@ impl PatmosApp {
 
     /// After a removal: `left` says what left the run order, and "Desfazer" is offered.
     pub(in crate::app) fn offer_run_undo(&mut self, left: String) {
-        self.notice = Some(left);
-        self.undo_offer = Some(UndoOffer::Run);
-        self.undo_notice = self.notice.clone();
-        self.export_folder_notice = false;
+        self.offer(left, UndoOffer::Run);
     }
 
     /// Emet filled a run order that is not the open one, with something on air.
     pub(in crate::app) fn offer_open_run(&mut self, event: patmos_library::EventId, name: &str) {
         let name = name.to_owned();
-        self.notice = Some(self.tr.t_args("emet-run-ready", &[("name", name)]));
-        self.undo_offer = Some(UndoOffer::OpenRun(event));
-        self.undo_notice = self.notice.clone();
-        self.export_folder_notice = false;
+        let text = self.tr.t_args("emet-run-ready", &[("name", name)]);
+        self.offer(text, UndoOffer::OpenRun(event));
     }
 
     /// Another run order is open: every step goes, except a discarded fundo draft.

@@ -1337,6 +1337,7 @@ mod tests {
             },
             notice: None,
             notice_warning: false,
+            notice_count: None,
             progress: None,
             notice_action: None,
             monitors: super::super::super::monitors::State {

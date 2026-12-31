@@ -205,6 +205,7 @@ pub(in crate::app) struct LibraryData {
     focus_search: bool,
     preview: Option<super::song_detail::DetailData>,
     playing: Option<view::FundoPicture>,
+    video_percent: Option<u32>,
     hint: String,
     plain: bool,
     announce: Option<AnnounceShown>,
@@ -321,6 +322,7 @@ impl LibraryData {
                 .as_ref()
                 .map(super::song_detail::DetailData::state),
             playing: self.playing.as_ref(),
+            video_percent: self.video_percent,
             hint: &self.hint,
             plain: self.plain,
             announce: self.announce.as_ref().map(|edit| view::AnnounceEdit {
@@ -670,6 +672,7 @@ impl PatmosApp {
             focus_search: self.focus_search,
             preview,
             playing,
+            video_percent: self.backdrop.export_percent().filter(|_| self.making_video),
             hint,
             plain,
             announce,
@@ -891,6 +894,11 @@ impl PatmosApp {
                         self.library_panel.awaiting_look =
                             Some(kept.iter().map(|tile| tile.id).collect());
                         self.open_fundo_sheet();
+                    }
+                }
+                Intent::MakeVideo(key) => {
+                    if let Ok(id) = u64::try_from(key) {
+                        self.make_video_from_look(id);
                     }
                 }
                 Intent::MakeImage(key) => {
@@ -1753,7 +1761,7 @@ impl PatmosApp {
         };
         // It is called what the fundo is called, not what the file was.
         let file = self.media.iter().find(|media| media.id == made);
-        if let Some(name) = file.and_then(|media| media.name.strip_suffix(".png")) {
+        if let Some((name, _)) = file.and_then(|media| media.name.rsplit_once('.')) {
             let name = name.to_owned();
             let renamed = lock_library(&self.library).rename_media(made, &name);
             if let Err(err) = renamed.and_then(|()| self.refresh_media()) {
@@ -2512,6 +2520,23 @@ mod tests {
                 .iter()
                 .any(|tile| tile.stored_name == "Outro")
         );
+    }
+
+    #[test]
+    fn a_made_video_comes_into_the_library_and_a_failed_one_says_so() {
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Library);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Aurora.mp4");
+        std::fs::write(&path, b"not decoded here").unwrap();
+        app.backdrop.finish_export_for_test(path);
+        app.making_video = true;
+        app.poll_made_video();
+        app.finish_imports();
+        assert!(app.media.iter().any(|media| media.name == "Aurora"));
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+        app.offer_finished_export();
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
     }
 
     #[test]

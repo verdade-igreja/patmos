@@ -201,7 +201,7 @@ fn store_emet_version(
     Ok(())
 }
 
-fn emet_version_name(name: &str) -> bool {
+pub(crate) fn emet_version_name(name: &str) -> bool {
     name == EMET_VERSION
         || name
             .strip_prefix("Emet ")

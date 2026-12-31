@@ -6,7 +6,7 @@
 
 use eframe::egui;
 use patmos_core::SongError;
-use patmos_library::{LibraryError, MediaId, RunItem, SongId, VersionId};
+use patmos_library::{LibraryError, MediaId, PlaylistId, RunItem, SongId, VersionId};
 
 use super::sidebar::run_item_label;
 use super::view::window_metrics;
@@ -37,6 +37,12 @@ pub(in crate::app) enum NamePrompt {
         name: String,
         fault: Option<NameFault>,
     },
+    /// A media collection.
+    Collection {
+        id: PlaylistId,
+        name: String,
+        fault: Option<NameFault>,
+    },
     /// A version of the song page.
     Version {
         id: VersionId,
@@ -51,6 +57,7 @@ impl NamePrompt {
             Self::Song { name, .. }
             | Self::Media { name, .. }
             | Self::Announcement { name, .. }
+            | Self::Collection { name, .. }
             | Self::Version { name, .. } => name,
         }
     }
@@ -60,6 +67,7 @@ impl NamePrompt {
             Self::Song { name, .. }
             | Self::Media { name, .. }
             | Self::Announcement { name, .. }
+            | Self::Collection { name, .. }
             | Self::Version { name, .. } => name,
         }
     }
@@ -69,6 +77,7 @@ impl NamePrompt {
             Self::Song { fault, .. }
             | Self::Media { fault, .. }
             | Self::Announcement { fault, .. }
+            | Self::Collection { fault, .. }
             | Self::Version { fault, .. } => *fault,
         }
     }
@@ -78,6 +87,7 @@ impl NamePrompt {
             Self::Song { fault: slot, .. }
             | Self::Media { fault: slot, .. }
             | Self::Announcement { fault: slot, .. }
+            | Self::Collection { fault: slot, .. }
             | Self::Version { fault: slot, .. } => *slot = fault,
         }
     }
@@ -165,7 +175,9 @@ impl PatmosApp {
         let before = name.clone();
         let empty = self.tr.t("run-rename-empty");
         let version = matches!(prompt, NamePrompt::Version { .. });
-        let duplicate = if version {
+        let duplicate = if matches!(prompt, NamePrompt::Collection { .. }) {
+            self.tr.t("lib-collection-taken")
+        } else if version {
             self.tr.t("song-editor-version-taken")
         } else {
             self.tr.t("run-rename-duplicate")
@@ -234,6 +246,7 @@ impl PatmosApp {
             NamePrompt::Song { id, .. } => self.write_song_title(id, &name, ctx),
             NamePrompt::Media { id, .. } => self.write_media_name(id, &name),
             NamePrompt::Announcement { id, .. } => self.write_announcement_name(id, &name),
+            NamePrompt::Collection { id, .. } => self.write_collection_name(id, &name),
             NamePrompt::Version { id, .. } => self.write_version_name(id, &name, ctx),
         }
     }
@@ -305,6 +318,29 @@ impl PatmosApp {
             }
             Err(err) => self.finish_rename(err),
         }
+    }
+
+    fn write_collection_name(&mut self, id: PlaylistId, name: &str) {
+        let written = lock_library(&self.library).rename_playlist(id, name);
+        match written {
+            Ok(()) => {
+                self.name_prompt = None;
+                self.refresh_library_lists();
+            }
+            Err(err) => self.finish_rename(err),
+        }
+    }
+
+    /// "Renomear" on a tile of Mídia or Fundos.
+    pub(in crate::app) fn begin_media_rename(&mut self, id: MediaId) {
+        let Some(media) = self.media.iter().find(|media| media.id == id) else {
+            return;
+        };
+        self.name_prompt = Some(NamePrompt::Media {
+            id,
+            name: media.name.clone(),
+            fault: None,
+        });
     }
 
     fn write_announcement_name(&mut self, id: i64, name: &str) {

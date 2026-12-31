@@ -15,8 +15,8 @@ use patmos_kit::{self, Metrics, TextRole, radius, size, space};
 pub(crate) const SIDEBAR_W: f32 = 220.0;
 /// One sidebar row. Fixed, whatever the status.
 const ROW_H: f32 = size::CONTROL;
-/// The status dot at the row's right end.
-const DOT: f32 = 6.0;
+/// The room kept at a row's right end for the word of one that needs a look.
+const ROW_WORD_W: f32 = 92.0;
 /// The sidebar's right edge, and the hairlines inside a content card.
 const HAIRLINE: f32 = 1.0;
 /// The content column never grows past this; leftover room stays empty on the right.
@@ -26,7 +26,14 @@ const TITLE_H: f32 = 18.0;
 /// Gap under a group, before the next caption.
 const GROUP_GAP: f32 = space::MD;
 
-const QR_SIZE: f32 = 176.0;
+const QR_SIZE: f32 = 232.0;
+/// "Desconectar" and "Disconnect".
+const DISCONNECT_W: f32 = 112.0;
+/// The OBS switch with its label, and the row that holds what OBS says beside it.
+const OBS_SWITCH_W: f32 = 340.0;
+const OBS_STATUS_H: f32 = 36.0;
+/// "Letra" and "Mídia", before their addresses.
+const OBS_NAME_W: f32 = 56.0;
 /// A drawn screen, at most this wide.
 const SCREEN_MAX_W: f32 = 190.0;
 /// Gap between two screens.
@@ -54,7 +61,9 @@ pub(crate) enum Page {
     Obs(ObsIn),
     Sound(SoundIn),
     Output(OutputIn),
+    Language(LanguageIn),
     Updates(UpdatesIn),
+    Backup(BackupIn),
     Plugins(Box<PluginsIn>),
     Emet(EmetIn),
     /// Part 11's draft page, drawn by `settings_design` for the design screen.
@@ -65,6 +74,8 @@ pub(crate) enum Page {
 /// Where a video export of the draft stands. The page turns this into a sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ExportNote {
+    /// This computer has no ffmpeg: "Exportar vídeo…" is dimmed and the line says why.
+    Unavailable,
     Idle,
     Running(u32),
     Done,
@@ -90,6 +101,10 @@ pub(crate) struct PhoneIn {
     pub chosen: Option<usize>,
     /// Said instead of the address list when the machine has no private IPv4.
     pub no_address: Option<String>,
+    /// "Não funcionou?" is open.
+    pub help: bool,
+    /// "Celular do louvor entrou.", for a while after a pairing.
+    pub joined: Option<String>,
     pub paired: Vec<PairedPhone>,
 }
 
@@ -102,7 +117,10 @@ pub(crate) enum Tone {
 
 pub(crate) struct LinkPage {
     pub label: String,
-    pub urls: Vec<String>,
+    /// On the address Patmos picked.
+    pub url: String,
+    /// The same page on the computer's other addresses.
+    pub others: Vec<String>,
 }
 
 pub(crate) struct ObsLinks {
@@ -114,6 +132,8 @@ pub(crate) struct ObsLinks {
     /// A link exists, but its token is not in this session.
     pub keep_note: bool,
     pub no_address: Option<String>,
+    /// "Outro endereço" is open.
+    pub other: bool,
 }
 
 pub(crate) struct ObsIn {
@@ -137,6 +157,16 @@ pub(crate) struct DeviceChoice {
     pub name: Option<String>,
     pub label: String,
 }
+
+pub(crate) struct LanguageIn {
+    /// Index into [`LANGUAGES`] of the choice kept for the next start.
+    pub selected: usize,
+    /// The choice differs from the language on screen.
+    pub restart: bool,
+}
+
+/// The languages, each with its own name for itself.
+pub(crate) const LANGUAGES: [(&str, &str); 2] = [("pt-BR", "Português"), ("en", "English")];
 
 pub(crate) struct SoundIn {
     pub devices: Vec<DeviceChoice>,
@@ -220,6 +250,26 @@ pub(crate) enum UpdateState {
     Ready,
 }
 
+pub(crate) struct BackupIn {
+    /// When the last copy was made.
+    pub last: Option<String>,
+    pub note: Option<BackupNote>,
+}
+
+/// How the last thing asked of the page ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BackupNote {
+    /// The file written.
+    Saved(String),
+    /// A copy is staged: it takes the library's place at the next start.
+    Ready,
+    /// Restoring is refused while something is on air.
+    Live,
+    Damaged,
+    Newer,
+    Failed,
+}
+
 pub(crate) struct UpdatesIn {
     pub current: String,
     pub state: UpdateState,
@@ -240,8 +290,11 @@ pub(crate) enum Intent {
     UpdatesInstallNow,
     UpdatesOpenPage,
     UpdatesCheckOnOpen(bool),
+    BackupSave,
+    BackupRestore,
     PhoneSwitch(bool),
-    PhoneNewCode,
+    /// Opens or closes "Não funcionou?".
+    PhoneHelp,
     PhoneAddress(usize),
     PhoneRevoke(i64),
     ObsSwitch(bool),
@@ -256,12 +309,16 @@ pub(crate) enum Intent {
     ObsTest,
     ObsLink,
     ObsRemoteOn,
+    /// Opens or closes "Outro endereço".
+    ObsOtherAddress,
     Copy(String),
     SoundDevice(Option<String>),
     SoundVolume(f32),
     SoundMute(bool),
     /// "Testar som".
     SoundTest,
+    /// Index into [`LANGUAGES`].
+    Language(usize),
     OutputMonitor(usize),
     OutputProgramOnly,
     /// Show the test pattern, or take it off.
@@ -375,6 +432,8 @@ pub(crate) enum Intent {
     /// Lyrics, media and the run order of the chosen service.
     EmetUse,
     EmetLyricsOnly,
+    /// "Comparar" the report's song at this place.
+    EmetCompare(usize),
 }
 
 /// A control the page drew, for the headless tests.
@@ -387,8 +446,10 @@ pub(crate) enum Control {
     UpdatesInstallNow,
     UpdatesOpenPage,
     UpdatesCheckOnOpen,
+    BackupSave,
+    BackupRestore,
     PhoneSwitch,
-    PhoneNewCode,
+    PhoneHelp,
     PhoneAddress,
     PhoneRevoke(usize),
     /// The heading over the phones.
@@ -403,11 +464,13 @@ pub(crate) enum Control {
     ObsTest,
     ObsLink,
     ObsRemoteOn,
+    ObsOtherAddress,
     ObsCopy(usize),
     SoundDevice,
     SoundVolume,
     SoundMute,
     SoundTest,
+    Language,
     /// All the drawn screens.
     OutputScreens,
     /// One drawn screen.
@@ -491,6 +554,7 @@ pub(crate) enum Control {
     EmetLyricsOnly,
     /// One row of the grouped list.
     Nav(usize),
+    EmetCompare(usize),
 }
 
 pub(crate) struct Out {
@@ -498,7 +562,7 @@ pub(crate) struct Out {
     pub controls: Vec<(Control, Rect)>,
 }
 
-/// "Remoto desligado", or "Remoto ligado · 2 celulares" with the phones seen in the last 6 s.
+/// "Desligado", or "Ligado" with the number of phones connected (seen in the last 6 s).
 pub(crate) fn phone_status(tr: &Tr, on: bool, seen: usize) -> String {
     if !on {
         return tr.t("settings-phone-off");
@@ -529,18 +593,22 @@ pub(crate) enum Row {
     Obs,
     Emet,
     Plugins,
+    Language,
     Updates,
+    Backup,
 }
 
 impl Row {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Output,
         Self::Sound,
         Self::Phone,
         Self::Obs,
         Self::Emet,
         Self::Plugins,
+        Self::Language,
         Self::Updates,
+        Self::Backup,
     ];
 
     pub(crate) fn index(self) -> usize {
@@ -556,7 +624,9 @@ impl Row {
             Self::Obs => Topic::Obs,
             Self::Emet => Topic::Emet,
             Self::Plugins => Topic::Plugins,
+            Self::Language => Topic::Language,
             Self::Updates => Topic::Updates,
+            Self::Backup => Topic::Backup,
         }
     }
 
@@ -568,7 +638,9 @@ impl Row {
             Self::Obs => "floating-obs",
             Self::Emet => "floating-emet",
             Self::Plugins => "floating-plugins",
+            Self::Language => "floating-language",
             Self::Updates => "floating-updates",
+            Self::Backup => "floating-backup",
         }
     }
 }
@@ -583,21 +655,22 @@ pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
         Topic::Obs => Row::Obs,
         Topic::Emet => Row::Emet,
         Topic::Plugins => Row::Plugins,
+        Topic::Language => Row::Language,
         Topic::Updates => Row::Updates,
+        Topic::Backup => Row::Backup,
         _ => return None,
     })
 }
 
-/// Green is fine, amber needs a look, red is broken, grey is off.
+/// Amber needs a look, red is broken. A row that is fine or switched off says nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Status {
-    Ok,
     Look,
     Broken,
     Off,
 }
 
-/// The worst row: red before amber. Grey and green do not light the menu root.
+/// The worst row: red before amber. A quiet row does not light the menu root.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Alert {
     #[default]
@@ -606,7 +679,7 @@ pub(crate) enum Alert {
     Broken,
 }
 
-/// The short word and the dot of one row. No word draws only the dot.
+/// What one row says at its right end. Only [`Status::Look`] and [`Status::Broken`] are drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RowMark {
     pub word: Option<String>,
@@ -626,7 +699,7 @@ impl RowMark {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Nav {
     pub chosen: Row,
-    pub marks: [RowMark; 8],
+    pub marks: [RowMark; 9],
 }
 
 impl Nav {
@@ -641,14 +714,14 @@ impl Nav {
         &self.marks[row.index()]
     }
 
-    /// Amber or red, red first. A green or grey list leaves the menu root plain.
+    /// Amber or red, red first. A quiet list leaves the menu root plain.
     pub(crate) fn alert(&self) -> Alert {
         let mut look = false;
         for mark in &self.marks {
             match mark.status {
                 Status::Broken => return Alert::Broken,
                 Status::Look => look = true,
-                Status::Ok | Status::Off => {}
+                Status::Off => {}
             }
         }
         if look { Alert::Look } else { Alert::None }
@@ -657,7 +730,6 @@ impl Nav {
 
 pub(crate) fn status_color(theme: &patmos_kit::Theme, status: Status) -> Color32 {
     match status {
-        Status::Ok => theme.status.good,
         Status::Look => theme.emphasis,
         Status::Broken => theme.tones.danger.fill,
         Status::Off => theme.text.muted,
@@ -678,7 +750,10 @@ const GROUPS: [(&str, &[Row]); 3] = [
         "settings-group-links",
         &[Row::Phone, Row::Obs, Row::Emet, Row::Plugins],
     ),
-    ("settings-group-system", &[Row::Updates]),
+    (
+        "settings-group-system",
+        &[Row::Language, Row::Updates, Row::Backup],
+    ),
 ];
 
 pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
@@ -781,7 +856,10 @@ fn paint_row(
     let theme = ui.theme();
     let name = tr.t(row.label_id());
     let mark = nav.mark(row);
-    let status = mark.word.as_deref().unwrap_or("");
+    let status = match mark.status {
+        Status::Off => "",
+        Status::Look | Status::Broken => mark.word.as_deref().unwrap_or(""),
+    };
     let label = if status.is_empty() {
         name.clone()
     } else {
@@ -803,7 +881,7 @@ fn paint_row(
         .ctx()
         .animate_bool(response.id.with("hover"), response.hovered() && !chosen);
     let fill = if chosen {
-        theme.accent.base
+        theme.accent.bg
     } else {
         Color32::TRANSPARENT.lerp_to_gamma(theme.surface.hover, hover)
     };
@@ -818,28 +896,42 @@ fn paint_row(
             StrokeKind::Inside,
         );
     }
-    let dot = metrics.px(DOT);
-    let dot_rect = Rect::from_center_size(
-        Pos2::new(fill_rect.right() - pad - dot * 0.5, rect.center().y),
-        Vec2::splat(dot),
+    let word_rect = Rect::from_min_max(
+        Pos2::new(fill_rect.right() - pad - metrics.px(ROW_WORD_W), rect.top()),
+        Pos2::new(fill_rect.right() - pad, rect.bottom()),
     );
+    // A quiet row gives the word's room to its name.
+    let name_right = if status.is_empty() {
+        word_rect.right()
+    } else {
+        word_rect.left() - pad * 0.5
+    };
     let name_rect = Rect::from_min_max(
         Pos2::new(fill_rect.left() + pad, rect.top()),
-        Pos2::new(dot_rect.left() - pad, rect.bottom()),
+        Pos2::new(name_right, rect.bottom()),
     );
     let font = metrics.font(TextRole::Body);
     let name = patmos_kit::ellipsize(ui, &name, font.clone(), name_rect.width());
-    let ink = if chosen {
-        theme.tones.accent.text
-    } else {
-        theme.text.primary
-    };
-    patmos_kit::paint_text(ui, name_rect, &name, font, ink, Align2::LEFT_CENTER);
-    ui.painter().circle_filled(
-        dot_rect.center(),
-        dot * 0.5,
-        status_color(&theme, mark.status),
+    patmos_kit::paint_text(
+        ui,
+        name_rect,
+        &name,
+        font,
+        theme.text.primary,
+        Align2::LEFT_CENTER,
     );
+    if !status.is_empty() {
+        let font = metrics.font(TextRole::Small);
+        let word = patmos_kit::ellipsize(ui, status, font.clone(), word_rect.width());
+        patmos_kit::paint_text(
+            ui,
+            word_rect,
+            &word,
+            font,
+            status_color(&theme, mark.status),
+            Align2::RIGHT_CENTER,
+        );
+    }
     if response.clicked() {
         out.intents.push(Intent::Open(row.topic()));
     }
@@ -920,7 +1012,9 @@ fn draw_page(
             Page::Obs(page) => page_ui.obs(page),
             Page::Sound(page) => page_ui.sound(page),
             Page::Output(page) => page_ui.output(page),
+            Page::Language(page) => page_ui.language(page),
             Page::Updates(page) => page_ui.updates(page),
+            Page::Backup(page) => page_ui.backup(page),
             Page::Plugins(_) | Page::Emet(_) => {}
             #[cfg(feature = "design")]
             Page::Draft(_) => {}
@@ -1307,119 +1401,267 @@ impl Form<'_> {
             .map(|patmos_kit::ChoiceIntent::Choose(index)| index)
     }
 
+    /// Three steps: the switch, the code for the camera, then the phones.
     fn phone(&mut self, page: &PhoneIn) {
-        self.card(|form| {
-            let label = form.tr.t("remote");
-            if form.switch(Control::PhoneSwitch, &label, page.on) {
-                form.out.intents.push(Intent::PhoneSwitch(!page.on));
-            }
-            form.card_rule();
-            form.note(&page.status, tone_color(&form.ui.theme(), Tone::Neutral));
-            if page.on
-                && let Some(url) = &page.pairing_url
-            {
-                form.card_rule();
-                form.selectable(url);
-                if let Some(texture) = &page.qr {
-                    let side = form.metrics.px(QR_SIZE);
-                    form.ui.add(
-                        egui::Image::from_texture(texture).fit_to_exact_size(Vec2::splat(side)),
-                    );
+        self.two_columns(
+            |form| form.card(|form| form.phone_connect(page)),
+            |form| {
+                form.phone_list(page);
+                if page.on {
+                    form.phone_help(page);
                 }
-                let label = form.tr.t("remote-new-code");
-                form.press(Control::PhoneNewCode, &label, Intent::PhoneNewCode);
-            }
-        });
-        if page.on {
-            let heading = self.tr.t("remote-addresses");
-            self.heading(&heading);
-            self.card(|form| {
-                if let Some(message) = &page.no_address {
-                    form.note(message, form.ui.theme().text.muted);
-                } else {
-                    let labels: Vec<&str> = page.addresses.iter().map(String::as_str).collect();
-                    if let Some(index) = form.pick(Control::PhoneAddress, &labels, page.chosen, 1) {
-                        form.out.intents.push(Intent::PhoneAddress(index));
-                    }
-                }
-            });
+            },
+        );
+    }
+
+    fn phone_connect(&mut self, page: &PhoneIn) {
+        let label = self.tr.t("remote");
+        if self.switch(Control::PhoneSwitch, &label, page.on) {
+            self.out.intents.push(Intent::PhoneSwitch(!page.on));
         }
+        self.card_rule();
+        self.note(&page.status, tone_color(&self.ui.theme(), Tone::Neutral));
+        if !page.on {
+            return;
+        }
+        if let Some(message) = &page.no_address {
+            self.note(message, self.ui.theme().black_text);
+            return;
+        }
+        let side = self.metrics.px(QR_SIZE);
+        let (square, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), side),
+            egui::Sense::hover(),
+        );
+        if let Some(texture) = &page.qr {
+            let at = Rect::from_center_size(square.center(), Vec2::splat(side));
+            egui::Image::from_texture(texture).paint_at(self.ui, at);
+        }
+        let aim = self.tr.t("remote-aim");
+        self.note(&aim, self.ui.theme().text.primary);
+    }
+
+    fn phone_list(&mut self, page: &PhoneIn) {
         let heading = self.tr.t("remote-paired");
         let paired = self.heading(&heading);
         self.record(Control::PhonePaired, paired);
         self.card(|form| {
+            // Its line is kept, so a pairing moves no row.
+            let (line, _) = form.ui.allocate_exact_size(
+                Vec2::new(form.ui.available_width(), form.metrics.px(size::HELP_H)),
+                egui::Sense::hover(),
+            );
+            if let Some(joined) = &page.joined {
+                patmos_kit::paint_text(
+                    form.ui,
+                    line,
+                    joined,
+                    form.metrics.font(TextRole::Small),
+                    form.ui.theme().accent.light,
+                    Align2::LEFT_CENTER,
+                );
+            }
             if page.paired.is_empty() {
                 let none = form.tr.t("remote-none");
                 form.note(&none, form.ui.theme().text.muted);
             }
-            let revoke = form.tr.t("remote-revoke");
             for (index, phone) in page.paired.iter().enumerate() {
-                if index > 0 {
-                    form.card_rule();
-                }
-                form.ui.label(
-                    egui::RichText::new(&phone.name)
-                        .font(form.metrics.font(TextRole::Body))
-                        .color(form.ui.theme().text.primary),
-                );
-                form.note(&phone.seen, form.ui.theme().text.muted);
-                form.press_with(
-                    Control::PhoneRevoke(index),
-                    &revoke,
-                    Intent::PhoneRevoke(phone.id),
-                    patmos_kit::Button::new(&revoke).purpose(Purpose::Delete),
-                    patmos_kit::BUTTON_W,
-                );
+                form.card_rule();
+                form.phone_row(index, phone);
             }
         });
     }
 
+    /// "Celular do louvor · conectado", with "Desconectar" at the right.
+    fn phone_row(&mut self, index: usize, phone: &PairedPhone) {
+        let metrics = self.metrics;
+        let (row, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), metrics.px(size::CONTROL)),
+            egui::Sense::hover(),
+        );
+        let width = metrics.px(DISCONNECT_W).min(row.width());
+        let at = Rect::from_min_max(Pos2::new(row.right() - width, row.top()), row.max);
+        let label = self.tr.t("remote-revoke");
+        let mut child = self.ui.new_child(egui::UiBuilder::new().max_rect(at));
+        let response = patmos_kit::Button::new(&label)
+            .purpose(Purpose::Plain)
+            .width(patmos_kit::Width::Fixed(DISCONNECT_W))
+            .show(&mut child, metrics, ("phone-disconnect", phone.id));
+        self.record(Control::PhoneRevoke(index), response.rect);
+        if response.intent.is_some() {
+            self.out.intents.push(Intent::PhoneRevoke(phone.id));
+        }
+        let text = Rect::from_min_max(
+            row.min,
+            Pos2::new(at.left() - metrics.space(space::SM), row.bottom()),
+        );
+        let font = metrics.font(TextRole::Body);
+        let line = format!("{} · {}", phone.name, phone.seen);
+        let line = patmos_kit::ellipsize(self.ui, &line, font.clone(), text.width());
+        patmos_kit::paint_text(
+            self.ui,
+            text,
+            &line,
+            font,
+            self.ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+    }
+
+    /// What to try when the camera does not get there: another address, or typing it.
+    fn phone_help(&mut self, page: &PhoneIn) {
+        let label = self.tr.t("remote-help");
+        let response = patmos_kit::Button::new(&label)
+            .on(page.help)
+            .width(patmos_kit::Width::Fixed(patmos_kit::BUTTON_W))
+            .show(self.ui, self.metrics, Control::PhoneHelp);
+        self.record(Control::PhoneHelp, response.rect);
+        if response.intent.is_some() {
+            self.out.intents.push(Intent::PhoneHelp);
+        }
+        if !page.help {
+            return;
+        }
+        self.card(|form| {
+            let guests = form.tr.t("remote-help-wifi");
+            form.note(&guests, form.ui.theme().text.muted);
+            if let Some(url) = &page.pairing_url {
+                let typed = form.tr.t("remote-help-type");
+                form.note(&typed, form.ui.theme().text.muted);
+                form.selectable(url);
+            }
+            if page.addresses.len() > 1 {
+                let other = form.tr.t("remote-help-other");
+                form.note(&other, form.ui.theme().text.muted);
+                let labels: Vec<&str> = page.addresses.iter().map(String::as_str).collect();
+                if let Some(index) = form.pick(Control::PhoneAddress, &labels, page.chosen, 2) {
+                    form.out.intents.push(Intent::PhoneAddress(index));
+                }
+            }
+        });
+    }
+
+    /// Two cards by purpose: the lyrics on the stream, then the scenes a video switches.
     fn obs(&mut self, page: &ObsIn) {
         let commit = std::cell::Cell::new(false);
-        self.two_columns(
-            |form| form.card(|form| form.obs_connection(page, &commit)),
-            |form| form.obs_playback(page, &commit),
-        );
+        self.card(|form| form.obs_links(&page.links));
+        self.card(|form| form.obs_scenes(page, &commit));
         if commit.get() {
             self.out.intents.push(Intent::ObsCommit);
         }
     }
 
-    fn obs_connection(&mut self, page: &ObsIn, commit_all: &std::cell::Cell<bool>) {
-        let connect = self.tr.t("obs-connect");
-        if self.switch(Control::ObsSwitch, &connect, page.on) {
+    /// The switch with what OBS says beside it. The fields show only while it is on.
+    fn obs_scenes(&mut self, page: &ObsIn, commit_all: &std::cell::Cell<bool>) {
+        let metrics = self.metrics;
+        let (row, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), metrics.px(OBS_STATUS_H)),
+            egui::Sense::hover(),
+        );
+        let switch_w = metrics.px(OBS_SWITCH_W).min(row.width());
+        let mut child = self
+            .ui
+            .new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                row.min,
+                Vec2::new(switch_w, metrics.px(size::CONTROL)),
+            )));
+        let label = self.tr.t("obs-connect");
+        let response = patmos_kit::switch(
+            &mut child,
+            metrics,
+            Control::ObsSwitch,
+            patmos_kit::Switch {
+                label: &label,
+                on: page.on,
+                enabled: true,
+                width: OBS_SWITCH_W,
+            },
+        );
+        self.record(Control::ObsSwitch, response.rect);
+        if response.intent.is_some() {
             self.out.intents.push(Intent::ObsSwitch(!page.on));
             self.out.intents.push(Intent::ObsCommit);
         }
-        let mut commit = false;
-        let caption = self.tr.t("obs-host");
-        let (text, done) = self.field(
-            Control::ObsHost,
-            &caption,
-            None,
-            &page.host,
-            "192.168.0.20",
-            false,
-            false,
+        let beside = Rect::from_min_max(
+            Pos2::new(row.left() + switch_w + metrics.space(space::SM), row.top()),
+            row.max,
         );
-        commit |= done;
-        if let Some(text) = text {
-            self.out.intents.push(Intent::ObsHost(text));
+        let mut status = page.status.clone();
+        if let Some(name) = &page.missing_input {
+            let missing = self
+                .tr
+                .t_args("obs-source-missing", &[("name", name.clone())]);
+            status = format!("{status} · {missing}");
         }
-        let caption = self.tr.t("obs-port");
-        let (text, done) = self.field(
-            Control::ObsPort,
-            &caption,
-            None,
-            &page.port,
-            "",
-            false,
-            false,
+        let color = if page.missing_input.is_some() {
+            self.ui.theme().black_text
+        } else {
+            tone_color(&self.ui.theme(), page.tone)
+        };
+        let mut beside_ui = self.ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(beside)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        commit |= done;
-        if let Some(text) = text {
-            self.out.intents.push(Intent::ObsPort(text));
+        beside_ui.add(
+            egui::Label::new(
+                egui::RichText::new(status)
+                    .font(metrics.font(TextRole::Small))
+                    .color(color),
+            )
+            .wrap(),
+        );
+        if !page.on {
+            return;
         }
+        self.card_rule();
+        let mut left_commit = false;
+        let mut right_commit = false;
+        self.two_columns(
+            |form| form.obs_connection(page, &mut left_commit),
+            |form| form.obs_playback_fields(page, commit_all, &mut right_commit),
+        );
+        commit_all.set(commit_all.get() | left_commit | right_commit);
+    }
+
+    fn obs_connection(&mut self, page: &ObsIn, commit: &mut bool) {
+        let mut host_done = false;
+        let mut port_done = false;
+        self.two_columns(
+            |form| {
+                let caption = form.tr.t("obs-host");
+                let (text, done) = form.field(
+                    Control::ObsHost,
+                    &caption,
+                    None,
+                    &page.host,
+                    "192.168.0.20",
+                    false,
+                    false,
+                );
+                host_done = done;
+                if let Some(text) = text {
+                    form.out.intents.push(Intent::ObsHost(text));
+                }
+            },
+            |form| {
+                let caption = form.tr.t("obs-port");
+                let (text, done) = form.field(
+                    Control::ObsPort,
+                    &caption,
+                    None,
+                    &page.port,
+                    "",
+                    false,
+                    false,
+                );
+                port_done = done;
+                if let Some(text) = text {
+                    form.out.intents.push(Intent::ObsPort(text));
+                }
+            },
+        );
+        *commit |= host_done | port_done;
         let caption = self.tr.t("obs-password");
         let note = self.tr.t("obs-password-note");
         let (text, done) = self.field(
@@ -1431,17 +1673,12 @@ impl Form<'_> {
             true,
             false,
         );
-        commit |= done;
+        *commit |= done;
         if let Some(text) = text {
             self.out.intents.push(Intent::ObsPassword(text));
         }
-        self.note(&page.status, tone_color(&self.ui.theme(), page.tone));
-        if let Some(name) = &page.missing_input {
-            let text = self
-                .tr
-                .t_args("obs-source-missing", &[("name", name.clone())]);
-            self.note(&text, self.ui.theme().black_text);
-        }
+        let hint = self.tr.t("obs-ws-hint");
+        self.note(&hint, self.ui.theme().text.muted);
         let test = self.tr.t("obs-test");
         let response = patmos_kit::Button::new(&test)
             .width(patmos_kit::Width::Fixed(patmos_kit::BUTTON_W))
@@ -1451,24 +1688,6 @@ impl Form<'_> {
         if page.can_test && response.intent.is_some() {
             self.out.intents.push(Intent::ObsTest);
         }
-        let hint = self.tr.t("obs-ws-hint");
-        self.note(&hint, self.ui.theme().text.muted);
-        commit_all.set(commit_all.get() | commit);
-    }
-
-    fn obs_playback(&mut self, page: &ObsIn, commit_all: &std::cell::Cell<bool>) {
-        let mut commit = false;
-        self.card(|form| {
-            let heading = form.tr.t("settings-obs-playback");
-            form.heading(&heading);
-            form.obs_playback_fields(page, commit_all, &mut commit);
-        });
-        self.card(|form| {
-            let heading = form.tr.t("settings-obs-links");
-            form.heading(&heading);
-            form.obs_links(&page.links);
-        });
-        commit_all.set(commit_all.get() | commit);
     }
 
     fn obs_playback_fields(
@@ -1549,7 +1768,10 @@ impl Form<'_> {
         })
     }
 
+    /// One link per page, on the address Patmos picked, and the three steps in OBS.
     fn obs_links(&mut self, links: &ObsLinks) {
+        let heading = self.tr.t("obs-card-lyrics");
+        self.heading(&heading);
         if !links.remote_on {
             let text = self.tr.t("obs-off");
             self.note(&text, self.ui.theme().text.primary);
@@ -1557,12 +1779,6 @@ impl Form<'_> {
             self.press(Control::ObsRemoteOn, &label, Intent::ObsRemoteOn);
             return;
         }
-        let label = self.tr.t(if links.has_link {
-            "obs-new-link"
-        } else {
-            "obs-generate"
-        });
-        self.press(Control::ObsLink, &label, Intent::ObsLink);
         if links.keep_note {
             let note = self.tr.t("obs-keep");
             self.note(&note, self.ui.theme().text.muted);
@@ -1570,20 +1786,122 @@ impl Form<'_> {
         if let Some(message) = &links.no_address {
             self.note(message, self.ui.theme().text.muted);
         }
-        let copy = self.tr.t("obs-copy");
         let mut index = 0;
         for page in &links.pages {
-            self.note(&page.label, self.ui.theme().text.muted);
-            for url in &page.urls {
-                self.selectable(url);
-                self.press(Control::ObsCopy(index), &copy, Intent::Copy(url.clone()));
+            self.obs_link(index, &page.label, &page.url);
+            index += 1;
+        }
+        // The other addresses take the steps' place, so the page does not grow past the window.
+        if !links.pages.is_empty() && !links.other {
+            for step in ["obs-step-1", "obs-step-2", "obs-step-3"] {
+                let step = self.tr.t(step);
+                self.note(&step, self.ui.theme().text.muted);
+            }
+        }
+        let others = links.pages.iter().any(|page| !page.others.is_empty());
+        let label = self.tr.t(if links.has_link {
+            "obs-new-link"
+        } else {
+            "obs-generate"
+        });
+        let other = self.tr.t("obs-other");
+        let width = patmos_kit::BUTTON_W;
+        let row = self.ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = self.metrics.space(space::SM);
+            let new = patmos_kit::Button::new(&label)
+                .width(patmos_kit::Width::Fixed(width))
+                .show(ui, self.metrics, Control::ObsLink);
+            let other = others.then(|| {
+                patmos_kit::Button::new(&other)
+                    .on(links.other)
+                    .width(patmos_kit::Width::Fixed(width))
+                    .show(ui, self.metrics, Control::ObsOtherAddress)
+            });
+            (new, other)
+        });
+        let (new, other) = row.inner;
+        self.record(Control::ObsLink, new.rect);
+        if new.intent.is_some() {
+            self.out.intents.push(Intent::ObsLink);
+        }
+        if let Some(response) = other {
+            self.record(Control::ObsOtherAddress, response.rect);
+            if response.intent.is_some() {
+                self.out.intents.push(Intent::ObsOtherAddress);
+            }
+        }
+        if !links.other {
+            return;
+        }
+        for page in &links.pages {
+            for url in &page.others {
+                self.obs_link(index, &page.label, url);
                 index += 1;
             }
         }
-        if !links.pages.is_empty() {
-            let hint = self.tr.t("obs-hint");
-            self.note(&hint, self.ui.theme().text.muted);
+    }
+
+    /// The page's name, its address to select, and "Copiar" at the right.
+    fn obs_link(&mut self, index: usize, label: &str, url: &str) {
+        let metrics = self.metrics;
+        let (row, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), metrics.px(size::CONTROL)),
+            egui::Sense::hover(),
+        );
+        let gap = metrics.space(space::SM);
+        let copy_w = metrics.px(patmos_kit::BUTTON_W).min(row.width());
+        let at = Rect::from_min_max(Pos2::new(row.right() - copy_w, row.top()), row.max);
+        let copy = self.tr.t("obs-copy");
+        let mut child = self.ui.new_child(egui::UiBuilder::new().max_rect(at));
+        let response = patmos_kit::Button::new(&copy)
+            .width(patmos_kit::Width::Fixed(patmos_kit::BUTTON_W))
+            .show(&mut child, metrics, Control::ObsCopy(index));
+        self.record(Control::ObsCopy(index), response.rect);
+        if response.intent.is_some() {
+            self.out.intents.push(Intent::Copy(url.to_owned()));
         }
+        let name = Rect::from_min_size(row.min, Vec2::new(metrics.px(OBS_NAME_W), row.height()));
+        patmos_kit::paint_text(
+            self.ui,
+            name,
+            label,
+            metrics.font(TextRole::Body),
+            self.ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let address = Rect::from_min_max(
+            Pos2::new(name.right() + gap, row.top()),
+            Pos2::new((at.left() - gap).max(name.right() + gap), row.bottom()),
+        );
+        let mut text = self.ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(address)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        text.add(
+            egui::Label::new(
+                egui::RichText::new(url)
+                    .font(metrics.font(TextRole::Small))
+                    .color(text.theme().text.soft),
+            )
+            .selectable(true)
+            .truncate(),
+        );
+    }
+
+    fn language(&mut self, page: &LanguageIn) {
+        let heading = self.tr.t("floating-language");
+        self.heading(&heading);
+        self.card(|form| {
+            let labels = LANGUAGES.map(|(_, name)| name);
+            if let Some(index) = form.pick(Control::Language, &labels, Some(page.selected), 2) {
+                form.out.intents.push(Intent::Language(index));
+            }
+            if page.restart {
+                let text = form.tr.t("language-restart");
+                form.note(&text, form.ui.theme().text.muted);
+            }
+        });
     }
 
     fn sound(&mut self, page: &SoundIn) {
@@ -1929,6 +2247,44 @@ impl Form<'_> {
         self.note(&text, self.ui.theme().text.muted);
     }
 
+    fn backup(&mut self, page: &BackupIn) {
+        self.card(|form| {
+            let wide = form.form_w();
+            let muted = form.ui.theme().text.muted;
+            for key in ["backup-what", "backup-without"] {
+                let text = form.tr.t(key);
+                form.note(&text, muted);
+            }
+            // The buttons come before what changes, so they never move.
+            let label = form.tr.t("backup-save");
+            form.press_wide(Control::BackupSave, &label, Intent::BackupSave, wide);
+            let label = form.tr.t("backup-restore");
+            form.press_wide(Control::BackupRestore, &label, Intent::BackupRestore, wide);
+            let text = form.tr.t("backup-restore-hint");
+            form.note(&text, muted);
+            let last = match &page.last {
+                Some(when) => form.tr.t_args("backup-last", &[("when", when.clone())]),
+                None => form.tr.t("backup-never"),
+            };
+            form.note(&last, form.ui.theme().text.primary);
+            if let Some(note) = &page.note {
+                let theme = form.ui.theme();
+                let (text, color) = match note {
+                    BackupNote::Saved(file) => (
+                        form.tr.t_args("backup-saved", &[("file", file.clone())]),
+                        theme.accent.light,
+                    ),
+                    BackupNote::Ready => (form.tr.t("backup-ready"), theme.black_text),
+                    BackupNote::Live => (form.tr.t("backup-live"), theme.black_text),
+                    BackupNote::Damaged => (form.tr.t("backup-damaged"), theme.black_text),
+                    BackupNote::Newer => (form.tr.t("backup-newer"), theme.black_text),
+                    BackupNote::Failed => (form.tr.t("error-file"), theme.black_text),
+                };
+                form.note(&text, color);
+            }
+        });
+    }
+
     fn updates(&mut self, page: &UpdatesIn) {
         self.card(|form| {
             let wide = form.form_w();
@@ -2201,7 +2557,9 @@ mod tests {
             Page::Obs(_) => Topic::Obs,
             Page::Sound(_) => Topic::Sound,
             Page::Output(_) => Topic::Output,
+            Page::Language(_) => Topic::Language,
             Page::Updates(_) => Topic::Updates,
+            Page::Backup(_) => Topic::Backup,
             Page::Plugins(_) => Topic::Plugins,
             Page::Emet(_) => Topic::Emet,
             #[cfg(feature = "design")]
@@ -2218,6 +2576,8 @@ mod tests {
             addresses: vec!["192.168.0.5".to_owned(), "10.0.0.7".to_owned()],
             chosen: Some(0),
             no_address: None,
+            help: on,
+            joined: None,
             paired: vec![PairedPhone {
                 id: 7,
                 name: "Celular da Ana".to_owned(),
@@ -2227,18 +2587,18 @@ mod tests {
     }
 
     fn links(remote_on: bool) -> ObsLinks {
+        let page = |label: &str, path: &str| LinkPage {
+            label: label.to_owned(),
+            url: format!("http://192.168.0.5:7171/obs/{path}?t=abc"),
+            others: vec![format!("http://igreja:7171/obs/{path}?t=abc")],
+        };
         ObsLinks {
             remote_on,
             has_link: true,
-            pages: vec![LinkPage {
-                label: "Letra".to_owned(),
-                urls: vec![
-                    "http://igreja:7171/obs/lyrics?t=abc".to_owned(),
-                    "http://192.168.0.5:7171/obs/lyrics?t=abc".to_owned(),
-                ],
-            }],
+            pages: vec![page("Letra", "lyrics"), page("Mídia", "media")],
             keep_note: false,
             no_address: None,
+            other: true,
         }
     }
 
@@ -2286,7 +2646,7 @@ mod tests {
         let on = controls_of(&phone(true));
         for control in [
             Control::PhoneSwitch,
-            Control::PhoneNewCode,
+            Control::PhoneHelp,
             Control::PhoneAddress,
             Control::PhoneRevoke(0),
         ] {
@@ -2297,11 +2657,11 @@ mod tests {
             [Intent::PhoneSwitch(false)]
         );
         assert_eq!(
-            click(&phone(true), center(Control::PhoneNewCode)),
-            [Intent::PhoneNewCode]
+            click(&phone(true), center(Control::PhoneHelp)),
+            [Intent::PhoneHelp]
         );
         assert_eq!(
-            click(&phone(true), cell(Control::PhoneAddress, 1, 1)),
+            click(&phone(true), cell(Control::PhoneAddress, 2, 1)),
             [Intent::PhoneAddress(1)]
         );
         assert_eq!(
@@ -2312,7 +2672,7 @@ mod tests {
         let off = controls_of(&phone(false));
         assert!(off.contains(&Control::PhoneSwitch));
         assert!(
-            !off.contains(&Control::PhoneNewCode) && !off.contains(&Control::PhoneAddress),
+            !off.contains(&Control::PhoneHelp) && !off.contains(&Control::PhoneAddress),
             "the code and the addresses show only while the remote is on: {off:?}"
         );
         assert_eq!(
@@ -2335,8 +2695,11 @@ mod tests {
             Control::ObsSceneAfter,
             Control::ObsTest,
             Control::ObsLink,
+            Control::ObsOtherAddress,
             Control::ObsCopy(0),
             Control::ObsCopy(1),
+            Control::ObsCopy(2),
+            Control::ObsCopy(3),
         ] {
             assert!(shown.contains(&control), "{control:?} missing in {shown:?}");
         }
@@ -2361,7 +2724,7 @@ mod tests {
         assert_eq!(
             click(&page, center(Control::ObsCopy(1))),
             [Intent::Copy(
-                "http://192.168.0.5:7171/obs/lyrics?t=abc".to_owned()
+                "http://192.168.0.5:7171/obs/media?t=abc".to_owned()
             )]
         );
         assert!(
@@ -2567,7 +2930,7 @@ mod tests {
                 .iter()
                 .all(|row| row.label_id() != "floating-diagnostics")
         );
-        assert_eq!(Row::ALL.last(), Some(&Row::Updates));
+        assert_eq!(Row::ALL.last(), Some(&Row::Backup));
     }
     fn updates(state: UpdateState) -> Page {
         Page::Updates(UpdatesIn {
@@ -2584,6 +2947,18 @@ mod tests {
             notes: "Corrige a tela de saída.".to_owned(),
             installable,
         }
+    }
+
+    #[test]
+    fn the_language_page_offers_both_languages() {
+        let page = Page::Language(LanguageIn {
+            selected: 0,
+            restart: false,
+        });
+        assert_eq!(
+            click(&page, cell(Control::Language, 2, 1)),
+            [Intent::Language(1)]
+        );
     }
 
     #[test]
@@ -3798,9 +4173,9 @@ mod tests {
     #[test]
     fn statuses_are_sentences_without_codes_or_tokens() {
         let tr = tr();
-        assert_eq!(phone_status(&tr, false, 3), "Remoto desligado");
+        assert_eq!(phone_status(&tr, false, 3), "Desligado");
         let on = phone_status(&tr, true, 2);
-        assert!(on.contains('2') && on.starts_with("Remoto ligado"), "{on}");
+        assert!(on.contains('2') && on.starts_with("Ligado"), "{on}");
         assert_eq!(
             tone_color(&patmos_kit::Theme::patmos(), Tone::Warning),
             patmos_kit::Theme::patmos().black_text,
@@ -3818,6 +4193,7 @@ mod tests {
 
     fn emet_page() -> Page {
         Page::Emet(EmetIn {
+            compare: Vec::new(),
             connection: super::super::emet::Connection::Yes {
                 church: "Igreja Central".to_owned(),
                 host: "emet.example.org".to_owned(),
@@ -3832,6 +4208,7 @@ mod tests {
 
     fn emet_connect(key: &str, busy: bool) -> Page {
         Page::Emet(EmetIn {
+            compare: Vec::new(),
             connection: super::super::emet::Connection::Not {
                 address: "https://emet.example.org".to_owned(),
                 key: key.to_owned(),
@@ -4097,6 +4474,13 @@ mod tests {
     #[test]
     fn no_settings_page_scrolls_at_1280_by_680_or_at_the_smallest_scale_in_both_languages() {
         let pages = [
+            (
+                "language",
+                Page::Language(LanguageIn {
+                    selected: 1,
+                    restart: true,
+                }),
+            ),
             ("phone", phone(true)),
             ("phone off", phone(false)),
             ("obs", obs(true, true)),
@@ -4152,6 +4536,46 @@ mod tests {
                     let over = overflow_in(language, size, page);
                     if over > 0.5 {
                         failures.push(format!("{name} {language} {size:?} overflows by {over}"));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn the_seven_obs_states_fit_in_both_languages_at_both_sizes() {
+        let states = [
+            ("obs-status-off", Tone::Neutral),
+            ("obs-status-connecting", Tone::Neutral),
+            ("obs-status-connected", Tone::Good),
+            ("obs-status-wrong-password", Tone::Warning),
+            ("obs-status-not-found", Tone::Warning),
+            ("obs-status-timeout", Tone::Warning),
+            ("obs-status-other", Tone::Warning),
+        ];
+        let mut failures = Vec::new();
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            for (id, tone) in states {
+                let mut page = obs(true, true);
+                let Page::Obs(inner) = &mut page else {
+                    unreachable!()
+                };
+                inner.status = tr.t_args(
+                    id,
+                    &[
+                        ("version", "31.0.2".to_owned()),
+                        ("error", "connection reset by peer".to_owned()),
+                    ],
+                );
+                inner.tone = tone;
+                inner.missing_input = None;
+                inner.links.other = false;
+                for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+                    let over = overflow_in(language, size, &page);
+                    if over > 0.5 {
+                        failures.push(format!("{id} {language} {size:?} overflows by {over}"));
                     }
                 }
             }
@@ -4238,11 +4662,10 @@ mod tests {
         }
         for chosen in Row::ALL {
             for (word, status) in [
-                (None, Status::Ok),
-                (Some("conectado"), Status::Ok),
+                (None, Status::Off),
                 (Some("nova versão"), Status::Look),
                 (Some("sem conexão"), Status::Broken),
-                (Some("ligado, 12 vistos"), Status::Ok),
+                (Some("sem projetor"), Status::Broken),
             ] {
                 assert_eq!(
                     row_rects(&nav_with(chosen, word, status)),
@@ -4260,13 +4683,13 @@ mod tests {
         assert!(alert_color(&theme, Alert::None).is_none());
         let mut green = Nav::quiet(Row::Phone);
         green.marks[Row::Phone.index()] = RowMark {
-            word: Some("ligado, 1 vistos".to_owned()),
-            status: Status::Ok,
+            word: None,
+            status: Status::Off,
         };
         assert_eq!(
             green.alert(),
             Alert::None,
-            "a green row does not light the root"
+            "a quiet row does not light the root"
         );
         let mut amber = green.clone();
         amber.marks[Row::Updates.index()].status = Status::Look;
@@ -4279,5 +4702,36 @@ mod tests {
             alert_color(&theme, Alert::Broken),
             Some(theme.tones.danger.fill)
         );
+    }
+
+    #[test]
+    fn every_row_word_fits_beside_its_name_in_both_languages() {
+        let ctx = fresh();
+        let _ = render(&ctx, &sound(), Vec::new());
+        let metrics = Metrics::new(1.0);
+        let width = |text: &str, role: TextRole| {
+            ctx.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(text.to_owned(), metrics.font(role), Color32::PLACEHOLDER)
+                    .size()
+                    .x
+            })
+        };
+        // The row, less the pill's insets and the text's, and less the word and its gap.
+        let name_room = SIDEBAR_W - space::SM * 4.5 - ROW_WORD_W;
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            for (row, id) in [
+                (Row::Output, "settings-row-no-projector"),
+                (Row::Obs, "settings-row-obs-down"),
+                (Row::Updates, "settings-row-updates-new"),
+                (Row::Updates, "settings-row-updates-failed"),
+            ] {
+                let word = tr.t(id);
+                let name = tr.t(row.label_id());
+                assert!(width(&word, TextRole::Small) <= ROW_WORD_W, "{word}");
+                assert!(width(&name, TextRole::Body) <= name_room, "{name}");
+            }
+        }
     }
 }

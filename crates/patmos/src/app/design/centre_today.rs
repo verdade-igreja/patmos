@@ -507,6 +507,7 @@ pub(super) fn draw_with(
         },
         notice: None,
         notice_warning: false,
+        progress: None,
         notice_action: None,
         monitors: MonitorState {
             live_heading: &live_heading,
@@ -533,6 +534,7 @@ pub(super) fn draw_with(
         song_editor: None,
         song_page: None,
         new_song: None,
+        compare: None,
         arrangement: None,
         dialog: false,
         run_order: RunState {

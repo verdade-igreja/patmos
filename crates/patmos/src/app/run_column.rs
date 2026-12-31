@@ -281,7 +281,6 @@ impl super::PatmosApp {
                         transition: match settings.transition {
                             Transition::Cut => RunAutoTransition::Cut,
                             Transition::Fade => RunAutoTransition::Fade,
-                            Transition::Slide => RunAutoTransition::Slide,
                         },
                         running: self.section_autoplay_on(id),
                         steps: self.section_autoplay_steps(id),
@@ -379,7 +378,6 @@ impl super::PatmosApp {
                     let transition = match transition {
                         RunAutoTransition::Cut => Transition::Cut,
                         RunAutoTransition::Fade => Transition::Fade,
-                        RunAutoTransition::Slide => Transition::Slide,
                     };
                     self.patch_section_auto(ItemId(id), Patch::Transition(transition));
                 }
@@ -625,10 +623,10 @@ impl super::PatmosApp {
             return;
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
-            self.notice = Some(
-                self.tr
-                    .t_args("show-in-folder-failed", &[("error", err.to_string())]),
-            );
+            self.notice = Some({
+                log::warn!("show in folder: {err}");
+                self.tr.t("show-in-folder-failed")
+            });
         }
     }
 

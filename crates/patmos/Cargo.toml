@@ -29,12 +29,15 @@ winit.workspace = true
 qrcode.workspace = true
 if-addrs.workspace = true
 image.workspace = true
+hayro = "0.10"
+tempfile.workspace = true
 clap.workspace = true
 log.workspace = true
 env_logger.workspace = true
 fluent-bundle.workspace = true
 unic-langid.workspace = true
 chrono.workspace = true
+sys-locale = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }
@@ -51,9 +54,9 @@ rfd = { workspace = true, features = ["xdg-portal"] }
 rfd = { workspace = true }
 
 [dev-dependencies]
+rusqlite.workspace = true
 patmos-kit = { path = "../patmos-kit", features = ["scroll-probe"] }
 fluent-syntax.workspace = true
-tempfile.workspace = true
 tiny_http.workspace = true
 
 # Icon and version info in the Windows exe. Host-only: build.rs skips it elsewhere.

@@ -7,21 +7,8 @@ use std::time::Duration;
 use eframe::egui;
 use patmos_library::{ItemId, LibraryError, Media, MediaId, MediaKind};
 
-use crate::media;
-
 use super::super::imports::{After, Batch};
 use super::super::{Swatch, library_notice};
-/// An image or video the library accepts, by extension.
-fn is_media_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            media::MEDIA_EXTENSIONS
-                .iter()
-                .any(|known| known.eq_ignore_ascii_case(ext))
-        })
-}
-
 fn is_text_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -70,7 +57,8 @@ impl super::super::PatmosApp {
                 folders.push(path.clone());
             } else if crate::deck::is_image_file(path) {
                 images.push(path.clone());
-            } else if is_media_file(path) {
+            } else {
+                // A video. A type Patmos does not open goes too, so the import says so.
                 videos.push(path.clone());
             }
         }
@@ -92,10 +80,10 @@ impl super::super::PatmosApp {
                     batches.push(Batch::deck(name, gathered.images));
                 }
                 Err(err) => {
-                    note = Some(
-                        self.tr
-                            .t_args("import-unreadable", &[("error", err.to_string())]),
-                    );
+                    note = Some({
+                        log::warn!("import folder: {err}");
+                        self.tr.t("import-unreadable")
+                    });
                 }
             }
         }

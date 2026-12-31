@@ -22,3 +22,12 @@ When Patmos is already open, only Windows shows a message (`die`, `patmos/src/ma
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Code and tests are in; the ticket stays open until it is tried by hand.
+
+## Built
+
+- A second Patmos asks the running one to restore and focus its window (a port on 127.0.0.1, written to `patmos.front` beside the library) and ends quietly. On Wayland, or if nobody answers, it shows "Patmos já está aberto".
+- A missing data folder, a library that does not open, and a window or graphics failure (error or panic before the window) show a message box on all three systems with the log's path. The library's message keeps the error's own text.
+- `--import` stays in the terminal: no message box.
+- Tried by hand: on none of the three systems. The agent that built this could not open windows on the computer. Still to try: second start on macOS, Windows and Linux (X11 and Wayland), and the graphics failure. On Linux the box needs `zenity`.

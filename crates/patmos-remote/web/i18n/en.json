@@ -38,5 +38,20 @@
   "kind_video": "Video",
   "kind_deck": "Deck",
   "kind_image": "Image",
-  "kind_announcement": "Announcement"
+  "kind_announcement": "Announcement",
+  "refused_editing": "An editor is open on the computer.",
+  "refused_recording": "The computer is recording timings.",
+  "refused_not_applicable": "That does not apply to what is on air.",
+  "refused_not_found": "That item left the run order.",
+  "refused_rate": "Too many taps. Wait a moment.",
+  "refused_unavailable": "The computer did not answer. Try again.",
+  "refused_other": "That did not work. Try again.",
+  "more": "More",
+  "clear_text": "Hide text",
+  "stop_announcements": "Stop announcements",
+  "text_hidden": "Text hidden",
+  "next_tag": "Next →",
+  "song_end": "End of the song",
+  "awake_hint": "To keep the screen on, make auto-lock longer in the phone's settings.",
+  "awake_ok": "Got it"
 }

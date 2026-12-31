@@ -176,6 +176,57 @@ mod tests {
         );
     }
 
+    /// Ids the code builds from parts, so no literal names them.
+    const BUILT_IDS: [&str; 2] = ["plugins-look-", "plugins-scene-"];
+
+    #[test]
+    fn every_catalog_id_is_used_by_the_code() {
+        let mut literals = BTreeSet::new();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        collect_literals(&src, &mut literals);
+        let unused: Vec<_> = message_ids("pt-BR.ftl", PT_BR)
+            .into_iter()
+            .filter(|id| {
+                !literals.contains(id)
+                    && !PT_BR.contains(&format!("{{ {id} }}"))
+                    && !BUILT_IDS.iter().any(|prefix| id.starts_with(prefix))
+            })
+            .collect();
+        assert!(unused.is_empty(), "no code uses {unused:?}");
+    }
+
+    /// Every `"quoted-id"` in the code under `dir`. This file and the test modules do not count.
+    fn collect_literals(dir: &std::path::Path, found: &mut BTreeSet<String>) {
+        for entry in std::fs::read_dir(dir).expect("source folder") {
+            let path = entry.expect("source entry").path();
+            if path.is_dir() {
+                collect_literals(&path, found);
+                continue;
+            }
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            if !name.ends_with(".rs") || name == "i18n.rs" || name == "tests.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("source file");
+            let code = text
+                .split_once("#[cfg(test)]\nmod tests {")
+                .map_or(text.as_str(), |(code, _)| code);
+            found.extend(
+                code.split('"')
+                    .filter(|part| {
+                        !part.is_empty()
+                            && part
+                                .bytes()
+                                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                    })
+                    .map(str::to_owned),
+            );
+        }
+    }
+
     #[test]
     fn missing_id_returns_the_id() {
         let tr = Tr::from_sources("pt-BR", "present = Presente\n", "present = Present\n");
@@ -204,13 +255,7 @@ mod tests {
         assert_eq!(tr.t("app-title"), "Patmos");
         assert_eq!(tr.t("output-title"), "Patmos — Saída");
         assert_eq!(tr.t("nothing-live"), "Nada no ar");
-        assert_eq!(
-            tr.t("preview-mode-tip"),
-            "Clique mostra na prévia; duplo clique põe no ar"
-        );
         assert_eq!(tr.t("library-search"), "Buscar em toda a biblioteca");
-        assert_eq!(tr.t("monitor"), "Monitor");
-        assert_eq!(tr.t("arrangement-full"), "Arranjo completo");
         assert_eq!(tr.t("video-play"), "Reproduzir");
         assert_eq!(tr.t("video-pause"), "Pausar");
         assert_eq!(tr.t("video-restart"), "Reiniciar");
@@ -218,26 +263,13 @@ mod tests {
         assert_eq!(tr.t("video-end-background"), "Voltar ao fundo");
         assert_eq!(tr.t("video-end-loop"), "Repetir");
         assert_eq!(tr.t("video-end-hold"), "Manter último quadro");
-        assert_eq!(tr.t("media-add-run"), "Adicionar ao roteiro");
         assert_eq!(tr.t("previous"), "← Anterior");
         assert_eq!(tr.t("next"), "Próximo →");
         assert_eq!(tr.t("black"), "Preto (B)");
-        assert_eq!(tr.t("clear-text"), "Limpar texto (T)");
-        assert_eq!(tr.t("clear-background"), "Limpar fundo (G)");
-        assert_eq!(tr.t("black-short"), "Preto");
-        assert_eq!(tr.t("clear-text-short"), "Limpar texto");
-        assert_eq!(tr.t("clear-background-short"), "Limpar fundo");
         assert_eq!(tr.t("shortcut-reset"), "Limpar tudo");
         assert_eq!(tr.t("reset-done"), "Tudo saiu da tela");
-        assert_eq!(tr.t("key-black"), "B");
-        assert_eq!(tr.t("key-clear-text"), "T");
-        assert_eq!(tr.t("key-clear-background"), "G");
         assert_eq!(tr.t("song-graph"), "Grafo da música");
-        assert_eq!(tr.t("graph-hint"), "Clique numa seção para pular");
         assert_eq!(tr.t("arrangement"), "Arranjo");
-        assert_eq!(tr.t("new-song"), "Nova música");
-        assert_eq!(tr.t("edit-arrangement"), "Editar arranjo");
-        assert_eq!(tr.t("edit-slide"), "✎");
         assert_eq!(tr.t("unsynced"), "não enviado");
         assert_eq!(tr.t("notice-slide-edit"), "não foi possível salvar o slide");
         assert_eq!(tr.t("chip-add-section"), "+ seção");
@@ -266,15 +298,9 @@ mod tests {
             "Seção 2"
         );
         assert_eq!(
-            tr.t_args("output-size", &[("size", "1920×1080".into())]),
-            "Saída 1920×1080"
-        );
-        assert_eq!(tr.t_args("output-size", &[("size", "—".into())]), "Saída —");
-        assert_eq!(
             tr.t_args("live", &[("size", "1920×1080".into())]),
             "No ar · 1920×1080"
         );
-        assert_eq!(tr.t("preview-mode"), "Modo prévia");
         assert_eq!(
             tr.t_args(
                 "step-heading",
@@ -282,7 +308,6 @@ mod tests {
             ),
             "1. Verso 1"
         );
-        assert_eq!(tr.t_args("stress-row", &[("row", "3".into())]), "stress 3");
         assert_eq!(
             tr.t_args(
                 "background-too-large",
@@ -292,14 +317,11 @@ mod tests {
                     ("height", "100".into()),
                 ]
             ),
-            "background: big.png: larger than 8192 px on a side (9000x100)"
+            "A imagem de fundo big.png é grande demais (9000×100). Use uma com até 8192 px de lado."
         );
         assert_eq!(
-            tr.t_args(
-                "background-error",
-                &[("path", "bg.png".into()), ("error", "not a png".into())]
-            ),
-            "background: bg.png: not a png"
+            tr.t_args("background-error", &[("path", "bg.png".into())]),
+            "Não foi possível abrir a imagem de fundo bg.png. Escolha outra em Fundos."
         );
     }
 
@@ -311,13 +333,9 @@ mod tests {
         assert_eq!(tr.t("library-search"), "Search the whole library");
         assert_eq!(tr.t("previous"), "← Previous");
         assert_eq!(tr.t("next"), "Next →");
-        assert_eq!(tr.t("clear-text"), "Clear text (T)");
-        assert_eq!(tr.t("clear-background"), "Clear background (G)");
         assert_eq!(tr.t("shortcut-reset"), "Clear all");
         assert_eq!(tr.t("reset-done"), "Everything left the screen");
         assert_eq!(tr.t("song-graph"), "Song graph");
-        assert_eq!(tr.t("graph-hint"), "Click a section to jump");
-        assert_eq!(tr.t("arrangement-full"), "Full arrangement");
         assert_eq!(tr.t("video-play"), "Play");
         assert_eq!(tr.t("video-pause"), "Pause");
         assert_eq!(tr.t("video-restart"), "Restart");
@@ -325,12 +343,8 @@ mod tests {
         assert_eq!(tr.t("video-end-background"), "Return to the background");
         assert_eq!(tr.t("video-end-loop"), "Repeat");
         assert_eq!(tr.t("video-end-hold"), "Hold the last frame");
-        assert_eq!(tr.t("media-add-run"), "Add to the run order");
-        assert_eq!(tr.t("new-song"), "New song");
-        assert_eq!(tr.t("edit-arrangement"), "Edit arrangement");
         assert_eq!(tr.t("chip-add-section"), "+ section");
         assert_eq!(tr.t("restore-arrangement"), "Restore");
-        assert_eq!(tr.t("discard-new-song"), "Discard the new song?");
         assert_eq!(tr.t("song-error-empty-title"), "Give the song a title.");
         assert_eq!(
             tr.t("song-error-bad-key"),
@@ -350,11 +364,6 @@ mod tests {
             tr.t_args("live", &[("size", "1920×1080".into())]),
             "On air · 1920×1080"
         );
-        assert_eq!(tr.t("preview-mode"), "Preview mode");
-        assert_eq!(
-            tr.t_args("output-size", &[("size", "—".into())]),
-            "Output —"
-        );
         assert_eq!(tr.t("no-such-message"), "no-such-message");
     }
 
@@ -362,13 +371,10 @@ mod tests {
     fn media_tab_uses_the_spec_wording() {
         let pt = Tr::new("pt-BR");
         assert_eq!(pt.t("media"), "Mídia");
-        assert_eq!(pt.t("media-import"), "Importar mídia…");
         assert_eq!(
             pt.t("media-empty"),
             "Nenhuma mídia. Arraste imagens ou vídeos para cá."
         );
-        assert_eq!(pt.t("media-use-event"), "Usar como fundo do evento");
-        assert_eq!(pt.t("media-use-item"), "Usar como fundo deste item");
         assert_eq!(pt.t("media-delete"), "Excluir");
         assert_eq!(
             pt.t_count("media-delete-uses", 0),
@@ -382,16 +388,10 @@ mod tests {
             pt.t_count("media-delete-uses", 3),
             "3 itens do roteiro usam esta mídia e sairão do roteiro."
         );
-        assert_eq!(pt.t("media-choose"), "Escolha o fundo do evento");
-        assert_eq!(pt.t("media-change"), "Trocar fundo…");
-        assert_eq!(pt.t("media-remove"), "Tirar fundo");
 
         let en = Tr::new("en");
         assert_eq!(en.t("media"), "Media");
-        assert_eq!(en.t("media-import"), "Import media…");
         assert_eq!(en.t("media-empty"), "No media. Drop images or videos here.");
-        assert_eq!(en.t("media-use-event"), "Use as event background");
-        assert_eq!(en.t("media-use-item"), "Use as this item's background");
         assert_eq!(
             en.t_count("media-delete-uses", 0),
             "No run-order item uses this media."
@@ -404,109 +404,46 @@ mod tests {
             en.t_count("media-delete-uses", 2),
             "2 run-order items use this media and will be removed."
         );
-        assert_eq!(en.t("media-choose"), "Choose the event background");
-        assert_eq!(en.t("media-change"), "Change background…");
-        assert_eq!(en.t("media-remove"), "Remove background");
-    }
-
-    #[test]
-    fn quick_background_strip_uses_the_spec_wording() {
-        let pt = Tr::new("pt-BR");
-        assert_eq!(pt.t("background-quick"), "Fundo rápido");
-        assert_eq!(pt.t("background-quick-default"), "Padrão");
-        assert_eq!(
-            pt.t("background-quick-empty"),
-            "Importe imagens ou vídeos na aba Mídia"
-        );
-
-        let en = Tr::new("en");
-        assert_eq!(en.t("background-quick"), "Quick background");
-        assert_eq!(en.t("background-quick-default"), "Default");
-        assert_eq!(
-            en.t("background-quick-empty"),
-            "Import images or videos in the Mídia tab"
-        );
     }
 
     #[test]
     fn template_pickers_and_formatting_use_the_spec_wording() {
         let pt = Tr::new("pt-BR");
-        assert_eq!(
-            pt.t_args("event-template", &[("name", "Padrão".into())]),
-            "Aparência do evento: Padrão"
-        );
-        assert_eq!(
-            pt.t_args("item-template", &[("name", "Culto".into())]),
-            "Aparência: Culto"
-        );
-        assert_eq!(pt.t("item-template-event"), "Usar a do evento");
-        assert_eq!(pt.t("format-bold"), "B");
-        assert_eq!(pt.t("format-italic"), "I");
-        assert_eq!(pt.t("format-emphasis"), "★");
         assert_eq!(pt.t("format-bold-tip"), "Negrito (Ctrl+B)");
         assert_eq!(pt.t("format-italic-tip"), "Itálico (Ctrl+I)");
         assert_eq!(pt.t("format-emphasis-tip"), "Ênfase (Ctrl+E)");
 
         let en = Tr::new("en");
-        assert_eq!(
-            en.t_args("event-template", &[("name", "Standard".into())]),
-            "Event text look: Standard"
-        );
-        assert_eq!(
-            en.t_args("item-template", &[("name", "Evening".into())]),
-            "Text look: Evening"
-        );
-        assert_eq!(en.t("item-template-event"), "Use the event's");
         assert_eq!(en.t("format-bold-tip"), "Bold (Ctrl+B)");
         assert_eq!(en.t("format-italic-tip"), "Italic (Ctrl+I)");
         assert_eq!(en.t("format-emphasis-tip"), "Emphasis (Ctrl+E)");
-        assert_eq!(
-            pt.t("template-protected"),
-            "A aparência padrão não pode ser excluída."
-        );
         assert_eq!(pt.t("template-keep-editing"), "Continuar editando");
-        assert_eq!(pt.t("template-builtin-tag"), "padrão");
-        assert_eq!(
-            en.t("template-protected"),
-            "The standard text look cannot be deleted."
-        );
         assert_eq!(en.t("template-keep-editing"), "Keep editing");
-        assert_eq!(
-            pt.t_args(
-                "template-preview-caption",
-                &[
-                    ("output", "Saída 1920×1080".into()),
-                    (
-                        "font",
-                        pt.t_args("template-preview-font", &[("px", "90".into())])
-                    ),
-                ]
-            ),
-            "Saída 1920×1080 · fonte 90 px"
-        );
     }
 
     #[test]
     fn obs_panel_uses_the_spec_wording() {
         let pt = Tr::new("pt-BR");
         assert_eq!(pt.t("obs"), "OBS");
-        assert_eq!(pt.t("obs-tip"), "Link do OBS nesta rede");
         assert_eq!(pt.t("obs-generate"), "Gerar link do OBS");
         assert_eq!(pt.t("obs-new-link"), "Novo link");
-        assert_eq!(pt.t("obs-off"), "O remoto está desligado.");
-        assert_eq!(pt.t("obs-turn-on"), "Ligar o remoto");
+        assert_eq!(
+            pt.t("obs-off"),
+            "O link usa a mesma conexão do controle pelo celular, que está desligada."
+        );
+        assert_eq!(pt.t("obs-turn-on"), "Ligar");
         assert_eq!(pt.t("obs-copy"), "Copiar");
         assert_eq!(
             pt.t("obs-keep"),
             "O link atual continua valendo. Novo link mostra o endereço e encerra o anterior."
         );
         assert_eq!(
-            pt.t("obs-hint"),
-            "No OBS: Fontes → + → Navegador, cole o link, 1920×1080"
+            pt.t("obs-step-1"),
+            "1. No OBS, em Fontes, clique em + e escolha Navegador."
         );
         assert_eq!(pt.t("obs-lyrics"), "Letra");
         assert_eq!(pt.t("obs-media"), "Mídia");
-        assert_eq!(pt.t("obs-connect"), "Ligar ao OBS");
+        assert_eq!(pt.t("obs-connect"), "Trocar de cena quando um vídeo toca");
         assert_eq!(pt.t("obs-host"), "Endereço");
         assert_eq!(pt.t("obs-port"), "Porta");
         assert_eq!(pt.t("obs-password"), "Senha");
@@ -524,9 +461,18 @@ mod tests {
             pt.t_args("obs-status-connected", &[("version", "33.0".into())]),
             "Conectado ao OBS 33.0"
         );
-        assert_eq!(pt.t("obs-status-wrong-password"), "Senha errada");
-        assert_eq!(pt.t("obs-status-not-found"), "Não encontrado");
-        assert_eq!(pt.t("obs-status-timeout"), "Sem resposta");
+        assert_eq!(
+            pt.t("obs-status-wrong-password"),
+            "Senha errada: confira em Ferramentas → Configurações do servidor WebSocket."
+        );
+        assert_eq!(
+            pt.t("obs-status-not-found"),
+            "Não encontrado: abra o OBS e confira o endereço."
+        );
+        assert_eq!(
+            pt.t("obs-status-timeout"),
+            "Sem resposta: confira o endereço e se o OBS está na mesma rede."
+        );
         assert_eq!(pt.t("obs-media-input"), "Fonte de vídeo");
         assert_eq!(pt.t("obs-scene-during"), "Cena durante vídeo");
         assert_eq!(pt.t("obs-scene-after"), "Cena depois do vídeo");
@@ -541,20 +487,23 @@ mod tests {
         assert_eq!(en.t("obs"), "OBS");
         assert_eq!(en.t("obs-generate"), "Generate OBS link");
         assert_eq!(en.t("obs-new-link"), "New link");
-        assert_eq!(en.t("obs-off"), "The remote is off.");
-        assert_eq!(en.t("obs-turn-on"), "Turn the remote on");
+        assert_eq!(
+            en.t("obs-off"),
+            "The link uses the same connection as the phone control, which is off."
+        );
+        assert_eq!(en.t("obs-turn-on"), "Turn on");
         assert_eq!(en.t("obs-copy"), "Copy");
         assert_eq!(
             en.t("obs-keep"),
             "The current link still works. New link shows the address and stops the previous one."
         );
         assert_eq!(
-            en.t("obs-hint"),
-            "In OBS: Sources → + → Browser, paste the link, 1920×1080"
+            en.t("obs-step-1"),
+            "1. In OBS, under Sources, click + and choose Browser."
         );
         assert_eq!(en.t("obs-lyrics"), "Lyrics");
         assert_eq!(en.t("obs-media"), "Media");
-        assert_eq!(en.t("obs-connect"), "Connect to OBS");
+        assert_eq!(en.t("obs-connect"), "Switch scenes when a video plays");
         assert_eq!(en.t("obs-host"), "Host");
         assert_eq!(en.t("obs-port"), "Port");
         assert_eq!(en.t("obs-password"), "Password");
@@ -572,9 +521,18 @@ mod tests {
             en.t_args("obs-status-connected", &[("version", "33.0".into())]),
             "Connected to OBS 33.0"
         );
-        assert_eq!(en.t("obs-status-wrong-password"), "Wrong password");
-        assert_eq!(en.t("obs-status-not-found"), "Not found");
-        assert_eq!(en.t("obs-status-timeout"), "No answer");
+        assert_eq!(
+            en.t("obs-status-wrong-password"),
+            "Wrong password: check Tools → WebSocket Server Settings."
+        );
+        assert_eq!(
+            en.t("obs-status-not-found"),
+            "Not found: open OBS and check the address."
+        );
+        assert_eq!(
+            en.t("obs-status-timeout"),
+            "No answer: check the address and that OBS is on the same network."
+        );
         assert_eq!(en.t("obs-media-input"), "Video source");
         assert_eq!(en.t("obs-scene-during"), "Scene during video");
         assert_eq!(en.t("obs-scene-after"), "Scene after video");

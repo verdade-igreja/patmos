@@ -12,6 +12,8 @@ mod atlas;
 mod auto_mode;
 mod background;
 mod backgrounds_panel;
+mod backup;
+mod compare;
 mod db_writer;
 mod deck;
 #[cfg(feature = "design")]
@@ -31,6 +33,8 @@ mod library_panel;
 mod live;
 mod live_video;
 mod modals;
+pub(crate) use backup::KEY_KEPT;
+pub(crate) use modals::song_problem_text;
 mod native_menu;
 mod new_song;
 mod obs;
@@ -42,7 +46,7 @@ mod projector;
 mod ready;
 mod recording;
 mod remote;
-mod remote_panel;
+pub(in crate::app) mod remote_panel;
 mod right_column;
 mod run_column;
 mod run_setup;
@@ -286,6 +290,8 @@ struct FrozenMark {
 
 pub struct PatmosApp {
     shared: Arc<Mutex<Shared>>,
+    /// The language chosen for the next start. [`Self::tr`] is the one on screen.
+    language: String,
     /// What the output window paints. It reads this and not [`Self::shared`].
     output_frames: Arc<output_frame::OutputFrames>,
     /// The output window with its own render thread. `None`: the output is a deferred viewport.
@@ -463,6 +469,7 @@ pub struct PatmosApp {
     song_page: Option<song_page::SongPage>,
     /// "Nova música" while its page is open.
     new_song: Option<new_song::NewSong>,
+    compare: Option<compare::Compare>,
     /// The page over the middle column. Not saved itself: a song draft kept across a restart
     /// opens the song page again.
     page: Option<view::Page>,
@@ -553,6 +560,7 @@ pub struct PatmosApp {
     /// Device, volume and mute for a live video. Background videos do not use this.
     sound: sound::SoundSettings,
     updates: updates::Updates,
+    backup: backup::Backup,
     /// Address, token and church for reading Emet. The token stays in the library.
     emet: emet::Emet,
     /// A slider, mute or device change still needs writing to the settings table.
@@ -730,6 +738,11 @@ impl PatmosApp {
         let audio_devices = sound::AudioDevices::new();
         let sound = sound::SoundSettings::load(&lock_library(&library));
         let updates = updates::Updates::load(&lock_library(&library));
+        let language = lock_library(&library)
+            .setting(crate::language::KEY)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| tr.lang().to_owned());
         let emet = emet::Emet::load(&mut lock_library(&library));
         let mut live_videos = live_video::LiveVideos::new();
         live_videos.apply_sound(sound.audible_volume(), &sound.audio_output());
@@ -825,6 +838,8 @@ impl PatmosApp {
             title_strip: false,
             custom_frame: false,
             updates,
+            backup: backup::Backup::default(),
+            language,
             emet,
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
@@ -896,6 +911,7 @@ impl PatmosApp {
             song_editor: None,
             song_page: None,
             new_song: None,
+            compare: None,
             page: restored_page,
             field_before: None,
             panel_rect: None,
@@ -986,6 +1002,7 @@ impl PatmosApp {
         // until it arrives the painter paints black for that same key.
         app.settle_background();
         app.sync_awake();
+        app.say_where_the_old_library_is();
         app
     }
 }
@@ -1027,6 +1044,7 @@ impl eframe::App for PatmosApp {
         self.drive_stall_test(ui.ctx());
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
+        self.poll_backup(ui.ctx());
         self.pump_imports(ui.ctx());
         self.pump_generated(ui.ctx());
         self.backdrop.poll_export();
@@ -1333,6 +1351,7 @@ impl PatmosApp {
             None => (None, false),
         };
         let notice_action = self.notice_action_label();
+        let progress = self.import_progress().or_else(|| self.backup_progress());
         self.settle_start();
         self.pump_ready(ui.ctx());
         self.poll_sound_test();
@@ -1357,6 +1376,7 @@ impl PatmosApp {
         let song_page_data = self.song_page_data();
         self.sync_new_song();
         let new_song_data = self.new_song_data();
+        let compare_data = self.compare_data();
         self.sync_arrangement_sheet();
         let models_data = self.text_models_data(output_size);
         let editor_data = self.song_editor_data();
@@ -1460,6 +1480,9 @@ impl PatmosApp {
             notice: notice_text,
             notice_warning,
             notice_action: notice_action.as_deref(),
+            progress: progress
+                .as_ref()
+                .map(|(text, fraction)| (text.as_str(), *fraction)),
             monitors: view::MonitorState {
                 live_heading: &live_heading,
                 live_badge: badge.as_deref(),
@@ -1486,6 +1509,7 @@ impl PatmosApp {
             song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
             song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
             new_song: new_song_data.as_ref().map(new_song::NewSongData::state),
+            compare: compare_data.as_ref().map(compare::CompareData::state),
             arrangement: arrangement_data
                 .as_ref()
                 .map(arrangement_sheet::ArrangementData::state),
@@ -1608,6 +1632,14 @@ impl PatmosApp {
         if painted.notice_closed {
             self.close_notice();
         }
+        if painted.progress_cancelled {
+            // The row shows one of the two; an import comes first.
+            if self.import_progress().is_some() {
+                self.cancel_import();
+            } else {
+                self.cancel_backup();
+            }
+        }
         for intent in painted.floating {
             match intent {
                 view::FloatingIntent::Backdrop => self.click_floating_backdrop(),
@@ -1621,6 +1653,7 @@ impl PatmosApp {
         self.apply_song_editor_intents(painted.song_editor, ui.ctx());
         self.apply_song_page_intents(painted.song_page, ui.ctx());
         self.apply_new_song_intents(painted.new_song, ui.ctx());
+        self.apply_compare_intents(painted.compare);
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
         self.library_panel.across = painted.library_across.max(1);
         self.library_panel.searching = painted.library_searching;
@@ -2135,10 +2168,10 @@ impl PatmosApp {
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
             log::warn!("reveal the exported video: {err}");
-            self.notice = Some(
-                self.tr
-                    .t_args("show-in-folder-failed", &[("error", err.to_string())]),
-            );
+            self.notice = Some({
+                log::warn!("show in folder: {err}");
+                self.tr.t("show-in-folder-failed")
+            });
             self.export_folder_notice = false;
         } else {
             self.close_notice();
@@ -3424,10 +3457,7 @@ fn time_left(tr: &Tr, position_ms: u64, duration_ms: u64) -> String {
 }
 
 fn library_notice(tr: &Tr, err: &LibraryError) -> String {
-    if matches!(err, LibraryError::EventLocked) {
-        return tr.t("run-locked-notice");
-    }
-    tr.t_args("notice-library", &[("error", err.to_string())])
+    crate::errors::library_error(tr, err)
 }
 
 fn crash_notice(tr: &Tr, offer: &crate::session::CrashOffer) -> String {

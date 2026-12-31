@@ -21,9 +21,9 @@ use patmos_kit::{self, Metrics, ThemeExt};
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
-    announcements, arrangement, backgrounds, bg_preview, edge, library, live_rows, monitors,
-    new_song, page, recording, run_order, run_setup, settings, song_editor, song_page, text_models,
-    top_bar, viewer,
+    announcements, arrangement, backgrounds, bg_preview, compare, edge, library, live_rows,
+    monitors, new_song, page, recording, run_order, run_setup, settings, song_editor, song_page,
+    text_models, top_bar, viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -689,6 +689,8 @@ pub(crate) struct FrameIn<'a> {
     pub notice_warning: bool,
     /// Label of the notice bar's action, when the notice has one.
     pub notice_action: Option<&'a str>,
+    /// An import or another long job: its words and how far it is, from 0 to 1.
+    pub progress: Option<(&'a str, f32)>,
     pub monitors: monitors::State<'a>,
     /// The live item as rows, under Programa. `None` when nothing is live.
     pub live_rows: Option<live_rows::State>,
@@ -720,6 +722,7 @@ pub(crate) struct FrameIn<'a> {
     /// The song page, when it is open.
     pub song_page: Option<song_page::State<'a>>,
     pub new_song: Option<new_song::State<'a>>,
+    pub compare: Option<compare::State<'a>>,
     /// The arrangement page, when it is open.
     pub arrangement: Option<arrangement::State<'a>>,
     /// A confirmation dialog is open over the floating panels.
@@ -752,6 +755,8 @@ pub(crate) struct FrameOut {
     pub notice_closed: bool,
     /// The notice bar's action was clicked.
     pub notice_action: bool,
+    /// "Cancelar" on the progress bar.
+    pub progress_cancelled: bool,
     pub live_picture: Option<Rect>,
     /// A row under Programa was clicked.
     pub live_rows: Vec<live_rows::Intent>,
@@ -769,6 +774,7 @@ pub(crate) struct FrameOut {
     pub song_editor: Vec<song_editor::Intent>,
     pub song_page: Vec<song_page::Intent>,
     pub new_song: Vec<new_song::Intent>,
+    pub compare: Vec<compare::Intent>,
     pub arrangement: Vec<arrangement::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
@@ -1006,6 +1012,7 @@ pub(crate) fn frame(
             input.notice,
             input.notice_warning,
             input.notice_action,
+            &tr.t("floating-close"),
         )
     };
     let theme = ui.theme();
@@ -1095,10 +1102,12 @@ pub(crate) fn frame(
             input.notice,
             input.notice_warning,
             input.notice_action,
+            &tr.t("floating-close"),
         )
     } else {
         (notice_closed, notice_action)
     };
+    let progress_cancelled = paint_progress(ui, laid.notice, metrics, tr, input.progress);
     let shown = floating::show(
         ui.ctx(),
         &laid,
@@ -1156,6 +1165,7 @@ pub(crate) fn frame(
         viewer_frame: viewed.frame,
         notice_closed,
         notice_action,
+        progress_cancelled,
         live_picture,
         live_rows,
         floating: shown.intents,
@@ -1175,6 +1185,7 @@ pub(crate) fn frame(
         song_editor: paged.song_editor,
         song_page: paged.song_page,
         new_song: paged.new_song,
+        compare: paged.compare,
         arrangement: paged.arrangement,
         page_back: paged.back || topic_out.back,
         panel_rect: centre.page.then_some(laid.editor),
@@ -1312,6 +1323,7 @@ struct PageOut {
     arrangement: Vec<arrangement::Intent>,
     song_page: Vec<song_page::Intent>,
     new_song: Vec<new_song::Intent>,
+    compare: Vec<compare::Intent>,
     text_models: Vec<text_models::Intent>,
 }
 
@@ -1340,6 +1352,11 @@ fn show_page(
         page::Page::NewSong => tr.t("new-song-title"),
         page::Page::TextLook => tr.t("text-look-title"),
         page::Page::Shortcuts => tr.t("shortcuts-title"),
+        page::Page::Compare => input
+            .compare
+            .as_ref()
+            .map(|state| state.song.to_owned())
+            .unwrap_or_default(),
     };
     let framed = page::frame(ui, rect, metrics, tr, open, &title);
     out.back = framed.back;
@@ -1353,6 +1370,12 @@ fn show_page(
     if open == page::Page::TextLook {
         if let Some(state) = &input.text_models {
             out.text_models = text_models::show(ui, framed.parts, metrics, tr, state).intents;
+        }
+        return out;
+    }
+    if open == page::Page::Compare {
+        if let Some(state) = &input.compare {
+            out.compare = compare::show(ui, framed.parts, metrics, tr, state).intents;
         }
         return out;
     }
@@ -1380,7 +1403,11 @@ fn show_page(
     );
     child.set_clip_rect(body);
     match open {
-        page::Page::Song | page::Page::NewSong | page::Page::TextLook | page::Page::Shortcuts => {}
+        page::Page::Song
+        | page::Page::NewSong
+        | page::Page::TextLook
+        | page::Page::Shortcuts
+        | page::Page::Compare => {}
         page::Page::SongEditor => {
             if let Some(state) = &input.song_editor {
                 out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;
@@ -1447,6 +1474,7 @@ fn paint_notice(
     text: Option<&str>,
     warning: bool,
     action: Option<&str>,
+    close_label: &str,
 ) -> (bool, bool) {
     let Some(text) = text.filter(|text| !text.is_empty()) else {
         return (false, false);
@@ -1467,7 +1495,7 @@ fn paint_notice(
         "centre-notice",
         patmos_kit::Notice {
             text,
-            close_label: "Fechar",
+            close_label,
             enabled: true,
             tone: if warning {
                 patmos_kit::NoticeTone::Warning
@@ -1481,6 +1509,42 @@ fn paint_notice(
         matches!(response.intent, Some(patmos_kit::NoticeIntent::Close)),
         matches!(response.intent, Some(patmos_kit::NoticeIntent::Action)),
     )
+}
+
+/// The progress bar sits on the row above the notice bar, so no notice replaces it. Returns
+/// whether "Cancelar" was clicked.
+fn paint_progress(
+    ui: &mut egui::Ui,
+    notice: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    progress: Option<(&str, f32)>,
+) -> bool {
+    let Some((text, fraction)) = progress else {
+        return false;
+    };
+    let rect = notice.translate(Vec2::new(0.0, -notice.height()));
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return false;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("progress-bar")
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(rect);
+    patmos_kit::progress(
+        &mut child,
+        metrics,
+        "centre-progress",
+        patmos_kit::Progress {
+            text,
+            fraction,
+            cancel_label: &tr.t("import-cancel"),
+        },
+    )
+    .cancelled
 }
 
 /// Which line the notice bar shows. A notice wins. The `--background` error stays until the
@@ -2902,6 +2966,7 @@ mod tests {
             notice: Some("O item no ar não está mais no roteiro."),
             notice_warning: false,
             notice_action: None,
+            progress: None,
             monitors: super::monitors::State {
                 live_heading: "Ao vivo · —",
                 live_badge: None,
@@ -2926,6 +2991,7 @@ mod tests {
             song_editor: None,
             song_page: None,
             new_song: None,
+            compare: None,
             arrangement: None,
             dialog: false,
             viewer: None,

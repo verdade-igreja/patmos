@@ -13,7 +13,7 @@ Patmos has two windows: the **operator** window, where a person runs the service
 **output** window, which shows slide text, images or video over a background, borderless and
 fullscreen on a chosen monitor. Around that: a song library with lyrics, a run order, backgrounds
 and templates, an auto mode that advances slides on timings, a phone remote, and OBS integration.
-The interface is in Brazilian Portuguese (default) and English.
+The interface is in Brazilian Portuguese and English. The first start follows the system (Portuguese when it is neither); Configurações ▸ Idioma changes it from the next start.
 
 It runs on Windows, Linux and macOS. Windows has an installer (see "Download"); on Linux and macOS
 you build from source.
@@ -92,7 +92,7 @@ exits. Add `--replace` to update a song that is already stored. The window then 
 `--data-dir`. Without `--data-dir`, the database is `~/.local/share/patmos/patmos.db` on Linux and
 `%LOCALAPPDATA%\verdade-igreja\patmos\data\patmos.db` on Windows.
 
-`--lang pt-BR` is the default; `--lang en` switches the interface. The operator window opens
+`--lang en` or `--lang pt-BR` sets the interface language for that run. The operator window opens
 maximized (the taskbar and menu bar stay). `--operator-size <W>x<H>` keeps that size instead
 (minimum `960x510`). `--output-monitor`, `--windowed`, `--windowed-size` and `--background` are
 described above.

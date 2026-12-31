@@ -701,6 +701,7 @@ impl Page<'_> {
         let help = cut.top(metrics.px(STATUS_H));
         let line = match &page.export {
             ExportNote::Idle => tr.t("fundo-help"),
+            ExportNote::Unavailable => tr.t("plugins-export-no-ffmpeg"),
             ExportNote::Running(percent) => tr.t_args(
                 "plugins-export-running",
                 &[("percent", percent.to_string())],
@@ -1015,7 +1016,10 @@ impl Page<'_> {
         });
         let export = tr.t("fundo-menu-export");
         let delete = tr.t("fundo-menu-delete");
-        let exporting = matches!(self.page.export, ExportNote::Running(_));
+        let exporting = matches!(
+            self.page.export,
+            ExportNote::Running(_) | ExportNote::Unavailable
+        );
         let mut picked = None;
         let mut placed = Vec::new();
         let _ = patmos_kit::Menu::new(MENU_W).show(popup, metrics, &ui.theme(), |body| {
@@ -2273,7 +2277,10 @@ impl Page<'_> {
             Control::BackdropExport,
             Button::new(&label)
                 .variant(Variant::Ghost)
-                .enabled(!matches!(page.export, ExportNote::Running(_))),
+                .enabled(!matches!(
+                    page.export,
+                    ExportNote::Running(_) | ExportNote::Unavailable
+                )),
             export_w / metrics.scale,
             Intent::BackdropExport(None),
         );

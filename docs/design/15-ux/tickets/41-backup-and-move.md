@@ -1,6 +1,6 @@
 # 41 Back up the library and move it to another computer
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -23,3 +23,12 @@ All songs, run orders and media live on one computer, and nothing in the app cop
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- Configurações ▸ Sistema ▸ "Cópia de segurança": "Salvar cópia…" and "Restaurar…", the date of the last copy, and what is left out.
+- The copy is one `.zip` with `patmos.db` and `media/`. New dependency: `zip` (MIT).
+- Left out: the Emet key, the OBS password and paired phones. They are removed from the copied database, also on restore of a file made elsewhere.
+- Restore reads and checks the whole file first, then takes effect when Patmos next opens (the open library is never swapped under the app). The library from before moves to `before-restore-<date>` beside it, and a notice says where. It is refused while something is on air. A second Patmos already open keeps its library.
+- Writing and reading run on their own thread, with the progress row and Cancelar of ticket 50.
+- Not checked: a real run of the app, a restart after restore, Windows, a copy of several gigabytes.

@@ -137,7 +137,6 @@ pub(crate) const AUTO_SECS_PRESETS: [u32; 3] = [5, 10, 30];
 pub(crate) enum AutoTransition {
     Cut,
     Fade,
-    Slide,
 }
 
 /// What a section's autoplay menu shows.
@@ -3610,16 +3609,8 @@ fn auto_menu(
     });
 
     body.heading(&tr.t("auto-transition"));
-    let kinds = [
-        AutoTransition::Cut,
-        AutoTransition::Fade,
-        AutoTransition::Slide,
-    ];
-    let names = [
-        tr.t("auto-tr-cut"),
-        tr.t("auto-tr-fade"),
-        tr.t("auto-tr-slide"),
-    ];
+    let kinds = [AutoTransition::Cut, AutoTransition::Fade];
+    let names = [tr.t("auto-tr-cut"), tr.t("auto-tr-fade")];
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
     body.custom(|ui| {
         let grid = patmos_kit::choice_grid(
@@ -3629,7 +3620,7 @@ fn auto_menu(
             patmos_kit::ChoiceGrid {
                 labels: &name_refs,
                 selected: kinds.iter().position(|kind| *kind == auto.transition),
-                columns: 3,
+                columns: 2,
                 enabled: true,
                 item_enabled: &[],
                 width,
@@ -3640,10 +3631,6 @@ fn auto_menu(
                 id,
                 transition: kinds[index],
             });
-        }
-        if auto.transition == AutoTransition::Slide {
-            ui.add_space(metrics.space(space::XXS));
-            note(ui, metrics, tr.t("auto-slide-note"));
         }
     });
 

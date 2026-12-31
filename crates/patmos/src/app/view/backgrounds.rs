@@ -190,6 +190,8 @@ pub(crate) enum Intent {
     Colour(Colour),
     /// Fill the middle column, or return to the docked strip.
     ToggleExpand,
+    /// "Renomear" of a file.
+    Rename(i64),
 }
 
 /// A control the strip drew, for the headless tests.
@@ -254,6 +256,7 @@ pub(crate) enum MenuEntry {
     Favorite,
     /// A look's "Apagar".
     Delete,
+    Rename,
 }
 
 /// [`patmos_core::Encaixe`], hashable for [`Control`].
@@ -1343,6 +1346,7 @@ fn tile_menu(
         patmos_kit::ellipsize(ui, &label, metrics.font(TextRole::Body), room)
     });
     let preview = tr.t("bg-preview");
+    let rename = tr.t("run-rename");
     let fit = encaixe_menu(state.encaixe);
     let fit_label = entry_label(tr, fit.text);
     let fit_value = fit.value.map(|text| entry_label(tr, text));
@@ -1397,6 +1401,12 @@ fn tile_menu(
         placed.push((MenuEntry::Preview, shown.rect));
         if shown.intent.is_some() {
             picked = Some(Intent::Preview(key));
+            body.close();
+        }
+        let shown = body.item(&rename).show();
+        placed.push((MenuEntry::Rename, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::Rename(key));
             body.close();
         }
     });
@@ -2039,7 +2049,7 @@ mod tests {
                             .iter()
                             .filter(|(found, _)| matches!(found, Control::Menu(_)))
                             .collect();
-                        assert_eq!(menu.len(), 8, "{language} {screen:?} tile {index}");
+                        assert_eq!(menu.len(), 9, "{language} {screen:?} tile {index}");
                         for (found, placed) in menu {
                             assert!(
                                 window.contains_rect(*placed),

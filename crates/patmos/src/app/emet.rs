@@ -425,11 +425,6 @@ fn failure_key(error: &Error) -> &'static str {
 }
 
 impl PatmosApp {
-    /// Emet has a key and a church. The list's Emet row reads this.
-    pub(super) fn emet_is_connected(&self) -> bool {
-        self.emet.connected()
-    }
-
     pub(super) fn emet_page(&self) -> view::EmetIn {
         let emet = &self.emet;
         let en = self.tr.lang() == "en";
@@ -465,7 +460,29 @@ impl PatmosApp {
             services,
             chosen: emet.chosen,
             status: self.emet_line(),
+            compare: self
+                .emet_to_compare()
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect(),
         }
+    }
+
+    /// The songs of the last report that still have Emet's text beside the Patmos one.
+    fn emet_to_compare(&self) -> Vec<(SongId, String)> {
+        let kept = match &self.emet.status {
+            Status::Lyrics(report) => &report.kept,
+            Status::Used(used) => &used.kept,
+            _ => return Vec::new(),
+        };
+        let library = lock_library(&self.library);
+        kept.iter()
+            .filter_map(|title| {
+                let song = self.summaries.iter().find(|song| &song.title == title)?;
+                super::compare::emet_version_of(&library, song.id)?;
+                Some((song.id, title.clone()))
+            })
+            .collect()
     }
 
     fn emet_line(&self) -> view::EmetLine {
@@ -538,6 +555,11 @@ impl PatmosApp {
         match intent {
             Intent::EmetBase(text) => self.emet.base_url = text.clone(),
             Intent::EmetKey(text) => self.emet.key = text.clone(),
+            Intent::EmetCompare(index) => {
+                if let Some((song, _)) = self.emet_to_compare().get(*index).cloned() {
+                    self.open_compare(song);
+                }
+            }
             Intent::EmetConnect => {
                 if !self.emet.base_url.trim().is_empty() && !self.emet.key.trim().is_empty() {
                     self.emet.start(ctx, &self.library, Job::Connect);

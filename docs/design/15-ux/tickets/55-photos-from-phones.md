@@ -1,6 +1,6 @@
 # 55 Accept the photos and videos people really send
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 26
@@ -23,3 +23,12 @@ Patmos takes png, jpg, jpeg and webp images, and mp4, mov, mkv, webm and m4v vid
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- HEIC decoder: `heif-oxide` 0.4 (MIT or Apache-2.0), pure Rust with `rust_h265` under it, so the same code builds on Linux, macOS and Windows and no system decoder is needed. It applies the file's rotation and converts Display P3. It is a young crate: a panic in it is caught and reported as a damaged file. HEVC is patent encumbered; the decoder's licence does not cover patents.
+- HEIC and HEIF are stored as JPEG (quality 92), BMP and a still GIF as PNG, a moving GIF and AVI as video. A JPEG with a rotation in its EXIF is rewritten upright too.
+- A converted file leaves the original where it was (other imports move the file, as before).
+- AVIF stays refused, like any other type: "O Patmos não abre .avif. Exporte como JPG ou PNG."
+- Unsupported files dropped on the run order or on a deck are now named instead of ignored.
+- A moving GIF picked for a deck is left out, with "um vídeo não entra nele".

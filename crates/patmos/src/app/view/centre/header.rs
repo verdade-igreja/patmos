@@ -1344,6 +1344,7 @@ mod tests {
             },
             notice: None,
             notice_warning: false,
+            progress: None,
             notice_action: None,
             monitors: super::super::super::monitors::State {
                 live_heading: "Programa",
@@ -1370,6 +1371,7 @@ mod tests {
             song_editor: None,
             song_page: None,
             new_song: None,
+            compare: None,
             arrangement: None,
             dialog: false,
             run_order: State {

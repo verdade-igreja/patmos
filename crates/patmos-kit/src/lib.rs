@@ -37,7 +37,7 @@ pub use button::{
 pub use buttons::{
     BUTTON_W, Button, ButtonIntent, IconButton, NARROW_W, Size, Tone, Variant, Width,
 };
-pub use chrome::{Notice, NoticeIntent, NoticeTone, notice};
+pub use chrome::{Notice, NoticeIntent, NoticeTone, Progress, ProgressResponse, notice, progress};
 pub use colour_picker::{
     COLOUR_PICKER_H, COLOUR_PICKER_W, ColourPicker, ColourPickerIntent, HUE_H, SHADE,
     colour_picker, format_hex, parse_hex,

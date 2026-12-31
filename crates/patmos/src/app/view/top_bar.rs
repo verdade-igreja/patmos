@@ -340,7 +340,9 @@ impl Root {
                         | Topic::Obs
                         | Topic::Sound
                         | Topic::Output
+                        | Topic::Language
                         | Topic::Updates
+                        | Topic::Backup
                         | Topic::Plugins
                         | Topic::Emet
                 )
@@ -389,12 +391,14 @@ const LIBRARY_ENTRIES: [Entry; 5] = [
     topic("menubar-announce", Topic::Announcements),
 ];
 
-const SETTINGS_ENTRIES: [Entry; 7] = [
+const SETTINGS_ENTRIES: [Entry; 9] = [
     topic("floating-phone", Topic::Phone),
     topic("floating-obs", Topic::Obs),
     topic("floating-sound", Topic::Sound),
     topic("floating-output", Topic::Output),
+    topic("floating-language", Topic::Language),
     topic("floating-updates", Topic::Updates),
+    topic("floating-backup", Topic::Backup),
     topic("floating-plugins", Topic::Plugins),
     topic("floating-emet", Topic::Emet),
 ];
@@ -3319,7 +3323,9 @@ mod tests {
                     Topic::Obs,
                     Topic::Sound,
                     Topic::Output,
+                    Topic::Language,
                     Topic::Updates,
+                    Topic::Backup,
                     Topic::Plugins,
                     Topic::Emet,
                 ]
@@ -3465,7 +3471,9 @@ mod tests {
                 Topic::Obs,
                 Topic::Sound,
                 Topic::Output,
+                Topic::Language,
                 Topic::Updates,
+                Topic::Backup,
                 Topic::Plugins,
                 Topic::Emet,
             ]
@@ -3497,7 +3505,7 @@ mod tests {
             .filter(|(index, _)| separator_before(Menu::Settings, *index))
             .map(|(_, entry)| entry.label_id)
             .collect();
-        assert_eq!(apart, ["floating-updates"]);
+        assert_eq!(apart, ["floating-language"]);
     }
 
     #[test]
@@ -3511,7 +3519,9 @@ mod tests {
                 "OBS",
                 "Som",
                 "Tela de saída",
+                "Idioma",
                 "Atualizações",
+                "Cópia de segurança",
                 "Fundo animado",
                 "Emet",
             ]
@@ -3532,7 +3542,7 @@ mod tests {
             ..Marks::default()
         };
         let labels = settings_labels(&tr, both);
-        assert_eq!(labels[0], "Celular · ligado, 2 vistos");
+        assert_eq!(labels[0], "Celular · ligado, conectados: 2");
         assert_eq!(labels[1], "OBS · sem conexão");
         assert_eq!(labels[2], "Som", "the other entries keep their names");
         assert!(
@@ -3544,12 +3554,12 @@ mod tests {
             ..both
         };
         assert_eq!(
-            settings_labels(&tr, with_update)[4],
+            settings_labels(&tr, with_update)[5],
             "Atualizações · nova versão"
         );
         assert!(root_dots(&Theme::patmos(), with_update).is_empty());
         assert_eq!(
-            settings_labels(&tr, both)[4],
+            settings_labels(&tr, both)[5],
             "Atualizações",
             "no mark, no change"
         );

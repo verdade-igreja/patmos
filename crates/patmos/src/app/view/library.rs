@@ -20,7 +20,7 @@ use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
 use patmos_kit::{
-    self, Button, Icon, IconButton, Metrics, TextInput, TextRole, TooltipExt, Variant, Width,
+    self, Button, Icon, IconButton, Metrics, Size, TextInput, TextRole, TooltipExt, Variant, Width,
     paint_icon, place, radius, size, space,
 };
 
@@ -246,6 +246,9 @@ pub(crate) enum Intent {
         media: i64,
         playlist: usize,
     },
+    /// "Renomear" of a collection, by its place in [`State::playlists`].
+    RenameCollection(usize),
+    DeleteCollection(usize),
     /// What the song beside the list asked for.
     Preview(song_detail::Intent),
     /// "+ Novo anúncio": creates one and chooses it.
@@ -275,6 +278,8 @@ pub(crate) enum Control {
     Filter,
     AllMedia,
     Chip(usize),
+    /// The "⋯" of a collection.
+    CollectionMenu(usize),
     NewCollection,
     CollectionName,
     Plain,
@@ -1330,7 +1335,7 @@ fn choice_pill(
     label: &str,
     on: bool,
     id: egui::Id,
-) -> bool {
+) -> egui::Response {
     let response = clickable(ui, rect, id, label);
     let theme = ui.theme();
     let corner = egui::CornerRadius::same(m.radius(radius::FULL));
@@ -1374,7 +1379,7 @@ fn choice_pill(
         theme.text.primary,
         Align2::CENTER_CENTER,
     );
-    response.clicked()
+    response
 }
 
 /// One row of Músicas or Slides: title, artist, tags; its right-click menu.
@@ -1647,6 +1652,59 @@ fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     tiles(ui, grid, m, tr, state, out);
 }
 
+/// A collection's "⋯" and right click: "Renomear" and "Excluir".
+fn collection_menu(
+    ui: &mut egui::Ui,
+    m: Metrics,
+    tr: &Tr,
+    index: usize,
+    pill: &egui::Response,
+    dots: Rect,
+    out: &mut Out,
+) {
+    let theme = ui.theme();
+    let tip = tr.t("preview-more");
+    let salt = ("library-collection-dots", index);
+    let mut at = place(ui, dots, salt);
+    let clicked = IconButton::new(Icon::Dots, &tip)
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .show(&mut at, m, salt)
+        .intent
+        .is_some();
+    out.controls.push((Control::CollectionMenu(index), dots));
+    let popup = egui::Popup::new(
+        ui.scope_id().with(("library-collection-menu", index)),
+        ui.ctx().clone(),
+        dots,
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::BOTTOM_START)
+    .gap(m.space(space::XS))
+    .open_memory(clicked.then_some(egui::SetOpenCommand::Toggle))
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let mut picked = None;
+    for popup in [popup, egui::Popup::context_menu(pill)] {
+        let _ = patmos_kit::Menu::new(SONGS_MENU_W).show(popup, m, &theme, |body| {
+            if body.item(&tr.t("run-rename")).show().intent.is_some() {
+                picked = Some(Intent::RenameCollection(index));
+                body.close();
+            }
+            if body
+                .item(&tr.t("media-delete"))
+                .danger(true)
+                .show()
+                .intent
+                .is_some()
+            {
+                picked = Some(Intent::DeleteCollection(index));
+                body.close();
+            }
+        });
+    }
+    out.intents.extend(picked);
+}
+
 /// "Toda a mídia · n", a chip per collection and the dashed "+ Nova coleção" (or its name
 /// field), on one line. A chip that would pass the right edge is left out.
 fn collections(
@@ -1658,48 +1716,62 @@ fn collections(
     out: &mut Out,
 ) {
     let gap = m.space(space::SM);
+    let side = m.px(size::CONTROL_SM);
     let mut x = rect.left();
+    let mut chip = |ui: &mut egui::Ui,
+                    x: &mut f32,
+                    label: &str,
+                    on: bool,
+                    control: Control,
+                    dots: bool|
+     -> Option<(egui::Response, Rect)> {
+        let w = pill_width(ui, m, label);
+        let at = Rect::from_min_size(Pos2::new(*x, rect.top()), Vec2::new(w, rect.height()));
+        let end = at.right() + if dots { m.space(space::XS) + side } else { 0.0 };
+        *x = end + gap;
+        if end > rect.right() + 0.5 {
+            return None;
+        }
+        let pressed = choice_pill(
+            ui,
+            m,
+            at,
+            label,
+            on,
+            ui.scope_id().with(("library-chip", control)),
+        );
+        out.controls.push((control, at));
+        let dots = Rect::from_center_size(
+            Pos2::new(end - side / 2.0, rect.center().y),
+            Vec2::splat(side),
+        );
+        Some((pressed, dots))
+    };
     let all = format!("{} · {}", tr.t("lib-all-media"), state.total);
-    let mut chip =
-        |ui: &mut egui::Ui, x: &mut f32, label: &str, on: bool, control: Control| -> bool {
-            let w = pill_width(ui, m, label);
-            let at = Rect::from_min_size(Pos2::new(*x, rect.top()), Vec2::new(w, rect.height()));
-            *x = at.right() + gap;
-            if at.right() > rect.right() + 0.5 {
-                return false;
-            }
-            let pressed = choice_pill(
-                ui,
-                m,
-                at,
-                label,
-                on,
-                ui.scope_id().with(("library-chip", control)),
-            );
-            out.controls.push((control, at));
-            pressed
-        };
-    if chip(
-        ui,
-        &mut x,
-        &all,
-        state.collection.is_none(),
-        Control::AllMedia,
-    ) {
+    let on = state.collection.is_none();
+    if chip(ui, &mut x, &all, on, Control::AllMedia, false)
+        .is_some_and(|(pressed, _)| pressed.clicked())
+    {
         out.intents.push(Intent::Collection(None));
     }
+    let mut menus = Vec::new();
     for (index, name) in state.playlists.iter().enumerate() {
         let count = state.counts.get(index).copied().unwrap_or(0);
         let label = format!("{name} · {count}");
-        if chip(
-            ui,
-            &mut x,
-            &label,
-            state.collection == Some(index),
-            Control::Chip(index),
-        ) {
-            out.intents.push(Intent::Collection(Some(index)));
+        let on = state.collection == Some(index);
+        // The first is "Fundos", which is neither renamed nor deleted.
+        let own = index > 0;
+        if let Some((pressed, dots)) = chip(ui, &mut x, &label, on, Control::Chip(index), own) {
+            if pressed.clicked() {
+                out.intents.push(Intent::Collection(Some(index)));
+            }
+            if own {
+                menus.push((index, pressed, dots));
+            }
         }
+    }
+    for (index, pressed, dots) in menus {
+        collection_menu(ui, m, tr, index, &pressed, dots, out);
     }
     match state.naming {
         Some(name) => {
@@ -2086,6 +2158,7 @@ fn menu(
         ],
         Library::Media => {
             let mut entries = vec![
+                (tr.t("run-rename"), Intent::Rename(key)),
                 (tr.t("run-announce-publish"), Intent::PublishMedia(key)),
                 (tr.t("viewer-image-remove"), Intent::UnpublishMedia),
                 (

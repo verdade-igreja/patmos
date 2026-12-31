@@ -46,3 +46,5 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
   (they still join the roteiro), and so are new slides. A new announcement does not do this yet.
 - 2026-12-31: `every_kind_fits_the_small_windows_in_both_languages` covers the fit at 1280x680 and
   960x510, wall and list, in both languages (menus closed).
+- 2026-12-31: a new announcement is scrolled to on Anúncios, where it is chosen for editing, and a
+  search that would hide it is cleared.

@@ -909,7 +909,17 @@ impl PatmosApp {
                     }
                 }
                 Intent::NewAnnounce => {
+                    let before = self.announce.selected_id();
                     self.apply_announce_intents(vec![view::AnnounceIntent::New], ctx);
+                    let made = self.announce.selected_id().filter(|id| before != Some(*id));
+                    if let Some(id) = made {
+                        // What was typed may not match its name.
+                        self.search.clear();
+                        let listed = self.listed(RunLibrary::Announcements);
+                        self.library_panel.reveal = listed
+                            .iter()
+                            .position(|row| self.key_of(RunLibrary::Announcements, row) == id);
+                    }
                 }
                 Intent::ChooseFiles => self.choose_media_files(),
                 Intent::EmptyAction => {
@@ -2246,6 +2256,24 @@ mod tests {
                 .iter()
                 .any(|look| look.id == tile.id)
         );
+    }
+
+    #[test]
+    fn a_new_announcement_is_scrolled_to_and_the_search_that_hid_it_is_cleared() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        for name in ["Almoço", "Ceia"] {
+            lock_library(&app.library).add_announcement(name).unwrap();
+        }
+        app.reload_announcements();
+        app.floating.open_topic(Topic::Announcements);
+        app.search = "Ceia".to_owned();
+        app.apply_library_intents(vec![view::LibraryIntent::NewAnnounce], None, &ctx);
+        assert!(app.search.is_empty());
+        let made = app.announce.selected_id().expect("the new one is chosen");
+        let row = app.library_panel.reveal.expect("its row is asked for");
+        let listed = app.listed(RunLibrary::Announcements);
+        assert_eq!(app.key_of(RunLibrary::Announcements, &listed[row]), made);
     }
 
     #[test]

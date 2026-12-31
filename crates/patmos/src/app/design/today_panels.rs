@@ -4,12 +4,11 @@
 
 use eframe::egui;
 use patmos_core::announce::{AnnounceMotion, AnnouncePos};
-use patmos_core::{Encaixe, Rgba, Section, Song, Step, Template, VerticalPosition};
+use patmos_core::{Encaixe, Rgba, Template, VerticalPosition};
 
 use super::super::view::{self, Busy, Floating, FrameIn, OpenItem};
 use super::{Frame, Screen};
 use crate::i18n::Tr;
-use crate::operator::section_name;
 
 pub(super) const FRAMES: &[Frame] = &[Frame {
     w: 1920.0,
@@ -22,15 +21,12 @@ const STATES: &[&str] = &[
     "songs-detail",
     "slides",
     "media",
-    "song-editor",
-    "song-editor-new",
-    "arrangement",
     "announcements",
     "text-models",
     "run-new",
     "run-open",
+    "run-edit",
     "run-types",
-    "run-template",
     "phone",
     "obs",
     "sound",
@@ -73,15 +69,12 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "songs-detail" => songs(ui, &tr, true, base),
         "slides" => slides(ui, &tr, base),
         "media" => media(ui, &tr, base),
-        "song-editor" => song_editor(ui, &tr, base),
-        "song-editor-new" => song_editor_new(ui, &tr, base),
-        "arrangement" => arrangement(ui, &tr, base),
         "announcements" => announcements(ui, &tr, base),
         "text-models" => text_models(ui, &tr, base),
         "run-new" => run_new(ui, &tr, base),
         "run-open" => run_open(ui, &tr, base),
+        "run-edit" => run_edit(ui, &tr, base),
         "run-types" => run_types(ui, &tr, base),
-        "run-template" => run_template(ui, &tr, base),
         "phone" => phone(ui, &tr, base),
         "obs" => obs(ui, &tr, base),
         "sound" => sound(ui, &tr, base),
@@ -110,14 +103,11 @@ pub(super) fn with_live<R>(tr: &Tr, show: impl FnOnce(FrameIn<'_>) -> R) -> R {
 pub(super) struct Over<'a> {
     pub settings: Option<view::SettingsPage>,
     pub setup: Option<view::SetupPage>,
-    pub editor: Option<view::SetupEditor>,
     pub fundo: Option<view::PluginsIn>,
     pub text_models: Option<view::ModelState<'a>>,
     pub library: Option<view::LibraryState<'a>>,
     pub page: Option<view::Page>,
-    pub song_editor: Option<view::EditorState<'a>>,
     pub song_page: Option<view::SongPageState<'a>>,
-    pub arrangement: Option<view::ArrangementState<'a>>,
     pub recording: Option<view::RecordingState<'a>>,
     pub announcing: bool,
     pub marks: view::Marks,
@@ -166,16 +156,13 @@ pub(super) fn paint(
         settings_nav,
         size_choice: view::SizeChoice::Auto,
         setup: over.setup,
-        editor: over.editor,
         fundo: over.fundo,
         text_models: over.text_models,
         library: over.library,
         page: over.page,
-        song_editor: over.song_editor,
         song_page: over.song_page,
         new_song: None,
         compare: None,
-        arrangement: over.arrangement,
         dialog: false,
         run_order: base.run_order,
         open_item: base.open_item,
@@ -440,120 +427,6 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     );
 }
 
-fn song_editor(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let song = house_song(english(tr));
-    let text = patmos_core::to_text(&song);
-    let slides = editor_slides(tr, &song);
-    let version = if english(tr) {
-        "Acoustic".to_owned()
-    } else {
-        "Acústica".to_owned()
-    };
-    let title = tr.t("song-editor-edit");
-    let hint = tr.t("song-editor-version-new");
-    let state = view::EditorState {
-        title: &title,
-        mode: view::EditorMode::Edit,
-        name: &song.title,
-        artist: &song.artist,
-        version: &version,
-        version_hint: &hint,
-        text: &text,
-        lines: 2,
-        header_editable: false,
-        songs: None,
-        picked: None,
-        slides: &slides,
-        graph: Some((&song, song.arrangement.as_slice())),
-        problem: None,
-        can_save: true,
-        confirm_discard: false,
-        focus_first: false,
-    };
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        Floating::default(),
-        Over {
-            page: Some(view::Page::SongEditor),
-            song_editor: Some(state),
-            ..Over::default()
-        },
-    );
-}
-
-fn song_editor_new(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let title = tr.t("song-editor-new");
-    let hint = tr.t("song-editor-version-first");
-    let problem = tr.t("song-error-empty-title");
-    let state = view::EditorState {
-        title: &title,
-        mode: view::EditorMode::NewSong,
-        name: "",
-        artist: "",
-        version: "",
-        version_hint: &hint,
-        text: "",
-        lines: 2,
-        header_editable: true,
-        songs: None,
-        picked: None,
-        slides: &[],
-        graph: None,
-        problem: Some(&problem),
-        can_save: false,
-        confirm_discard: false,
-        focus_first: false,
-    };
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        Floating::default(),
-        Over {
-            page: Some(view::Page::SongEditor),
-            song_editor: Some(state),
-            ..Over::default()
-        },
-    );
-}
-
-fn arrangement(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let chips: Vec<String> = ["V1", "C", "V2", "C", "B", "C", "V1"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-    let sections = arrangement_sections(english(tr));
-    let state = view::ArrangementState {
-        chips: &chips,
-        // The second chip, "C".
-        selected: Some(1),
-        can_earlier: true,
-        can_later: true,
-        can_remove: true,
-        sections: &sections,
-        adding: false,
-        problem: None,
-        can_save: true,
-        is_item: true,
-    };
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        Floating::default(),
-        Over {
-            page: Some(view::Page::Arrangement),
-            arrangement: Some(state),
-            ..Over::default()
-        },
-    );
-}
-
 fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let en = english(tr);
     let names = owned(announce_names(en));
@@ -703,6 +576,7 @@ fn orders_page(
     let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap_or_default();
     let en = english(tr);
     let (upcoming, past) = runs(tr, today);
+    let last = past.first().cloned();
     let copy_of = match start {
         view::SetupStart::Copy(id) => past
             .iter()
@@ -721,7 +595,10 @@ fn orders_page(
         past,
         templates: templates(en),
         start,
+        last,
         copy_of,
+        editing: None,
+        focus_name: false,
         day: crate::session::run_day_long(tr, today, today),
         times: vec!["09:00".to_owned(), "18:00".to_owned()],
         time,
@@ -763,9 +640,39 @@ fn run_open(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     );
 }
 
+fn run_edit(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let mut page = orders_page(tr, view::SetupStart::Blank, Some(0), "");
+    if let view::SetupPage::Orders(orders) = &mut page {
+        orders.editing = Some(1);
+    }
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Event(view::EventTab::Open)),
+        Over {
+            setup: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
 fn run_types(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let en = english(tr);
     let page = view::SetupPage::Templates(view::SetupTemplates {
-        templates: templates(english(tr)),
+        templates: templates(en),
+        shown: Some(view::ShownTemplate {
+            id: templates(en)[0].id,
+            name: templates(en)[0].name.clone(),
+            sections: owned(editor_sections(en)),
+            times: vec!["09:00".to_owned(), "18:00".to_owned()],
+            checks: owned(editor_checks(en)),
+            bad_times: vec![false, false],
+            focus: None,
+        }),
+        status: tr.t("song-page-saved"),
+        problem: false,
     });
     paint(
         ui,
@@ -775,34 +682,6 @@ fn run_types(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         topic(view::Topic::Event(view::EventTab::Types)),
         Over {
             setup: Some(page),
-            ..Over::default()
-        },
-    );
-}
-
-fn run_template(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let en = english(tr);
-    let editor = view::SetupEditor {
-        name: if en {
-            "Sunday".to_owned()
-        } else {
-            "Domingo".to_owned()
-        },
-        sections: owned(editor_sections(en)),
-        times: vec!["09:00".to_owned(), "18:00".to_owned()],
-        checks: owned(editor_checks(en)),
-        bad_times: vec![false, false],
-        can_save: true,
-        error: None,
-    };
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        sheet(view::Sheet::RunTemplate),
-        Over {
-            editor: Some(editor),
             ..Over::default()
         },
     );
@@ -1263,27 +1142,6 @@ fn gradient(from: egui::Color32, to: egui::Color32) -> egui::ColorImage {
     egui::ColorImage::new([W, H], pixels)
 }
 
-pub(super) fn editor_slides(tr: &Tr, song: &Song) -> Vec<view::EditorSlide> {
-    let mut slides = Vec::new();
-    for step in &song.arrangement {
-        let Step::Section(index) = *step else {
-            continue;
-        };
-        let Some(section) = song.sections.get(index) else {
-            continue;
-        };
-        let heading = section_name(tr, index, section);
-        for slide in section.slides_by(song.slide_rule) {
-            slides.push(view::EditorSlide {
-                heading: heading.clone(),
-                text: slide.text,
-                note: false,
-            });
-        }
-    }
-    slides
-}
-
 fn recording_lines(tr: &Tr) -> Vec<view::RecordingLine> {
     let en = english(tr);
     let (verse, chorus) = if en {
@@ -1330,105 +1188,6 @@ fn recording_lines(tr: &Tr) -> Vec<view::RecordingLine> {
             },
             countdown: None,
             current: index == 2,
-        })
-        .collect()
-}
-
-pub(super) fn house_song(en: bool) -> Song {
-    let (title, artist, verse, chorus, bridge, verse_lines, chorus_lines, bridge_lines) = if en {
-        (
-            "Open house",
-            "Courtyard Band",
-            "Verse",
-            "Chorus",
-            "Bridge",
-            [
-                "The wind opens the door",
-                "and the house grows still",
-                "A light on the table",
-                "waits for whoever comes",
-            ],
-            [
-                "Sing, house, sing",
-                "the day has arrived",
-                "There is bread in the room",
-                "and a place for two",
-            ],
-            ["No one stays outside", "when the table is set"],
-        )
-    } else {
-        (
-            "Casa aberta",
-            "Banda do Pátio",
-            "Verso",
-            "Refrão",
-            "Ponte",
-            [
-                "O vento abre a porta",
-                "e a casa fica em paz",
-                "Uma luz na mesa",
-                "espera quem chegar",
-            ],
-            [
-                "Canta, casa, canta",
-                "o dia já chegou",
-                "Há pão no meio da sala",
-                "e lugar para os dois",
-            ],
-            ["Ninguém fica de fora", "quando a mesa está posta"],
-        )
-    };
-    Song {
-        title: title.to_owned(),
-        artist: artist.to_owned(),
-        key: "D".to_owned(),
-        sections: vec![
-            section("V1", verse, &verse_lines),
-            section("C", chorus, &chorus_lines),
-            section("B", bridge, &bridge_lines),
-        ],
-        arrangement: vec![
-            Step::Section(0),
-            Step::Section(1),
-            Step::Section(0),
-            Step::Section(1),
-            Step::Section(2),
-        ],
-        ..Song::default()
-    }
-}
-
-fn section(label: &str, name: &str, lines: &[&str]) -> Section {
-    Section {
-        label: label.to_owned(),
-        name: name.to_owned(),
-        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
-    }
-}
-
-fn arrangement_sections(en: bool) -> Vec<view::ArrangementSection> {
-    let rows: &[(&str, &str, &str)] = if en {
-        &[
-            ("V1", "Verse 1", "The wind opens the door"),
-            ("V2", "Verse 2", "The light comes down the stairs"),
-            ("C", "Chorus", "Sing, house, sing"),
-            ("B", "Bridge", "No one stays outside"),
-        ]
-    } else {
-        &[
-            ("V1", "Verso 1", "O vento abre a porta"),
-            ("V2", "Verso 2", "A luz desce a escada"),
-            ("C", "Refrão", "Canta, casa, canta"),
-            ("B", "Ponte", "Ninguém fica de fora"),
-        ]
-    };
-    rows.iter()
-        .map(|(label, name, line)| view::ArrangementSection {
-            label: (*label).to_owned(),
-            name: (*name).to_owned(),
-            name_hint: (*name).to_owned(),
-            first_line: (*line).to_owned(),
-            menu: format!("{label}  {name}"),
         })
         .collect()
 }
@@ -1511,6 +1270,7 @@ fn runs(tr: &Tr, today: chrono::NaiveDate) -> (Vec<view::SetupRun>, Vec<view::Se
                     name: (*name).to_owned(),
                     when,
                     current: index == 0,
+                    can_delete: index != 0,
                 },
             )
         })

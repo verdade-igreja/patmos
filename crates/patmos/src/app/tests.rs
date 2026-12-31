@@ -506,7 +506,11 @@ fn the_item_menu_reaches_its_handlers() {
         &ctx,
     );
     app.apply_actions(actions, &ctx);
-    assert!(app.arrangement.is_some(), "editar arranjo opens the sheet");
+    assert_eq!(
+        app.page,
+        Some(super::view::Page::Song),
+        "editar arranjo opens the song page"
+    );
 
     let (mut app, video) = one_video();
     let mut actions = Vec::new();
@@ -875,7 +879,7 @@ fn a_floating_panel_blocks_commands_in_both_windows_until_it_closes() {
     // A topic is a page in the middle column: the keys keep working under it.
     app.floating.open_topic(super::view::Topic::Songs);
     assert!(!blocked(&app), "a topic page leaves the command keys alone");
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     assert!(blocked(&app), "the operator window refuses command keys");
     // The output window reads `keys_blocked`. It follows the panel in the frame that opens it.
     super::with_shared(&app.shared, |shared| {
@@ -943,7 +947,7 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Media);
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
 
     press_escape(&mut app);
     assert_eq!(app.floating.sheet(), None);
@@ -1022,7 +1026,7 @@ fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     let (mut app, _) = app_on(library);
     // A topic is a page too: the sheet over it goes first, then the topic.
     app.floating.open_topic(super::view::Topic::Settings);
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     let left = press_escape(&mut app);
     assert_eq!(
         app.floating.sheet(),
@@ -1034,27 +1038,27 @@ fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     press_escape(&mut app);
     assert_eq!(app.floating.topic(), None, "then the topic page closes");
 
-    app.open_page(super::view::Page::Arrangement);
+    app.open_page(super::view::Page::Song);
     let left = press_escape(&mut app);
     assert_eq!(app.page, None, "then the page closes");
     assert!(left.is_empty(), "the key is eaten");
 
     // A field of the page is no layer. It gets one frame to hand over what was typed, and the
     // page leaves on the next, with no second press.
-    app.open_page(super::view::Page::Arrangement);
+    app.open_page(super::view::Page::Song);
     app.field_before = Some(super::TextField::Panel);
     let left = press_escape(&mut app);
     assert!(left.is_empty(), "the key is eaten");
-    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    assert_eq!(app.page, Some(super::view::Page::Song));
     app.field_before = None;
     press(&mut app, Vec::new());
     assert_eq!(app.page, None);
 
     // A field outside the page (a section's name) takes the key itself.
-    app.open_page(super::view::Page::Arrangement);
+    app.open_page(super::view::Page::Song);
     app.field_before = Some(super::TextField::Inline);
     let left = press_escape(&mut app);
-    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    assert_eq!(app.page, Some(super::view::Page::Song));
     assert_eq!(left.len(), 1, "the key is left for the field");
 }
 
@@ -1316,7 +1320,7 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Slides);
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     app.persist_ui();
     app.flush_writes();
     drop(app);
@@ -1324,10 +1328,7 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("reopen");
     let (restarted, _) = app_on(library);
     assert_eq!(restarted.floating.topic(), Some(super::view::Topic::Slides));
-    assert_eq!(
-        restarted.floating.sheet(),
-        Some(super::view::Sheet::RunTemplate)
-    );
+    assert_eq!(restarted.floating.sheet(), Some(super::view::Sheet::Fundo));
 }
 
 // The media viewer ----------------------------------------------------------------
@@ -2234,13 +2235,11 @@ fn a_draft_that_cannot_be_read_or_has_lost_its_announcement_gives_a_notice() {
     let _ = restore_library(&path);
     let tr = crate::i18n::Tr::new("pt-BR");
 
-    set_setting(&path, "ui_draft_song", "{not json");
+    set_setting(&path, "ui_draft_announcement", "{not json");
     let corrupt = restart(&path);
     assert_eq!(corrupt.notice, Some(tr.t("recovery-draft-lost")));
-    assert_eq!(corrupt.ui.state.draft_song, None);
     drop(corrupt);
 
-    set_setting(&path, "ui_draft_song", "null");
     set_setting(
         &path,
         "ui_draft_announcement",
@@ -4348,7 +4347,7 @@ fn f3_blacks_and_restores_in_every_state() {
 
     // A sheet.
     let (mut app, ctx) = song_on_air();
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     assert!(app.floating.floats());
     assert_f3_blacks_then_restores(&mut app, &ctx, None, "sheet");
 

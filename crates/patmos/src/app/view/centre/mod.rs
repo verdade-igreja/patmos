@@ -24,6 +24,7 @@ pub(super) use header::{Heading, Out as HeaderOut, Shown, paint_hint, show as sh
 pub(crate) use header::{set_hint_open, set_item_menu};
 
 pub(crate) use sections::SectionKey;
+pub(crate) use song::find_focused;
 pub(crate) use song::{
     BADGE_H, Card as SongCard, ChipIn as SongChip, EditIn as SongEdit, GraphIn as SongGraph,
     Intent as SongIntent, LINE_H, LIVE_STROKE, ModelChoice as SongModel, Out as SongOut,
@@ -31,7 +32,6 @@ pub(crate) use song::{
 };
 #[cfg(feature = "design")]
 pub(crate) use song::{HEADING_H, columns};
-pub(crate) use song::{find_focused, lyric_job};
 
 pub(super) struct Split {
     pub hint: Rect,

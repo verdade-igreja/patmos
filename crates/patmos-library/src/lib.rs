@@ -17,6 +17,7 @@ mod media;
 mod normalise;
 mod playlist;
 mod run_capture;
+mod run_manage;
 mod run_template;
 mod search;
 mod template;
@@ -715,6 +716,13 @@ const MIGRATIONS: &[Migration] = &[
       SET encaixe = (SELECT media.encaixe FROM media WHERE media.id = deck_slides.media_id);
     ",
     },
+    // A deleted run order stays until the next start, so "Desfazer" brings it back whole.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    ALTER TABLE events ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+    ",
+    },
 ];
 
 /// SQLite library: songs, events, the run order, media, templates, timings, paired remotes and
@@ -1228,7 +1236,10 @@ impl Library {
     pub fn events(&self) -> Result<Vec<Event>, LibraryError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, date, time, name FROM events ORDER BY date DESC, id ASC")
+            .prepare(
+                "SELECT id, date, time, name FROM events WHERE deleted = 0
+                 ORDER BY date DESC, id ASC",
+            )
             .map_err(sqlite)?;
         let rows = stmt
             .query_map([], |row| {
@@ -2592,6 +2603,7 @@ fn finish_open(
     // the exclusive lock until the connection closes.
     conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
         .map_err(sqlite)?;
+    run_manage::purge_deleted(&conn)?;
     let songs_revision = Arc::new(AtomicU64::new(0));
     let revision = Arc::clone(&songs_revision);
     conn.update_hook(Some(move |_, _: &str, table: &str, _| {

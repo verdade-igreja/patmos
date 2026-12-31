@@ -404,6 +404,7 @@ impl super::PatmosApp {
                 RunIntent::RenameSection { id, name } => {
                     self.rename_run_section(ItemId(id), &name);
                 }
+                RunIntent::RenameEvent(name) => self.rename_open_run(&name),
                 RunIntent::Rename(id) => self.begin_item_rename(ItemId(id)),
                 RunIntent::MoveTo { id, to } => self.move_item(ItemId(id), to),
                 RunIntent::ShowFile(id) => self.reveal_run_file(ItemId(id)),

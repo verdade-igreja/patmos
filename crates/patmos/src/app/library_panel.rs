@@ -109,8 +109,6 @@ pub(in crate::app) struct LibraryPanel {
     pub(in crate::app) cache: Option<super::song_detail::Cache>,
     /// A version waiting for the confirmation of "Apagar".
     pub(in crate::app) delete_version: Option<super::song_detail::PendingDelete>,
-    /// The song editor asked for by "+ Versão" or "Editar", for the sheet.
-    pub(in crate::app) editor: Option<super::song_detail::EditorRequest>,
 }
 
 /// One row, copied out of the application so the view can borrow it.

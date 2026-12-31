@@ -269,11 +269,8 @@ mod tests {
         assert_eq!(tr.t("shortcut-reset"), "Limpar tudo");
         assert_eq!(tr.t("reset-done"), "Tudo saiu da tela");
         assert_eq!(tr.t("song-graph"), "Grafo da música");
-        assert_eq!(tr.t("arrangement"), "Arranjo");
         assert_eq!(tr.t("unsynced"), "não enviado");
         assert_eq!(tr.t("notice-slide-edit"), "não foi possível salvar o slide");
-        assert_eq!(tr.t("chip-add-section"), "+ seção");
-        assert_eq!(tr.t("restore-arrangement"), "Restaurar");
         assert_eq!(tr.t("song-error-empty-title"), "Dê um título à música.");
         assert_eq!(
             tr.t("song-error-bad-title"),
@@ -343,8 +340,6 @@ mod tests {
         assert_eq!(tr.t("video-end-background"), "Return to the background");
         assert_eq!(tr.t("video-end-loop"), "Repeat");
         assert_eq!(tr.t("video-end-hold"), "Hold the last frame");
-        assert_eq!(tr.t("chip-add-section"), "+ section");
-        assert_eq!(tr.t("restore-arrangement"), "Restore");
         assert_eq!(tr.t("song-error-empty-title"), "Give the song a title.");
         assert_eq!(
             tr.t("song-error-bad-key"),

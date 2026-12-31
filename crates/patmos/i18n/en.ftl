@@ -18,7 +18,6 @@ black = Black (B)
 auto = Auto
 slide-duration = { $seconds } s
 song-graph = Song graph
-arrangement = Arrangement
 
 badge-black = Black
 badge-clear-text = No text
@@ -116,20 +115,7 @@ crash-back = Patmos closed unexpectedly. On air: { $name }, slide { $slide }
 crash-back-item = Patmos closed unexpectedly. On air: { $name }
 crash-back-action = Back on air
 
-song-title = Title
-song-artist = Artist
-song-paste-hint = Paste the lyrics. A blank line separates sections.
 save = Save
-arrangement-no-steps = No steps in the arrangement.
-chip-move-earlier = ←
-chip-move-later = →
-chip-remove = Remove
-chip-add-section = + section
-chip-add-instrumental = + instrumental
-section-label = Label
-section-name = Name
-section-first-line = First line
-restore-arrangement = Restore
 discard-confirm = Discard
 song-error-empty-title = Give the song a title.
 song-error-bad-title = The title cannot start or end with whitespace, or contain a line break.
@@ -789,7 +775,6 @@ plugins-scene-78 = Slanted bars
 plugins-scene-79 = Textured bars
 plugins-scene-80 = Glowing bars
 plugins-scene-81 = Solid bars
-floating-sheet-run-template = Run-order template
 floating-sheet-fundo = Animated background
 floating-sheet-text-models = Text look
 menubar-phone-on = Phone · on, connected: { $n }
@@ -870,6 +855,7 @@ run-add-section = Section
 run-choose-background = Background of this song…
 run-use-background = Use the run order's background
 run-rename = Rename
+run-heading-name = Run order name
 run-rename-title = Rename
 run-rename-empty = The name cannot be empty.
 run-rename-duplicate = An announcement with that name already exists.
@@ -945,7 +931,6 @@ orders-open-tag = open
 orders-new = New run order · start from
 orders-no-sections = no sections
 orders-copy-of = Copy of { $name }
-orders-copy-hint = Copy: right-click a run order  ·
 orders-edit-templates = Edit templates…
 orders-day = Day
 orders-day-back = Previous day
@@ -956,6 +941,16 @@ orders-hint = The new run order opens in place of the current one.
 orders-today = today
 orders-tomorrow = tomorrow
 orders-yesterday = yesterday
+orders-more = More options
+orders-rename = Rename
+orders-reschedule = Change day and time
+orders-delete = Delete
+orders-editing = Edit run order
+orders-copy-last = Copy the last one
+orders-copy-none = None on this weekday
+setup-save-run = Save
+setup-cancel = Cancel
+orders-deleted = Run order "{$name}" deleted
 orders-date = { $weekday ->
     [sun] Sun
     [mon] Mon
@@ -982,6 +977,8 @@ orders-date = { $weekday ->
 } { $day }
 setup-mode-blank = Blank
 setup-create = Create run order
+templates-duplicate = Duplicate
+templates-copy-name = { $name } (copy)
 setup-new-template = + New template
 setup-no-templates = No run-order templates yet.
 setup-open = Open
@@ -999,11 +996,7 @@ setup-checklist = Checklist
 setup-add-section = + Section
 setup-add-time = + Time
 setup-add-check = + Item
-setup-time-bad = Use HH:MM
-setup-move-up = Move up
-setup-move-down = Move down
 setup-remove = Remove
-setup-save-template = Save template
 setup-new-template-name = New template
 setup-error-name = Give the template a name.
 setup-error-time = A time is not HH:MM.
@@ -1115,39 +1108,8 @@ version-delete-uses =
     }
 
 page-back = Back
-page-arrangement = Edit arrangement
 edit-song = Edit song
-song-editor-new = New song
-song-editor-version = New version
-song-editor-edit = Edit version
-song-editor-of = Song
-song-editor-pick-hint = Pick the song below
-song-version-name = Version name
-song-editor-version-first = Original
-song-editor-version-new = Name of the new version
-song-lyrics-original = Original lyrics
-song-editor-split = Slide breaks
-song-editor-by-paragraph = By paragraph
-song-editor-by-lines = By lines
-song-editor-slides = Result
-song-editor-slides-count =
-    { $count ->
-        [0] none
-        [1] 1 slide
-       *[other] { $count } slides
-    }
-song-editor-no-slides = The slides show here once there are lyrics.
-song-editor-save-song = Save song
-song-editor-save-version = Save version
-song-editor-save-edit = Save changes
-song-editor-need-song = Pick the song of the new version.
-song-editor-version-empty = Give the version a name.
 song-editor-version-taken = This song already has a version with that name.
-song-text-unknown-label = The arrangement line names "{ $label }", and no section has that label (line { $line }).
-song-text-before-section = Line { $line } is outside any section: start one with "## label name".
-song-text-bad-header = Line { $line } has "##" but no label.
-song-editor-discard-title = Discard what was typed?
-song-editor-discard-body = Nothing was saved to the library. What was typed is lost.
 
 ## The song page (part 05)
 song-page-add-version = New version (a copy of this one)
@@ -1157,6 +1119,9 @@ song-page-delete-version = Delete version
 song-page-lyrics-hint = Paste or type the lyrics. A blank line splits stanzas; [Name] names a section.
 song-page-split-stanza = Stanza
 song-page-split-one = 1 line
+song-page-scope-here = This run order
+song-page-scope-song = In the song
+song-page-restore = Use the song's
 song-page-arrangement = ARRANGEMENT  ·  DRAG TO CHANGE
 song-page-slides = SLIDES  ·  { $n }
 song-page-add-section = + Add section

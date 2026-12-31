@@ -16,7 +16,14 @@ use crate::i18n::Tr;
 
 pub(super) const SCREEN: Screen = Screen {
     name: "song",
-    states: &["page", "page-search", "new", "new-known", "compare"],
+    states: &[
+        "page",
+        "page-item",
+        "page-search",
+        "new",
+        "new-known",
+        "compare",
+    ],
     frames: FRAMES,
     draw,
 };
@@ -133,7 +140,7 @@ const CHOSEN_CHIP: usize = 2;
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let new = match state {
-        "page" | "page-search" | "compare" => false,
+        "page" | "page-item" | "page-search" | "compare" => false,
         "new" | "new-known" => true,
         other => panic!("design screen song has no state {other}"),
     };
@@ -148,7 +155,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 let word = l(tr.lang() == "en", "casa", "house");
                 view::design_text_find(ui.ctx(), word);
             }
-            real_page(ui, middle, tr);
+            real_page(ui, middle, tr, state == "page-item");
         }
     });
 }
@@ -195,7 +202,7 @@ pub(super) fn new_song_page(ui: &mut egui::Ui, lang: &str, text: String, lyrics_
 
 /// The built page (`view/song_page.rs`) on the draft's invented song: the second verse is the
 /// chosen row and "Acústica" the version shown.
-fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
+fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr, of_item: bool) {
     let en = tr.lang() == "en";
     let all = sections(en);
     let mut lines: Vec<String> = Vec::new();
@@ -233,6 +240,10 @@ fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
     ];
     let status = tr.t("song-page-saved");
     let state = view::SongPageState {
+        scope: of_item.then_some(view::SongPageScope {
+            here: true,
+            own: true,
+        }),
         can_compare: false,
         title: l(en, "Casa aberta", "Open house"),
         artist: l(en, "Banda do Pátio", "The Yard Band"),

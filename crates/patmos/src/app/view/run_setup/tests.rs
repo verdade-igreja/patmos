@@ -1,9 +1,9 @@
 use eframe::egui::{self, Pos2, Rect, Vec2};
 
-use super::super::floating::{Floating, Topic};
-use super::super::shell;
 use super::super::{SizeChoice, window_metrics};
 use super::*;
+use crate::i18n::Tr;
+use patmos_kit::Metrics;
 
 const WINDOW: Vec2 = Vec2::new(1280.0, 680.0);
 
@@ -19,52 +19,6 @@ fn fresh() -> egui::Context {
 
 fn metrics(size: Vec2) -> Metrics {
     window_metrics(size, SizeChoice::Auto)
-}
-
-/// The body of the topic panel, as the floating panel gives it.
-fn topic_body(size: Vec2) -> Rect {
-    let window = Rect::from_min_size(Pos2::ZERO, size);
-    let mut floating = Floating::default();
-    floating.open_topic(Topic::Songs);
-    let laid = shell::layout(
-        window,
-        shell::Visibility {
-            panel: true,
-            live_monitor: true,
-            strip: true,
-            graph: false,
-            fundos: true,
-            fundos_rows: 1,
-            preview: true,
-        },
-        metrics(size),
-        shell::Centre {
-            open: shell::OpenItem::Nothing,
-            busy: shell::Busy::None,
-            page: false,
-            fundos_expanded: false,
-        },
-        floating.flags(),
-    );
-    inner(laid.topic, size)
-}
-
-/// The body of the sheet.
-fn sheet_body(size: Vec2) -> Rect {
-    let window = Rect::from_min_size(Pos2::ZERO, size);
-    inner(shell::sheet_rect(window, metrics(size)), size)
-}
-
-fn inner(panel: Rect, size: Vec2) -> Rect {
-    let metrics = metrics(size);
-    let pad = metrics.px(patmos_kit::space::MD);
-    Rect::from_min_max(
-        Pos2::new(
-            panel.left() + pad,
-            panel.top() + metrics.px(patmos_kit::TITLE_H) + pad,
-        ),
-        Pos2::new(panel.right() - pad, panel.bottom() - pad),
-    )
 }
 
 fn frame<I>(
@@ -113,19 +67,7 @@ fn render_in(
 ) -> Out<Intent> {
     frame(ctx, size, events, &mut |ui, metrics| match page {
         Page::Orders(state) => orders_page(ui, orders_parts(size), metrics, tr, state),
-        Page::Templates(state) => templates_body(ui, topic_body(size), metrics, tr, state),
-    })
-}
-
-fn render_editor(
-    ctx: &egui::Context,
-    size: Vec2,
-    editor: &Editor,
-    events: Vec<egui::Event>,
-) -> Out<EditorIntent> {
-    let rect = sheet_body(size);
-    frame(ctx, size, events, &mut |ui, metrics| {
-        editor_body(ui, rect, metrics, &tr(), editor)
+        Page::Templates(_) => unreachable!("run_templates has its own tests"),
     })
 }
 
@@ -151,20 +93,6 @@ fn click_page(page: &Page, at: Control) -> Vec<Intent> {
         .1
         .center();
     render_page(&ctx, WINDOW, page, click_events(pos)).intents
-}
-
-fn click_editor(editor: &Editor, at: Control) -> Vec<EditorIntent> {
-    let ctx = fresh();
-    let _ = render_editor(&ctx, WINDOW, editor, Vec::new());
-    let first = render_editor(&ctx, WINDOW, editor, Vec::new());
-    let pos = first
-        .controls
-        .iter()
-        .find(|(control, _)| *control == at)
-        .unwrap_or_else(|| panic!("{at:?} was not drawn"))
-        .1
-        .center();
-    render_editor(&ctx, WINDOW, editor, click_events(pos)).intents
 }
 
 fn drawn<I>(out: &Out<I>) -> Vec<Control> {
@@ -201,12 +129,14 @@ fn runs() -> Vec<RunEntry> {
             name: "Domingo, 29/11".into(),
             when: "29/11/2026".into(),
             current: true,
+            can_delete: false,
         },
         RunEntry {
             id: 11,
             name: "Domingo, 22/11".into(),
             when: "22/11/2026".into(),
             current: false,
+            can_delete: true,
         },
     ]
 }
@@ -217,7 +147,10 @@ fn orders() -> OrdersIn {
         past: runs()[1..].to_vec(),
         templates: templates(),
         start: Start::Template(1),
+        last: None,
         copy_of: None,
+        editing: None,
+        focus_name: false,
         day: "hoje · dom 29 nov".into(),
         times: vec!["09:00".into(), "18:00".into()],
         time: Some(0),
@@ -226,18 +159,6 @@ fn orders() -> OrdersIn {
         name: "Culto de domingo".into(),
         ready: true,
         confirm: None,
-    }
-}
-
-fn editor() -> Editor {
-    Editor {
-        name: "Culto".into(),
-        sections: vec!["Louvor".into(), "Palavra".into(), "Avisos".into()],
-        times: vec!["09:00".into(), "9h".into()],
-        checks: vec!["Ligar o projetor".into()],
-        bad_times: vec![false, true],
-        can_save: true,
-        error: None,
     }
 }
 
@@ -274,10 +195,16 @@ fn each_card_starts_from_its_template_or_blank_and_a_copy_shows_once_chosen() {
         click_page(&page, Control::Card(3)),
         [Intent::Start(Start::Blank)]
     );
-    let drawn = render_page(&fresh(), WINDOW, &page, Vec::new());
-    assert!(
-        !drawn.controls.iter().any(|(c, _)| *c == Control::Card(4)),
-        "no copy card until a run order is chosen by its right-click menu"
+    assert_eq!(
+        click_page(&page, Control::Card(4)),
+        Vec::<Intent>::new(),
+        "nothing to copy on this weekday"
+    );
+    let mut last = orders();
+    last.last = Some(runs()[1].clone());
+    assert_eq!(
+        click_page(&Page::Orders(Box::new(last)), Control::Card(4)),
+        [Intent::Start(Start::Copy(11))]
     );
     let mut copy = orders();
     copy.start = Start::Copy(11);
@@ -286,6 +213,17 @@ fn each_card_starts_from_its_template_or_blank_and_a_copy_shows_once_chosen() {
         click_page(&Page::Orders(Box::new(copy)), Control::Card(4)),
         [Intent::Start(Start::Copy(11))]
     );
+}
+
+#[test]
+fn the_dots_of_a_run_order_do_not_open_it_and_editing_saves_or_cancels() {
+    let page = Page::Orders(Box::new(orders()));
+    assert_eq!(click_page(&page, Control::Menu(1)), Vec::<Intent>::new());
+    let mut state = orders();
+    state.editing = Some(11);
+    let page = Page::Orders(Box::new(state));
+    assert_eq!(click_page(&page, Control::Create), [Intent::SaveRun]);
+    assert_eq!(click_page(&page, Control::Cancel), [Intent::CancelRun]);
 }
 
 #[test]
@@ -397,109 +335,10 @@ fn the_roteiros_page_keeps_its_controls_inside_in_both_languages_and_sizes() {
 }
 
 #[test]
-fn the_templates_page_edits_one_or_makes_a_new_one() {
-    let page = Page::Templates(TemplatesIn {
-        templates: templates(),
-    });
-    assert_eq!(click_page(&page, Control::Edit(1)), [Intent::Edit(2)]);
-    assert_eq!(
-        click_page(&page, Control::NewTemplate),
-        [Intent::NewTemplate]
-    );
-}
-
-#[test]
 fn a_template_is_listed_with_its_times() {
     let list = templates();
     assert_eq!(template_label(&list[0]), "Culto de domingo · 09:00 · 18:00");
     assert_eq!(template_label(&list[2]), "Sem horário");
-}
-
-#[test]
-fn the_editor_asks_for_each_change() {
-    let state = editor();
-    assert_eq!(
-        click_editor(&state, Control::AddSection),
-        [EditorIntent::AddSection]
-    );
-    assert_eq!(
-        click_editor(&state, Control::AddTime),
-        [EditorIntent::AddTime]
-    );
-    assert_eq!(
-        click_editor(&state, Control::AddCheck),
-        [EditorIntent::AddCheck]
-    );
-    assert_eq!(
-        click_editor(&state, Control::RemoveSection(1)),
-        [EditorIntent::RemoveSection(1)]
-    );
-    assert_eq!(
-        click_editor(&state, Control::RemoveTime(0)),
-        [EditorIntent::RemoveTime(0)]
-    );
-    assert_eq!(
-        click_editor(&state, Control::RemoveCheck(0)),
-        [EditorIntent::RemoveCheck(0)]
-    );
-    assert_eq!(
-        click_editor(&state, Control::MoveSection(1, Direction::Down)),
-        [EditorIntent::MoveSection(1, Direction::Down)]
-    );
-    assert_eq!(click_editor(&state, Control::Save), [EditorIntent::Save]);
-}
-
-#[test]
-fn the_first_section_cannot_go_up_and_the_last_cannot_go_down() {
-    let state = editor();
-    assert_eq!(
-        click_editor(&state, Control::MoveSection(0, Direction::Up)),
-        Vec::<EditorIntent>::new()
-    );
-    assert_eq!(
-        click_editor(&state, Control::MoveSection(2, Direction::Down)),
-        Vec::<EditorIntent>::new()
-    );
-}
-
-#[test]
-fn save_is_off_without_a_name_or_with_a_bad_time() {
-    let mut state = editor();
-    state.can_save = false;
-    assert_eq!(
-        click_editor(&state, Control::Save),
-        Vec::<EditorIntent>::new()
-    );
-}
-
-#[test]
-fn the_editor_keeps_its_buttons_inside_the_sheet_in_both_sizes() {
-    for size in [WINDOW, Vec2::new(960.0, 510.0), Vec2::new(1920.0, 1010.0)] {
-        let mut state = editor();
-        state.sections = (0..12).map(|n| format!("Seção {n}")).collect();
-        state.error = Some("Já existe um modelo com este nome.".into());
-        let ctx = fresh();
-        let _ = render_editor(&ctx, size, &state, Vec::new());
-        let out = render_editor(&ctx, size, &state, Vec::new());
-        let body = sheet_body(size);
-        let save = out
-            .controls
-            .iter()
-            .find(|(c, _)| *c == Control::Save)
-            .unwrap()
-            .1;
-        assert!(
-            body.expand(1.0).contains_rect(save),
-            "{size:?}: {save:?} outside {body:?}"
-        );
-        let add = out.controls.iter().find(|(c, _)| *c == Control::AddSection);
-        if let Some((_, rect)) = add {
-            assert!(
-                rect.bottom() <= save.top() || rect.top() >= body.top(),
-                "{size:?}: the list scrolls under the footer"
-            );
-        }
-    }
 }
 
 /// The scroll overflow of one frame of `draw` in a window of `size`.
@@ -522,39 +361,13 @@ fn overflow_of(size: Vec2, draw: &mut dyn FnMut(&mut egui::Ui, Metrics)) -> f32 
 }
 
 #[test]
-fn no_run_setup_page_or_the_template_editor_scrolls_at_1280_by_680_in_both_languages() {
-    for size in [WINDOW, Vec2::new(960.0, 510.0)] {
-        for language in ["pt-BR", "en"] {
-            let tr = Tr::new(language);
-            let topic = topic_body(size);
-            let templates = TemplatesIn {
-                templates: templates(),
-            };
-            let over = overflow_of(size, &mut |ui, metrics| {
-                let _ = templates_body(ui, topic, metrics, &tr, &templates);
-            });
-            assert!(
-                over <= 0.5,
-                "templates {language} {size:?}: overflows by {over}"
-            );
-            if size == WINDOW {
-                let state = orders();
-                let over = overflow_of(size, &mut |ui, metrics| {
-                    let _ = orders_page(ui, orders_parts(size), metrics, &tr, &state);
-                });
-                assert!(
-                    over <= 0.5,
-                    "roteiros {language} {size:?}: overflows by {over}"
-                );
-            }
-            let sheet = sheet_body(size);
-            let over = overflow_of(size, &mut |ui, metrics| {
-                let _ = editor_body(ui, sheet, metrics, &tr, &editor());
-            });
-            assert!(
-                over <= 0.5,
-                "editor {language} {size:?}: overflows by {over}"
-            );
-        }
+fn the_roteiros_page_does_not_scroll_at_1280_by_680_in_both_languages() {
+    for language in ["pt-BR", "en"] {
+        let tr = Tr::new(language);
+        let state = orders();
+        let over = overflow_of(WINDOW, &mut |ui, metrics| {
+            let _ = orders_page(ui, orders_parts(WINDOW), metrics, &tr, &state);
+        });
+        assert!(over <= 0.5, "roteiros {language}: overflows by {over}");
     }
 }

@@ -1,6 +1,6 @@
 # 24 Bring "Modelos de roteiro" up to the design
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -24,3 +24,13 @@ The one screen that never got its redesign (PNGs `today-panels-run-types`, `run-
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- Built without a separate draft approval: the owner's answer was to decide and keep going. There is no reference PNG; screenshots are in `.scratch/ux-review/24/`.
+- One page: templates on the left with "+ Novo modelo" under them; on the right the name with its "⋯" (Duplicar, Excluir), the times in a row, then Seções and Checklist side by side.
+- Lines are dragged by their grip and removed with "×". Every change is stored at once; Ctrl+Z gives back the last one, a deleted template too (its old run orders do not get the link back).
+- A change that cannot be stored (no name, a name already taken, a bad time) stays on screen with the reason in the foot; leaving the template drops it.
+- "+ Novo modelo" makes "Novo modelo" at once. "Salvar como modelo" makes the template from the open run order, links it and opens this page on it.
+- The sheet is gone.
+

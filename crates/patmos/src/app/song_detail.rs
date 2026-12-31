@@ -15,20 +15,30 @@ use super::view::{self, Topic};
 use super::{PatmosApp, library_notice, lock_library};
 use patmos_kit::ConfirmIntent;
 
-/// What the song editor sheet is asked for. The request waits in the panel state until the sheet
-/// (`song_editor.rs`) takes it.
+/// What [`PatmosApp::ask_editor`] is asked to open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::app) enum EditorRequest {
     /// "Criar nova música".
     NewSong,
-    /// A new version with no song yet: the editor asks which song. The Biblioteca menu entry
-    /// that sent it went in 12/08; the picker stays for drafts saved in this mode.
-    #[cfg_attr(not(test), allow(dead_code))]
-    NewVersionPick,
     /// A new version, starting as a copy of this one.
     NewVersion { from: VersionId },
     /// The text of this version.
     Edit(VersionId),
+}
+
+impl PatmosApp {
+    /// Opens what was asked: a version on the song page (a new version is a copy of the one it
+    /// came from), or a new song on "Nova música".
+    pub(in crate::app) fn ask_editor(&mut self, request: EditorRequest) {
+        match request {
+            EditorRequest::Edit(version) => self.open_song_page(version),
+            EditorRequest::NewVersion { from } => match self.copy_version_freely(from) {
+                Ok(version) => self.open_song_page(version),
+                Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            },
+            EditorRequest::NewSong => self.open_new_song(),
+        }
+    }
 }
 
 /// What the detail window reads from the library: the song's versions and the lyrics of the one

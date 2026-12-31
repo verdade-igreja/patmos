@@ -21,9 +21,9 @@ use patmos_kit::{self, Metrics, ThemeExt};
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
-    announcements, arrangement, backgrounds, bg_preview, compare, edge, library, live_rows,
-    monitors, new_song, page, recording, run_order, run_setup, settings, song_editor, song_page,
-    text_models, top_bar, viewer,
+    announcements, backgrounds, bg_preview, compare, edge, library, live_rows, monitors, new_song,
+    page, recording, run_order, run_setup, run_templates, settings, song_page, text_models,
+    top_bar, viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -706,8 +706,6 @@ pub(crate) struct FrameIn<'a> {
     pub size_choice: SizeChoice,
     /// The page of the "Roteiro" topic, when one is open.
     pub setup: Option<run_setup::Page>,
-    /// The run-order template sheet, when it is open on a draft.
-    pub editor: Option<run_setup::Editor>,
     /// The fundo animado sheet: the Plugins page with its editor, when that sheet is open.
     pub fundo: Option<super::fundo::PluginsIn>,
     /// The text models sheet, when it is open.
@@ -718,13 +716,10 @@ pub(crate) struct FrameIn<'a> {
     /// `arrangement`.
     pub page: Option<page::Page>,
     /// The song editor page, when it is open.
-    pub song_editor: Option<song_editor::State<'a>>,
     /// The song page, when it is open.
     pub song_page: Option<song_page::State<'a>>,
     pub new_song: Option<new_song::State<'a>>,
     pub compare: Option<compare::State<'a>>,
-    /// The arrangement page, when it is open.
-    pub arrangement: Option<arrangement::State<'a>>,
     /// A confirmation dialog is open over the floating panels.
     pub dialog: bool,
     /// The run-order column.
@@ -764,18 +759,15 @@ pub(crate) struct FrameOut {
     pub settings: Vec<settings::Intent>,
     pub announcements: Vec<announcements::Intent>,
     pub setup: Vec<run_setup::Intent>,
-    pub editor: Vec<run_setup::EditorIntent>,
     pub text_models: Vec<text_models::Intent>,
     pub library: Vec<library::Intent>,
     /// Rows side by side in the library's list; 0 when it is not drawn.
     pub library_across: usize,
     /// The library's search field has the keyboard.
     pub library_searching: bool,
-    pub song_editor: Vec<song_editor::Intent>,
     pub song_page: Vec<song_page::Intent>,
     pub new_song: Vec<new_song::Intent>,
     pub compare: Vec<compare::Intent>,
-    pub arrangement: Vec<arrangement::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
     /// Where the page over the middle column is, while one is open.
@@ -1115,7 +1107,6 @@ pub(crate) fn frame(
         metrics,
         tr,
         floating::Content {
-            editor: input.editor.as_ref(),
             fundo: input.fundo.as_ref(),
             dialog: input.dialog,
         },
@@ -1177,16 +1168,13 @@ pub(crate) fn frame(
         },
         announcements: topic_out.announce,
         setup: topic_out.setup,
-        editor: shown.editor,
         text_models: paged.text_models,
         library: topic_out.library,
         library_across: topic_out.library_across,
         library_searching: topic_out.library_searching,
-        song_editor: paged.song_editor,
         song_page: paged.song_page,
         new_song: paged.new_song,
         compare: paged.compare,
-        arrangement: paged.arrangement,
         page_back: paged.back || topic_out.back,
         panel_rect: centre.page.then_some(laid.editor),
         run_order: run_order
@@ -1244,7 +1232,9 @@ fn show_topic(
         rect,
         metrics,
         tr,
-        input.library.is_some() || orders.is_some(),
+        input.library.is_some()
+            || orders.is_some()
+            || matches!(input.setup, Some(run_setup::Page::Templates(_))),
         // The library's four topics are one page, titled "Biblioteca". The settings
         // topics are one page, titled "Configurações".
         &tr.t(if input.library.is_some() {
@@ -1280,6 +1270,20 @@ fn show_topic(
         out.announce = shown.announce;
         return out;
     }
+    if let Some(run_setup::Page::Templates(state)) = &input.setup {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("topic-body", topic.title_id()))
+                .max_rect(rect),
+        );
+        child.set_clip_rect(rect);
+        out.setup = run_templates::show(&mut child, framed.parts, metrics, tr, state)
+            .intents
+            .into_iter()
+            .map(run_setup::Intent::Template)
+            .collect();
+        return out;
+    }
     let body = framed.parts.body;
     if let Some(page) = &input.settings {
         if body.width() <= 0.0 || body.height() <= 0.0 {
@@ -1298,20 +1302,6 @@ fn show_topic(
         out.settings = settings::body(&mut child, body, metrics, tr, page, &nav).intents;
         return out;
     }
-    let area = body.shrink(metrics.space(patmos_kit::space::LG));
-    if area.width() <= 0.0 || area.height() <= 0.0 {
-        return out;
-    }
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(("topic-body", topic.title_id()))
-            .max_rect(area)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.set_clip_rect(body);
-    if let Some(run_setup::Page::Templates(page)) = &input.setup {
-        out.setup = run_setup::templates_body(&mut child, area, metrics, tr, page).intents;
-    }
     out
 }
 
@@ -1319,8 +1309,6 @@ fn show_topic(
 #[derive(Default)]
 struct PageOut {
     back: bool,
-    song_editor: Vec<song_editor::Intent>,
-    arrangement: Vec<arrangement::Intent>,
     song_page: Vec<song_page::Intent>,
     new_song: Vec<new_song::Intent>,
     compare: Vec<compare::Intent>,
@@ -1343,12 +1331,6 @@ fn show_page(
     let title = match open {
         // The song page draws its own title and author, edited in place.
         page::Page::Song => String::new(),
-        page::Page::SongEditor => input
-            .song_editor
-            .as_ref()
-            .map(|state| state.title.to_owned())
-            .unwrap_or_default(),
-        page::Page::Arrangement => tr.t("page-arrangement"),
         page::Page::NewSong => tr.t("new-song-title"),
         page::Page::TextLook => tr.t("text-look-title"),
         page::Page::Shortcuts => tr.t("shortcuts-title"),
@@ -1389,35 +1371,6 @@ fn show_page(
         let video = input.bar.kind == super::Kind::Video;
         super::shortcuts::show(ui, framed.parts.body, metrics, tr, video);
         return out;
-    }
-    let body = framed.parts.body;
-    let area = body.shrink(metrics.space(patmos_kit::space::LG));
-    if area.width() <= 0.0 || area.height() <= 0.0 {
-        return out;
-    }
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(("page-body", open))
-            .max_rect(area)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.set_clip_rect(body);
-    match open {
-        page::Page::Song
-        | page::Page::NewSong
-        | page::Page::TextLook
-        | page::Page::Shortcuts
-        | page::Page::Compare => {}
-        page::Page::SongEditor => {
-            if let Some(state) = &input.song_editor {
-                out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;
-            }
-        }
-        page::Page::Arrangement => {
-            if let Some(state) = &input.arrangement {
-                out.arrangement = arrangement::body(&mut child, area, metrics, tr, state).intents;
-            }
-        }
     }
     out
 }
@@ -1987,7 +1940,7 @@ mod tests {
             header.center().y,
         );
         let mut input = sample_frame();
-        input.page = Some(page::Page::Arrangement);
+        input.page = Some(page::Page::Song);
         let mut outs = Vec::new();
         for events in [
             Vec::new(),
@@ -2983,16 +2936,13 @@ mod tests {
             settings_nav: None,
             size_choice: SizeChoice::Auto,
             setup: None,
-            editor: None,
             fundo: None,
             text_models: None,
             library: None,
             page: None,
-            song_editor: None,
             song_page: None,
             new_song: None,
             compare: None,
-            arrangement: None,
             dialog: false,
             viewer: None,
             run_order: super::run_order::State {

@@ -19,7 +19,6 @@ black = Preto (B)
 auto = Auto
 slide-duration = { $seconds } s
 song-graph = Grafo da música
-arrangement = Arranjo
 
 badge-black = Preto
 badge-clear-text = Sem texto
@@ -120,20 +119,7 @@ crash-back = O Patmos fechou sem querer. Estava no ar: { $name }, slide { $slide
 crash-back-item = O Patmos fechou sem querer. Estava no ar: { $name }
 crash-back-action = Voltar ao ar
 
-song-title = Título
-song-artist = Artista
-song-paste-hint = Cole a letra. Uma linha em branco separa as seções.
 save = Salvar
-arrangement-no-steps = Nenhum passo no arranjo.
-chip-move-earlier = ←
-chip-move-later = →
-chip-remove = Tirar
-chip-add-section = + seção
-chip-add-instrumental = + instrumental
-section-label = Rótulo
-section-name = Nome
-section-first-line = Primeira linha
-restore-arrangement = Restaurar
 discard-confirm = Descartar
 song-error-empty-title = Dê um título à música.
 song-error-bad-title = O título não pode começar ou terminar com espaço em branco, nem ter uma quebra de linha.
@@ -794,7 +780,6 @@ plugins-scene-78 = Barras inclinadas
 plugins-scene-79 = Barras texturizadas
 plugins-scene-80 = Barras brilhantes
 plugins-scene-81 = Barras sólidas
-floating-sheet-run-template = Modelo de roteiro
 floating-sheet-fundo = Fundo animado
 floating-sheet-text-models = Aparência da letra
 
@@ -876,6 +861,7 @@ run-add-section = Seção
 run-choose-background = Fundo desta música…
 run-use-background = Usar fundo do roteiro
 run-rename = Renomear
+run-heading-name = Nome do roteiro
 run-rename-title = Renomear
 run-rename-empty = O nome não pode ficar vazio.
 run-rename-duplicate = Já existe um anúncio com esse nome.
@@ -951,7 +937,6 @@ orders-open-tag = aberto
 orders-new = Novo roteiro · começar de
 orders-no-sections = sem seções
 orders-copy-of = Cópia de { $name }
-orders-copy-hint = Copiar: botão direito num roteiro  ·
 orders-edit-templates = Editar modelos…
 orders-day = Dia
 orders-day-back = Dia anterior
@@ -962,6 +947,16 @@ orders-hint = O novo roteiro fica aberto no lugar do atual.
 orders-today = hoje
 orders-tomorrow = amanhã
 orders-yesterday = ontem
+orders-more = Mais opções
+orders-rename = Renomear
+orders-reschedule = Mudar dia e horário
+orders-delete = Excluir
+orders-editing = Editar roteiro
+orders-copy-last = Copiar o último
+orders-copy-none = Nenhum nesse dia da semana
+setup-save-run = Salvar
+setup-cancel = Cancelar
+orders-deleted = Roteiro "{$name}" excluído
 orders-date = { $weekday ->
     [sun] dom
     [mon] seg
@@ -988,6 +983,8 @@ orders-date = { $weekday ->
 }
 setup-mode-blank = Em branco
 setup-create = Criar roteiro
+templates-duplicate = Duplicar
+templates-copy-name = { $name } (cópia)
 setup-new-template = + Novo modelo
 setup-no-templates = Nenhum modelo de roteiro ainda.
 setup-open = Abrir
@@ -1005,11 +1002,7 @@ setup-checklist = Checklist
 setup-add-section = + Seção
 setup-add-time = + Horário
 setup-add-check = + Item
-setup-time-bad = Use HH:MM
-setup-move-up = Subir
-setup-move-down = Descer
 setup-remove = Excluir
-setup-save-template = Salvar modelo
 setup-new-template-name = Novo modelo
 setup-error-name = Dê um nome ao modelo.
 setup-error-time = Há um horário que não é HH:MM.
@@ -1122,39 +1115,8 @@ version-delete-uses =
     }
 
 page-back = Voltar
-page-arrangement = Editar arranjo
 edit-song = Editar música
-song-editor-new = Nova música
-song-editor-version = Nova versão
-song-editor-edit = Editar versão
-song-editor-of = Música
-song-editor-pick-hint = Escolha a música abaixo
-song-version-name = Nome da versão
-song-editor-version-first = Original
-song-editor-version-new = Nome da nova versão
-song-lyrics-original = Letra original
-song-editor-split = Quebra dos slides
-song-editor-by-paragraph = Por parágrafo
-song-editor-by-lines = Por linhas
-song-editor-slides = Resultado
-song-editor-slides-count =
-    { $count ->
-        [0] nenhum
-        [1] 1 slide
-       *[other] { $count } slides
-    }
-song-editor-no-slides = Os slides aparecem aqui quando houver letra.
-song-editor-save-song = Salvar música
-song-editor-save-version = Salvar versão
-song-editor-save-edit = Salvar alterações
-song-editor-need-song = Escolha a música da nova versão.
-song-editor-version-empty = Dê um nome à versão.
 song-editor-version-taken = Esta música já tem uma versão com esse nome.
-song-text-unknown-label = A linha de arranjo cita "{ $label }", e nenhuma seção tem esse rótulo (linha { $line }).
-song-text-before-section = A linha { $line } está fora de qualquer seção: comece uma com "## rótulo nome".
-song-text-bad-header = A linha { $line } tem "##" mas nenhum rótulo.
-song-editor-discard-title = Descartar o que foi digitado?
-song-editor-discard-body = Nada foi salvo na biblioteca. O que foi digitado se perde.
 
 ## The song page (part 05)
 song-page-add-version = Nova versão (cópia desta)
@@ -1164,6 +1126,9 @@ song-page-delete-version = Excluir versão
 song-page-lyrics-hint = Cole ou digite a letra. Linha em branco separa as estrofes; [Nome] dá nome a uma seção.
 song-page-split-stanza = Estrofe
 song-page-split-one = 1 linha
+song-page-scope-here = Só neste roteiro
+song-page-scope-song = Na música
+song-page-restore = Usar o da música
 song-page-arrangement = ARRANJO  ·  ARRASTE PARA MUDAR
 song-page-slides = SLIDES  ·  { $n }
 song-page-add-section = + Adicionar seção

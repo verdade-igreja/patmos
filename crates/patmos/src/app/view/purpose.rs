@@ -24,8 +24,6 @@ pub(crate) enum Purpose {
     Plain,
     /// Save, create from a form, publish, start.
     Save,
-    /// Add something new.
-    Add,
     /// Delete, remove, stop on air.
     Delete,
     /// Leave a window.
@@ -38,7 +36,6 @@ impl Purpose {
         match self {
             Self::Plain => (Variant::Secondary, None),
             Self::Save => (Variant::Default, Some(Tone::Positive)),
-            Self::Add => (Variant::Default, Some(Tone::Emphasis)),
             Self::Delete | Self::Close => (Variant::Destructive, None),
         }
     }
@@ -103,7 +100,6 @@ mod tests {
         for purpose in [
             Purpose::Plain,
             Purpose::Save,
-            Purpose::Add,
             Purpose::Delete,
             Purpose::Close,
         ] {
@@ -115,16 +111,12 @@ mod tests {
         }
     }
 
-    /// The mapping keeps every colour the app had: green save, yellow add, plain neutral.
+    /// The mapping keeps every colour the app had: green save, plain neutral.
     #[test]
     fn purposes_keep_their_old_colours() {
         assert_eq!(
             Purpose::Save.style(),
             (Variant::Default, Some(Tone::Positive))
-        );
-        assert_eq!(
-            Purpose::Add.style(),
-            (Variant::Default, Some(Tone::Emphasis))
         );
         assert_eq!(Purpose::Plain.style(), (Variant::Secondary, None));
     }

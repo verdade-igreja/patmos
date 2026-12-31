@@ -18,7 +18,7 @@ use super::super::view::{
 use super::Screen;
 use super::centre_today::FRAMES;
 use super::plugins::{LOOKS, rgb};
-use super::today_panels::{editor_slides, house_song, with_live};
+use super::today_panels::with_live;
 use crate::i18n::Tr;
 
 const STATES: &[&str] = &[
@@ -30,7 +30,6 @@ const STATES: &[&str] = &[
     "search-empty",
     "animados",
     "gerados",
-    "page",
 ];
 
 /// Built view: the product window after tickets 02 to 06, same fixture as the design screens.
@@ -43,7 +42,6 @@ const BUILT_STATES: &[&str] = &[
     "search-empty",
     "animados",
     "gerados",
-    "page",
     "look-preview",
 ];
 
@@ -187,10 +185,6 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
         .collect();
     let cruz_name = if en { IMAGES[1].1 } else { IMAGES[1].0 };
     let cruz = tr.t_args("monitor-background", &[("name", cruz_name.to_owned())]);
-    if state == "page" {
-        paint_window(ui, tr, base, state, en);
-        return;
-    }
     let expanded = state == "expanded";
     let centre = Centre {
         open: OpenItem::Song,
@@ -328,9 +322,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str, kind: VariantKind) {
     with_live(&tr, |base| {
         let live_rows = base.live_rows.clone();
         paint_window(ui, &tr, base, state, en);
-        if state == "page" {
-            return;
-        }
         let window = ui.max_rect();
         let metrics = metrics_of(window);
         let mode = mode_of(state);
@@ -493,54 +484,6 @@ fn looks(tr: &Tr, state: &str) -> Vec<crate::app::view::FundoTile> {
 }
 
 fn paint_window(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: bool) {
-    if state == "page" {
-        let song = house_song(en);
-        let text = patmos_core::to_text(&song);
-        let slides = editor_slides(tr, &song);
-        let version = if en {
-            "Acoustic".to_owned()
-        } else {
-            "Acústica".to_owned()
-        };
-        let title = tr.t("song-editor-edit");
-        let hint = tr.t("song-editor-version-new");
-        let editor = crate::app::view::EditorState {
-            title: &title,
-            mode: crate::app::view::EditorMode::Edit,
-            name: &song.title,
-            artist: &song.artist,
-            version: &version,
-            version_hint: &hint,
-            text: &text,
-            lines: 2,
-            header_editable: false,
-            songs: None,
-            picked: None,
-            slides: &slides,
-            graph: Some((&song, song.arrangement.as_slice())),
-            problem: None,
-            can_save: true,
-            confirm_discard: false,
-            focus_first: false,
-        };
-        let input = FrameIn {
-            page: Some(crate::app::view::Page::SongEditor),
-            song_editor: Some(editor),
-            backgrounds: BackgroundsState {
-                filter: None,
-                ..base.backgrounds
-            },
-            ..base
-        };
-        let centre = Centre {
-            open: OpenItem::Song,
-            busy: Busy::None,
-            page: true,
-            fundos_expanded: false,
-        };
-        let _ = frame(ui, WINDOW, centre, tr, &input);
-        return;
-    }
     let centre = Centre {
         open: OpenItem::Song,
         busy: Busy::None,

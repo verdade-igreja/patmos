@@ -33,6 +33,7 @@ mod library_items;
 mod library_panel;
 mod live;
 mod live_video;
+mod make_from;
 mod modals;
 pub(crate) use backup::KEY_KEPT;
 pub(crate) use modals::song_problem_text;
@@ -425,6 +426,8 @@ pub struct PatmosApp {
     writer: db_writer::DbWriter,
     /// Copies picked and dropped files into the library beside the window.
     imports: imports::Imports,
+    /// The still picture of a fundo animado being painted.
+    making: Option<make_from::Making>,
     /// Paints the shipped stills beside the window.
     generated: generated::GeneratedStills,
     /// Run templates and runs the Roteiro page read last.
@@ -864,6 +867,7 @@ impl PatmosApp {
             tr,
             writer: db_writer::DbWriter::start(Arc::clone(&library)),
             imports: imports::Imports::start(Arc::clone(&library)),
+            making: None,
             generated: generated::GeneratedStills::new(),
             setup_reads: None,
             library,
@@ -1064,6 +1068,7 @@ impl eframe::App for PatmosApp {
         self.poll_screens(ui.ctx());
         self.sync_awake();
         self.drive_stall_test(ui.ctx());
+        self.poll_making(ui.ctx());
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
         self.poll_backup(ui.ctx());

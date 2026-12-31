@@ -330,6 +330,12 @@ impl Stills {
     }
 }
 
+/// RGBA bytes, [`WIDTH`] × [`HEIGHT`], of `recipe` at [`Stills::PHASE`]: the picture "Criar
+/// imagem" keeps. It makes its own device, so call it from a thread of its own.
+pub fn full_still(recipe: &Recipe) -> Result<Vec<u8>, ExportError> {
+    Offline::new(WIDTH, HEIGHT)?.render_frame(&recipe.clone().sanitized(), Stills::PHASE)
+}
+
 struct Offline {
     device: wgpu::Device,
     queue: wgpu::Queue,

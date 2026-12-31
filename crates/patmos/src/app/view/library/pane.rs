@@ -18,6 +18,8 @@ const EDIT_W: f32 = 88.0;
 const WIDE: f32 = 1000.0;
 
 /// The width the panel takes of `width`.
+const MAKE_W: f32 = 140.0;
+
 pub(super) fn width(width: f32, m: Metrics) -> f32 {
     m.px(if width / m.scale < WIDE {
         PANE_SMALL_W
@@ -313,6 +315,36 @@ fn item(
             theme.text.soft,
             Align2::LEFT_CENTER,
         );
+    }
+    if kind == Library::Looks {
+        let top = under.bottom() + m.space(space::LG);
+        let heading = Rect::from_min_size(
+            Pos2::new(rect.left(), top),
+            Vec2::new(rect.width(), m.px(size::HELP_H)),
+        );
+        let button = Rect::from_min_size(
+            Pos2::new(rect.left(), heading.bottom() + m.space(space::XS)),
+            Vec2::new(m.px(MAKE_W), m.px(size::CONTROL)),
+        );
+        if button.bottom() <= rect.bottom() {
+            let font = m.font(TextRole::Small);
+            let words = tr.t("lib-make-from-this");
+            let shown = patmos_kit::ellipsize(ui, &words, font.clone(), heading.width());
+            let ink = theme.text.soft;
+            patmos_kit::paint_text(ui, heading, &shown, font, ink, Align2::LEFT_CENTER);
+            let mut at = place(ui, button, "library-make-image");
+            if Button::new(&tr.t("lib-make-image"))
+                .variant(Variant::Outline)
+                .width(Width::Fixed(MAKE_W))
+                .show(&mut at, m, "library-make-image")
+                .intent
+                .is_some()
+            {
+                out.intents.push(Intent::MakeImage(row.key));
+            }
+            out.controls.push((Control::MakeImage, button));
+        }
+        return;
     }
     // How a song or an announcement begins. A song with no words has its title there.
     if !matches!(kind, Library::Songs | Library::Announcements) || row.slide == row.title {

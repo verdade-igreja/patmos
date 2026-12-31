@@ -9,6 +9,19 @@ What he asked for: a better editor, with all the relevant controls of the church
 movements are in Patmos, and it saves and draws almost every setting. The editor does not show them.
 Both repos are GPL-3.0-or-later, so code can be ported.
 
+## Novo fundo, redrawn (owner, 2026-12-31)
+
+Replaces the tabbed editor below. The preview takes half the width on every screen.
+
+- **First screen:** six movements as styles (names on the pictures, 1 px apart), one bar with the
+  four colours, Brilho and Velocidade, "Mais ajustes…".
+- **Ver os 136:** every ready look, three columns, search, "Manter minhas cores", Desfazer.
+- **Mais ajustes:** Ajustes (vignette, smoothing, BPM), Cores (16 palettes, four colours through the
+  picker), Camadas. Exportar vídeo… is in the footer. The name has a pencil in the head.
+- **Gone:** Sortear and its three locks.
+
+The design screen `fundo-editor` and its PNGs below still draw the earlier editor.
+
 ## Decisions (approved 2026-12-22)
 
 1. **"Usar agora" stays**, made smooth. Dragging a control never changes the projector.

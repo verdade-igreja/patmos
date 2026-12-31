@@ -371,10 +371,13 @@ impl PatmosApp {
                 Intent::BackdropVignette(value) => self.backdrop.set_vignette(value),
                 Intent::BackdropGrain(value) => self.backdrop.set_grain(value),
                 Intent::BackdropTab(index) => {
+                    use crate::backdrop::EditorTab;
                     self.backdrop.set_editor_tab(match index {
-                        1 => crate::backdrop::EditorTab::Cores,
-                        2 => crate::backdrop::EditorTab::Camadas,
-                        _ => crate::backdrop::EditorTab::Basico,
+                        view::FUNDO_TAB_COLOURS => EditorTab::Colours,
+                        view::FUNDO_TAB_SETTINGS => EditorTab::Basico,
+                        view::FUNDO_TAB_PALETTES => EditorTab::Cores,
+                        view::FUNDO_TAB_LAYERS => EditorTab::Camadas,
+                        _ => EditorTab::Start,
                     });
                 }
                 Intent::BackdropLyrics(on) => self.backdrop.set_lyrics(on),
@@ -395,10 +398,11 @@ impl PatmosApp {
                 Intent::BackdropUndoModelo => {
                     self.backdrop.undo_modelo();
                 }
-                Intent::BackdropSortear => self.backdrop.sortear_now(),
-                Intent::BackdropLockMove => self.backdrop.toggle_lock_movement(),
-                Intent::BackdropLockColours => self.backdrop.toggle_lock_colours(),
-                Intent::BackdropLockSettings => self.backdrop.toggle_lock_settings(),
+                Intent::BackdropNameEdit(editing) => {
+                    let name = editing.then(|| self.backdrop_shown_name());
+                    self.backdrop.set_name_edit(name);
+                }
+                Intent::BackdropNameText(text) => self.backdrop.set_name_edit(Some(text)),
                 Intent::BackdropName(text) => {
                     let current = self.backdrop_default_name();
                     if text.trim() == current.trim() {
@@ -526,9 +530,40 @@ impl PatmosApp {
         let draft = self.backdrop.draft().clone();
         let tiles = self.fundo_tiles(self.backdrop.tiles());
         let modelos = self.modelos_page();
+        let starts = if self.backdrop.editing() {
+            self.style_starts(&draft)
+        } else {
+            Vec::new()
+        };
         let tr = &self.tr;
         let editor = self.backdrop.editing().then(|| view::FundoEditor {
-            title: self.backdrop_shown_name(),
+            title: tr.t(if modelos.is_some() {
+                "fundo-title-styles"
+            } else {
+                match self.backdrop.editor_tab() {
+                    crate::backdrop::EditorTab::Start | crate::backdrop::EditorTab::Colours
+                        if self.backdrop.selected().is_none() =>
+                    {
+                        "fundo-new-name"
+                    }
+                    crate::backdrop::EditorTab::Start | crate::backdrop::EditorTab::Colours => {
+                        "fundo-title-edit"
+                    }
+                    _ => "fundo-title-more",
+                }
+            }),
+            starts,
+            name_edit: self.backdrop.name_edit().map(str::to_owned),
+            colours: std::array::from_fn(|index| view::fundo_color(&draft.colors[index])),
+            colour_name: match self
+                .backdrop
+                .scheme()
+                .and_then(|index| patmos_backdrop::PALETTES.get(index))
+            {
+                Some(palette) => (if en { palette.en } else { palette.pt }).to_owned(),
+                None => tr.t("fundo-custom-colours"),
+            },
+            style_name: scene_name(tr, draft.scene),
             scenes: (0..patmos_backdrop::SCENES.len() as u32)
                 .map(|index| scene_name(tr, index))
                 .collect(),
@@ -551,9 +586,11 @@ impl PatmosApp {
             vignette: draft.vignette,
             grain: draft.grain,
             tab: match self.backdrop.editor_tab() {
-                crate::backdrop::EditorTab::Cores => 1,
-                crate::backdrop::EditorTab::Camadas => 2,
-                crate::backdrop::EditorTab::Basico => 0,
+                crate::backdrop::EditorTab::Start => view::FUNDO_TAB_START,
+                crate::backdrop::EditorTab::Colours => view::FUNDO_TAB_COLOURS,
+                crate::backdrop::EditorTab::Basico => view::FUNDO_TAB_SETTINGS,
+                crate::backdrop::EditorTab::Cores => view::FUNDO_TAB_PALETTES,
+                crate::backdrop::EditorTab::Camadas => view::FUNDO_TAB_LAYERS,
             },
             lyrics: self.backdrop.lyrics(),
             output_size: with_shared(&self.shared, |shared| shared.output_size),
@@ -567,9 +604,6 @@ impl PatmosApp {
                 && self.backdrop.live_name().as_deref() == self.backdrop.selected_name(),
             can_overwrite: self.backdrop.can_overwrite(),
             can_undo: self.backdrop.can_undo(),
-            lock_move: self.backdrop.lock_movement(),
-            lock_colours: self.backdrop.lock_colours(),
-            lock_settings: self.backdrop.lock_settings(),
         });
         let mut filters = vec![tr.t("fundo-all"), tr.t("plugins-favorites")];
         filters.extend(
@@ -618,8 +652,6 @@ impl PatmosApp {
             lights: colors(&patmos_backdrop::LIGHTS),
             light_names: words(&patmos_backdrop::LIGHTS),
             scheme: self.backdrop.scheme(),
-            light2: self.backdrop.swatch(Slot::Light2),
-            light3: self.backdrop.swatch(Slot::Light3),
             export: match self.backdrop.export_status() {
                 crate::backdrop::ExportStatus::Idle if !self.backdrop.can_export => {
                     view::ExportNote::Unavailable
@@ -663,6 +695,37 @@ impl PatmosApp {
             }),
             menu: None,
         }
+    }
+
+    /// The first screen's styles: six movements in the draft's colours. The draft's own takes
+    /// the last place when it is not among them. Their settings are fixed, so a slider does not
+    /// ask for new pictures.
+    fn style_starts(&mut self, draft: &patmos_backdrop::Recipe) -> Vec<view::FundoStyle> {
+        let mut scenes: Vec<u32> = (0..6).collect();
+        if !scenes.contains(&draft.scene) {
+            scenes[5] = draft.scene;
+        }
+        let Some(preset) = patmos_backdrop::presets().first() else {
+            return Vec::new();
+        };
+        scenes
+            .into_iter()
+            .map(|scene| {
+                let mut recipe = preset.recipe();
+                recipe.colors = draft.colors.clone();
+                recipe.overlays.clear();
+                recipe.set_movement(0, scene);
+                view::FundoStyle {
+                    scene: scene as usize,
+                    name: scene_name(&self.tr, scene),
+                    on: scene == draft.scene,
+                    picture: match self.backdrop.style_picture(&recipe) {
+                        Some(texture) => view::FundoPicture::Still(texture),
+                        None => view::fundo_stand(&recipe),
+                    },
+                }
+            })
+            .collect()
     }
 
     /// Modelos…: the ready looks that match the search, with a still or a colour stand-in.

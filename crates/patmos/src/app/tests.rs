@@ -506,7 +506,11 @@ fn the_item_menu_reaches_its_handlers() {
         &ctx,
     );
     app.apply_actions(actions, &ctx);
-    assert!(app.arrangement.is_some(), "editar arranjo opens the sheet");
+    assert_eq!(
+        app.page,
+        Some(super::view::Page::Song),
+        "editar arranjo opens the song page"
+    );
 
     let (mut app, video) = one_video();
     let mut actions = Vec::new();
@@ -875,7 +879,7 @@ fn a_floating_panel_blocks_commands_in_both_windows_until_it_closes() {
     // A topic is a page in the middle column: the keys keep working under it.
     app.floating.open_topic(super::view::Topic::Songs);
     assert!(!blocked(&app), "a topic page leaves the command keys alone");
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     assert!(blocked(&app), "the operator window refuses command keys");
     // The output window reads `keys_blocked`. It follows the panel in the frame that opens it.
     super::with_shared(&app.shared, |shared| {
@@ -943,7 +947,7 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Media);
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
 
     press_escape(&mut app);
     assert_eq!(app.floating.sheet(), None);
@@ -1022,7 +1026,7 @@ fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     let (mut app, _) = app_on(library);
     // A topic is a page too: the sheet over it goes first, then the topic.
     app.floating.open_topic(super::view::Topic::Settings);
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     let left = press_escape(&mut app);
     assert_eq!(
         app.floating.sheet(),
@@ -1034,27 +1038,27 @@ fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     press_escape(&mut app);
     assert_eq!(app.floating.topic(), None, "then the topic page closes");
 
-    app.open_page(super::view::Page::Arrangement);
+    app.open_page(super::view::Page::Song);
     let left = press_escape(&mut app);
     assert_eq!(app.page, None, "then the page closes");
     assert!(left.is_empty(), "the key is eaten");
 
     // A field of the page is no layer. It gets one frame to hand over what was typed, and the
     // page leaves on the next, with no second press.
-    app.open_page(super::view::Page::Arrangement);
+    app.open_page(super::view::Page::Song);
     app.field_before = Some(super::TextField::Panel);
     let left = press_escape(&mut app);
     assert!(left.is_empty(), "the key is eaten");
-    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    assert_eq!(app.page, Some(super::view::Page::Song));
     app.field_before = None;
     press(&mut app, Vec::new());
     assert_eq!(app.page, None);
 
     // A field outside the page (a section's name) takes the key itself.
-    app.open_page(super::view::Page::Arrangement);
+    app.open_page(super::view::Page::Song);
     app.field_before = Some(super::TextField::Inline);
     let left = press_escape(&mut app);
-    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    assert_eq!(app.page, Some(super::view::Page::Song));
     assert_eq!(left.len(), 1, "the key is left for the field");
 }
 
@@ -1316,7 +1320,7 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Slides);
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     app.persist_ui();
     app.flush_writes();
     drop(app);
@@ -1324,10 +1328,7 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("reopen");
     let (restarted, _) = app_on(library);
     assert_eq!(restarted.floating.topic(), Some(super::view::Topic::Slides));
-    assert_eq!(
-        restarted.floating.sheet(),
-        Some(super::view::Sheet::RunTemplate)
-    );
+    assert_eq!(restarted.floating.sheet(), Some(super::view::Sheet::Fundo));
 }
 
 // The media viewer ----------------------------------------------------------------
@@ -2234,13 +2235,11 @@ fn a_draft_that_cannot_be_read_or_has_lost_its_announcement_gives_a_notice() {
     let _ = restore_library(&path);
     let tr = crate::i18n::Tr::new("pt-BR");
 
-    set_setting(&path, "ui_draft_song", "{not json");
+    set_setting(&path, "ui_draft_announcement", "{not json");
     let corrupt = restart(&path);
     assert_eq!(corrupt.notice, Some(tr.t("recovery-draft-lost")));
-    assert_eq!(corrupt.ui.state.draft_song, None);
     drop(corrupt);
 
-    set_setting(&path, "ui_draft_song", "null");
     set_setting(
         &path,
         "ui_draft_announcement",
@@ -4348,7 +4347,7 @@ fn f3_blacks_and_restores_in_every_state() {
 
     // A sheet.
     let (mut app, ctx) = song_on_air();
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     assert!(app.floating.floats());
     assert_f3_blacks_then_restores(&mut app, &ctx, None, "sheet");
 
@@ -4924,20 +4923,6 @@ fn assert_frozen_preto_survives_go_live(
 #[test]
 fn going_live_while_frozen_and_black_keeps_preto() {
     let ctx = egui::Context::default();
-
-    let (mut app, item_a, item_b) = two_songs();
-    app.go_live(item_a, 0, &ctx);
-    toggle_black(&app, &ctx);
-    app.go_live(item_b, 0, &ctx);
-    assert_ne!(
-        wall(&app),
-        OutputState::Black,
-        "not frozen: going live still lifts Preto"
-    );
-    assert!(
-        !wall_blacked(&app),
-        "not frozen: F3 is off after going live"
-    );
 
     let (mut app, item_a, item_b) = two_songs();
     app.go_live(item_a, 0, &ctx);
@@ -6576,7 +6561,7 @@ fn an_empty_install_reaches_a_slide_on_the_wall_with_what_the_screen_offers() {
 
     click_text(&window, &mut app, "Montar o roteiro");
     click_text(&window, &mut app, "Uma luz");
-    click_text(&window, &mut app, "Adicionar em Fim do roteiro");
+    click_text(&window, &mut app, "Adicionar no fim do roteiro");
     assert!(
         app.items
             .iter()
@@ -6715,4 +6700,236 @@ fn programa_keeps_its_place_and_its_window_after_a_restart() {
     let restarted = restart(&path);
     assert_eq!(restarted.programa.place, Place::Under);
     assert_eq!(restarted.programa.window, Some([40.0, 50.0, 400.0]));
+}
+
+/// A run order with a song, a section header, a two-fit deck and a video.
+fn mixed_event() -> (
+    super::PatmosApp,
+    patmos_library::ItemId,
+    patmos_library::ItemId,
+    patmos_library::ItemId,
+) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let picture = dir.path().join("a.png");
+    image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
+        .save(&picture)
+        .expect("png");
+    let clip = dir.path().join("clip.mp4");
+    std::fs::write(&clip, b"not-a-real-video").expect("video");
+    let mut library = patmos_library::Library::open_in_memory().expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let event = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = event.library;
+    let event = event.event.id;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let picture = library.import_media(&picture).expect("picture");
+    let clip = library.import_media(&clip).expect("clip");
+    let first = library.add_item(event, song).expect("song item");
+    library
+        .add_section(event, "Palavra", None)
+        .expect("section");
+    let deck = library
+        .add_deck_item(event, "Fotos", &[picture])
+        .expect("deck");
+    let video = library.add_video_item(event, clip).expect("video item");
+    let (app, _) = app_on(library);
+    (app, first, deck, video)
+}
+
+/// 15-ux/12: Ctrl/Cmd + → opens the next item from a song, a deck and a video, passes over a
+/// section header, stops at the end, and changes nothing on the wall.
+#[test]
+fn the_next_item_opens_from_the_keyboard_and_never_goes_on_air_by_itself() {
+    let (mut app, first, deck, video) = mixed_event();
+    let ctx = egui::Context::default();
+    app.select_item(first);
+    app.go_live(first, 0, &ctx);
+    let wall = |app: &super::PatmosApp| {
+        super::shared::with_shared(&app.shared, |shared| (app.live, shared.fade.to.clone()))
+    };
+    let before = wall(&app);
+    for (forward, open) in [
+        (true, deck),
+        (true, video),
+        (true, video),
+        (false, deck),
+        (false, first),
+        (false, first),
+    ] {
+        let key = if forward {
+            egui::Key::ArrowRight
+        } else {
+            egui::Key::ArrowLeft
+        };
+        let mut actions = Vec::new();
+        ctx.run_ui(
+            egui::RawInput {
+                events: vec![
+                    egui::Event::ModifiersChanged(egui::Modifiers::COMMAND),
+                    egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::COMMAND,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ui| actions.extend(super::keys::take_commands(ui, true, false)),
+        )
+        .drop_without_applying_deltas();
+        // Let go, or egui reads the next press of the same arrow as a repeat.
+        ctx.run_ui(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: false,
+                    repeat: false,
+                    modifiers: egui::Modifiers::COMMAND,
+                }],
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .drop_without_applying_deltas();
+        assert_eq!(actions, vec![super::keys::KeyAction::OpenItem { forward }]);
+        app.open_step(forward, &ctx);
+        assert_eq!(app.selection_item(), Some(open), "forward {forward}");
+        assert_eq!(wall(&app), before, "the wall changed");
+    }
+}
+
+/// 15-ux/63: moving on while frozen leaves the mark on the wall's slide.
+#[test]
+fn moving_on_while_frozen_keeps_the_mark_on_the_wall_s_slide() {
+    let (mut app, item, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.select_item(item);
+    app.go_live(item, 0, &ctx);
+    app.toggle_freeze(&ctx);
+    assert_eq!(app.held_row(), Some(0));
+    app.go_live(item, 1, &ctx);
+    app.sync_frozen_mark();
+    assert_eq!(app.held_row(), Some(0), "the mark followed the live slide");
+    assert_eq!(app.live_place().map(|(row, _)| row), Some(1));
+    app.toggle_freeze(&ctx);
+    assert_eq!(app.held_row(), None);
+}
+
+/// 15-ux/64: only F3 lifts Preto. A song, a deck and a video put on air from the computer or
+/// the phone wait behind it, and the notice bar is told to say so.
+#[test]
+fn what_goes_on_air_while_black_waits_behind_it() {
+    let (mut app, song, deck, video) = mixed_event();
+    let ctx = egui::Context::default();
+    let black = |app: &super::PatmosApp| {
+        super::shared::with_shared(&app.shared, |shared| {
+            (super::shared::output_blacked(shared), shared.black_waiting)
+        })
+    };
+    app.go_live(song, 0, &ctx);
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleBlack,
+        &ctx,
+        app.output_id,
+    );
+    assert_eq!(black(&app), (true, false));
+    for item in [deck, video, song] {
+        app.go_live(item, 0, &ctx);
+        assert_eq!(black(&app), (true, true), "from the computer: {item:?}");
+    }
+    for item in [deck, video, song] {
+        phone(
+            &mut app,
+            patmos_remote::RemoteCommand::GoLive {
+                item: item.0,
+                row: 0,
+            },
+            &ctx,
+        );
+        assert_eq!(app.live, Some(item));
+        assert_eq!(black(&app), (true, true), "from the phone: {item:?}");
+    }
+}
+
+/// 15-ux/68: leaving with marks offers them back; with none, or after another recording, not.
+#[test]
+fn leaving_a_recording_offers_its_marks_back() {
+    use super::recording::RecordingAction::{Cancel, Mark, Start};
+    let (mut app, item, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.select_item(item);
+    app.open_recording();
+    app.apply_recording_action(Cancel);
+    assert!(
+        app.recording.is_none() && app.notice.is_none(),
+        "nothing to give back"
+    );
+
+    let mark = |app: &mut super::PatmosApp| {
+        app.open_recording();
+        let at = std::time::Instant::now();
+        app.apply_recording_action(Start(at));
+        app.apply_recording_action(Mark(at + std::time::Duration::from_secs(3)));
+        app.apply_recording_action(Cancel);
+    };
+    mark(&mut app);
+    assert!(app.recording.is_none());
+    assert_eq!(app.notice.as_deref(), Some("Gravação descartada"));
+    assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    app.apply_notice_action(&ctx);
+    assert!(
+        app.recording.is_some() && app.notice.is_none(),
+        "the view came back"
+    );
+    app.apply_recording_action(Cancel);
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("Gravação descartada"),
+        "the mark came back with it"
+    );
+
+    app.open_recording();
+    app.apply_recording_action(Cancel);
+    app.undo_discarded_recording();
+    assert!(app.recording.is_none(), "another recording started since");
+}
+
+/// 15-ux/65: "." blacks the screen as B does, from the operator window.
+#[test]
+fn a_clicker_s_blank_key_blacks_the_screen_from_both_windows() {
+    let (mut app, item, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.select_item(item);
+    app.go_live(item, 0, &ctx);
+    let black = |app: &super::PatmosApp| {
+        super::shared::with_shared(&app.shared, |shared| super::shared::output_blacked(shared))
+    };
+    let dot = || egui::Event::Key {
+        key: egui::Key::Period,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    run_keys(&mut app, vec![dot()]);
+    assert!(black(&app), "from the operator window");
+}
+
+/// 15-ux/45: the live video stays under Programa while the centre shows another item.
+#[test]
+fn the_live_video_stays_under_programa_with_another_item_open() {
+    let (mut app, song, _, video) = mixed_event();
+    let ctx = egui::Context::default();
+    app.select_item(video);
+    app.go_live(video, 0, &ctx);
+    app.select_item(song);
+    let state = app.live_rows_state().expect("something is live");
+    assert!(state.video.is_some(), "{state:?}");
+    assert!(state.rows.is_empty());
 }

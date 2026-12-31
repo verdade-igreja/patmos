@@ -11,6 +11,7 @@ use patmos_kit::{
 };
 
 use super::super::page::Parts;
+use super::super::purpose::{Purpose, PurposeExt};
 use super::{Confirm, Control, Intent, OrdersIn, Out, RunEntry, Start};
 use crate::i18n::Tr;
 use patmos_kit::arrows;
@@ -26,7 +27,6 @@ const DAY_W: f32 = 168.0;
 const CELL_W: f32 = 88.0;
 const OTHER_W: f32 = 96.0;
 const NAME_W: f32 = 380.0;
-const LINK_W: f32 = 168.0;
 const MAIN_W: f32 = 220.0;
 const TAG_H: f32 = 18.0;
 const MENU_W: f32 = 200.0;
@@ -70,7 +70,11 @@ pub(in super::super) fn show(
         && !ui.ctx().any_popup_open()
         && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     if enter {
-        out.intents.push(Intent::Create);
+        out.intents.push(if state.editing.is_some() {
+            Intent::SaveRun
+        } else {
+            Intent::Create
+        });
     }
     out
 }
@@ -148,8 +152,9 @@ fn run_list(
                 if moved.is_some_and(|moved| moved.to == index) {
                     arrows::reveal(ui, row);
                 }
-                paint_run(ui, row, m, tr, index, run, &mut intents);
+                let dots = paint_run(ui, row, m, tr, index, run, &mut intents);
                 controls.push((Control::Run(index), row));
+                controls.push((Control::Menu(index), dots));
                 index += 1;
             }
             ui.add_space(m.space(space::MD));
@@ -160,7 +165,7 @@ fn run_list(
 }
 
 /// One run order: its name over its day; amber with "aberto" when it is the open one. A click
-/// opens it; its right-click menu opens or copies it.
+/// opens it; its "⋯" (or a right click) holds what else can be done. Returns the "⋯".
 fn paint_run(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -169,10 +174,19 @@ fn paint_run(
     index: usize,
     run: &RunEntry,
     intents: &mut Vec<Intent>,
-) {
+) -> Rect {
+    let side = m.px(size::CONTROL);
+    let dots = Rect::from_min_size(
+        Pos2::new(
+            rect.right() - m.space(space::XS) - side,
+            rect.center().y - side * 0.5,
+        ),
+        Vec2::splat(side),
+    );
+    let body = Rect::from_min_max(rect.min, Pos2::new(dots.left(), rect.bottom()));
     let response = ui
         .interact(
-            rect,
+            body,
             ui.scope_id().with(("orders-run", index)),
             Sense::click(),
         )
@@ -194,7 +208,7 @@ fn paint_run(
         egui::StrokeKind::Inside,
     );
     let pad = m.space(space::MD);
-    let mut right = rect.right() - pad;
+    let mut right = dots.left() - m.space(space::XS);
     if run.current {
         let text = tr.t("orders-open-tag");
         let font = m.font(TextRole::Small);
@@ -227,24 +241,61 @@ fn paint_run(
     if response.clicked() {
         intents.push(Intent::Open(run.id));
     }
+    let mut more_ui = place(ui, dots, ("orders-more", index));
+    let more = IconButton::new(Icon::Dots, &tr.t("orders-more"))
+        .variant(Variant::Ghost)
+        .show(&mut more_ui, m, ("orders-more-button", index));
+    let id = egui::Id::unique(("orders-run-menu", run.id));
+    if more.intent.is_some() {
+        egui::Popup::toggle_id(ui.ctx(), id);
+    }
+    if response.secondary_clicked() {
+        egui::Popup::open_id(ui.ctx(), id);
+    }
+    if !egui::Popup::is_id_open(ui.ctx(), id) {
+        return dots;
+    }
+    let popup = egui::Popup::new(id, ui.ctx().clone(), dots, ui.layer_id())
+        .align(egui::RectAlign::BOTTOM_END)
+        .open_memory(None);
     let mut picked = None;
-    patmos_kit::Menu::new(MENU_W).show(
-        egui::Popup::context_menu(&response),
-        m,
-        &response.theme(),
-        |body| {
-            for (label, intent) in [
-                (tr.t("setup-open"), Intent::Open(run.id)),
-                (tr.t("setup-copy"), Intent::Start(Start::Copy(run.id))),
-            ] {
-                if body.item(&label).show().intent.is_some() {
-                    picked = Some(intent);
-                    body.close();
-                }
+    patmos_kit::Menu::new(MENU_W).show(popup, m, &response.theme(), |menu| {
+        for (label, intent) in [
+            ("setup-open", Intent::Open(run.id)),
+            ("setup-copy", Intent::Start(Start::Copy(run.id))),
+            (
+                "orders-rename",
+                Intent::EditRun {
+                    id: run.id,
+                    name: true,
+                },
+            ),
+            (
+                "orders-reschedule",
+                Intent::EditRun {
+                    id: run.id,
+                    name: false,
+                },
+            ),
+        ] {
+            if menu.item(&tr.t(label)).show().intent.is_some() {
+                picked = Some(intent);
+                menu.close();
             }
-        },
-    );
+        }
+        let delete = menu
+            .item(&tr.t("orders-delete"))
+            .separator(true)
+            .danger(true)
+            .enabled(run.can_delete)
+            .show();
+        if delete.intent.is_some() {
+            picked = Some(Intent::DeleteRun(run.id));
+            menu.close();
+        }
+    });
     intents.extend(picked);
+    dots
 }
 
 /// A strong first line over a small muted second one, both cut to fit.
@@ -294,30 +345,17 @@ fn new_form(
     let mut child = place(ui, rect, "orders-form");
     patmos_kit::scroll_y(&mut child, "orders-form-scroll", |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
+        if state.editing.is_some() {
+            patmos_kit::section_header(ui, m, "orders-editing", &tr.t("orders-editing"));
+            ui.add_space(m.space(space::SM));
+            fields(ui, width, m, tr, state, &mut intents, &mut controls);
+            return;
+        }
         patmos_kit::section_header(ui, m, "orders-new", &tr.t("orders-new"));
         cards(ui, width, m, tr, state, &mut intents, &mut controls);
         ui.add_space(m.space(space::SM));
         let (line, _) =
             ui.allocate_exact_size(Vec2::new(width, m.px(size::CONTROL)), Sense::hover());
-        // One line, as drawn: "Copiar: botão direito num roteiro · Editar modelos…".
-        let font = m.font(TextRole::Small);
-        let hint = tr.t("orders-copy-hint");
-        let hint_w = ui
-            .painter()
-            .layout_no_wrap(hint.clone(), font.clone(), ui.theme().text.muted)
-            .size()
-            .x
-            .min((width - m.px(LINK_W)).max(0.0));
-        let note = Rect::from_min_size(line.min, Vec2::new(hint_w, line.height()));
-        let text = patmos_kit::ellipsize(ui, &hint, font.clone(), note.width());
-        patmos_kit::paint_text(
-            ui,
-            note,
-            &text,
-            font,
-            ui.theme().text.muted,
-            Align2::LEFT_CENTER,
-        );
         let label = tr.t("orders-edit-templates");
         let link_font = m.font(TextRole::Small);
         let link_w = ui
@@ -325,11 +363,8 @@ fn new_form(
             .layout_no_wrap(label.clone(), link_font.clone(), ui.theme().accent.base)
             .size()
             .x
-            .min((width - hint_w).max(0.0));
-        let link = Rect::from_min_size(
-            Pos2::new(note.right() + m.space(space::XS), line.top()),
-            Vec2::new(link_w, line.height()),
-        );
+            .min(width);
+        let link = Rect::from_min_size(line.min, Vec2::new(link_w, line.height()));
         let response = ui
             .interact(
                 link,
@@ -387,15 +422,21 @@ fn cards(
         })
         .collect();
     cards.push((tr.t("setup-mode-blank"), none.clone(), Some(Start::Blank)));
-    // The copy shows as a card only once a run order was chosen by its right-click menu; until
-    // then the line under the cards says how.
-    if let (Some((name, when)), Start::Copy(id)) = (&state.copy_of, state.start) {
-        cards.push((
+    // One card for copying: the latest run order of the day's weekday, or the one chosen
+    // with "Copiar" in the list.
+    cards.push(match (&state.copy_of, state.start, &state.last) {
+        (Some((name, when)), Start::Copy(id), _) => (
             tr.t_args("orders-copy-of", &[("name", name.clone())]),
             when.clone(),
             Some(Start::Copy(id)),
-        ));
-    }
+        ),
+        (_, _, Some(last)) => (
+            tr.t("orders-copy-last"),
+            format!("{} · {}", last.name, last.when),
+            Some(Start::Copy(last.id)),
+        ),
+        _ => (tr.t("orders-copy-last"), tr.t("orders-copy-none"), None),
+    });
     let rows = cards.len().div_ceil(across);
     let (area, _) = ui.allocate_exact_size(
         Vec2::new(width, rows as f32 * m.px(CARD_H) + (rows - 1) as f32 * gap),
@@ -611,8 +652,8 @@ fn fields(
             width: name.width() / m.scale,
             password: false,
             number: false,
-            focus: false,
-            select_all: false,
+            focus: state.focus_name,
+            select_all: state.focus_name,
             invalid: state.name.trim().is_empty(),
         },
     );
@@ -644,22 +685,45 @@ fn foot(
         ),
         Vec2::new(m.px(MAIN_W), control),
     );
+    let cancel = main.translate(Vec2::new(-m.px(MAIN_W) - m.space(space::SM), 0.0));
     let note = Rect::from_min_max(
         inner.min,
         Pos2::new((main.left() - pad).max(inner.left()), inner.bottom()),
     );
-    let font = m.font(TextRole::Small);
-    let line = patmos_kit::ellipsize(ui, &tr.t("orders-hint"), font.clone(), note.width());
-    patmos_kit::paint_text(
-        ui,
-        note,
-        &line,
-        font,
-        ui.theme().text.muted,
-        Align2::LEFT_CENTER,
-    );
+    // The hint speaks of a new run order.
+    if state.editing.is_none() {
+        let font = m.font(TextRole::Small);
+        let line = patmos_kit::ellipsize(ui, &tr.t("orders-hint"), font.clone(), note.width());
+        patmos_kit::paint_text(
+            ui,
+            note,
+            &line,
+            font,
+            ui.theme().text.muted,
+            Align2::LEFT_CENTER,
+        );
+    }
+    let editing = state.editing.is_some();
+    if editing {
+        let mut at = place(ui, cancel, "orders-cancel");
+        if Button::new(&tr.t("setup-cancel"))
+            .purpose(Purpose::Plain)
+            .width(Width::Fixed(MAIN_W))
+            .show(&mut at, m, "orders-cancel")
+            .intent
+            .is_some()
+        {
+            out.intents.push(Intent::CancelRun);
+        }
+        out.controls.push((Control::Cancel, cancel));
+    }
+    let (label, intent) = if editing {
+        ("setup-save-run", Intent::SaveRun)
+    } else {
+        ("setup-create", Intent::Create)
+    };
     let mut at = place(ui, main, "orders-create");
-    if Button::new(&tr.t("setup-create"))
+    if Button::new(&tr.t(label))
         .variant(Variant::Default)
         .key("↵")
         .enabled(state.ready)
@@ -668,7 +732,7 @@ fn foot(
         .intent
         .is_some()
     {
-        out.intents.push(Intent::Create);
+        out.intents.push(intent);
     }
     out.controls.push((Control::Create, main));
 }

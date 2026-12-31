@@ -126,6 +126,7 @@ pub(super) fn fixture_cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<So
                 timing: None,
                 next: false,
                 live: live == Some(index),
+                waiting: false,
             }
         })
         .collect()
@@ -210,6 +211,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             },
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         })
         .collect();
@@ -252,6 +254,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         next: Some((LIVE_SLIDE + 1, tr.t("song-next-tag"))),
         end: None,
         clickable: true,
+        video: None,
     });
     let playlist = vec![copy.playlist.to_owned()];
     let tile_names = [
@@ -308,16 +311,13 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         settings_nav: None,
         size_choice: super::super::view::SizeChoice::Auto,
         setup: None,
-        editor: None,
         fundo: None,
         text_models: None,
         library: None,
         page: None,
-        song_editor: None,
         song_page: None,
         new_song: None,
         compare: None,
-        arrangement: None,
         dialog: false,
         run_order: RunState {
             rows: &rows,
@@ -334,6 +334,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             projection: true,
             pick: &crate::app::view::RUN_NO_PICK,
             one_open: true,
+            missing: &[],
         },
         open_item: live.then_some(1),
         song,
@@ -373,6 +374,7 @@ fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
         auto_running: false,
         auto_mark: AutoMark::Off,
         recording: false,
+        next_item: false,
         black: false,
         hide_text: false,
         hide_background: false,
@@ -387,7 +389,7 @@ fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
         projector_gone: false,
         run_order: true,
         frozen: false,
-        announcing: false,
+        announcements: 0,
         on_output: live,
         wired: Wired {
             auto: true,

@@ -55,6 +55,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         .map(|index| ViewerCard {
             swatch: RunSwatch::Image(if index % 3 == 0 { &upright } else { &wide }),
             live: false,
+            waiting: false,
             previewed: false,
             selected: state == "selected" && [3, 4, 6].contains(&index),
             encaixe: match (state, index) {
@@ -93,6 +94,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 },
                 air: None,
                 special: false,
+                fixed: false,
                 auto: None,
             })
             .collect();

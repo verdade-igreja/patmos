@@ -362,10 +362,16 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         .target
         .map(|target| (target.position_ms, target.duration_ms))
         .unwrap_or((0, 0));
+    let mut shown = clock(position, duration);
+    if duration > 0 && state.target.is_some_and(|target| target.live) {
+        let left = duration.saturating_sub(position).div_ceil(1000) * 1000;
+        let args = [("time", crate::media::format_duration(left))];
+        shown = format!("{shown} · {}", tr.t_args("video-left", &args));
+    }
     patmos_kit::paint_text(
         ui,
         placed.time,
-        &clock(position, duration),
+        &shown,
         FontId::monospace(metrics.px(TextRole::Body.size())),
         if on {
             theme.text.soft

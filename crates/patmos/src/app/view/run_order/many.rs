@@ -3,7 +3,7 @@
 //! The order is always the whole list's ids, so one write puts every row in its place and one
 //! undo takes it back.
 
-use super::{DropAt, step_visible};
+use super::{DropAt, Kind, Row, step_visible};
 
 /// Every row of `chosen` one step up or down, as Subir and Descer move one. A row stops at an
 /// end of the list and against a chosen row that stopped. `None` when nothing moves.
@@ -34,6 +34,20 @@ pub(crate) fn stepped(ids: &[i64], visible: &[bool], chosen: &[i64], up: bool) -
     }
     let moved: Vec<i64> = rows.into_iter().map(|(id, _)| id).collect();
     (moved != ids).then_some(moved)
+}
+
+/// `chosen`, with the items of every fixed section among them: a fixed section moves whole.
+pub(crate) fn whole(rows: &[Row<'_>], chosen: &[i64]) -> Vec<i64> {
+    let mut whole = chosen.to_vec();
+    let mut taking = false;
+    for row in rows {
+        if row.kind == Kind::Section {
+            taking = row.fixed && chosen.contains(&row.id);
+        } else if taking && !whole.contains(&row.id) {
+            whole.push(row.id);
+        }
+    }
+    whole
 }
 
 /// The rows of `chosen` together where one of them was dropped, in the order they had. `None`

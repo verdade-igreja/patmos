@@ -1,6 +1,6 @@
 # 12 Go to the next run-order item from the keyboard
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 09, 10
@@ -26,3 +26,12 @@ Never put the next item on air with a single repeated press: an extra tap at the
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- Ctrl/Cmd + → and ← open the next and previous item with its first slide chosen; Enter puts it
+  on air. They count from the open item, or from the live one with nothing open.
+- Section headers and announcements are passed over. At either end nothing happens.
+- On the last slide Próximo stays dimmed but its key cap reads "⌘ →" / "Ctrl →", and the row
+  under Programa says "Fim da música · ⌘ → próximo item".
+- A key held down opens one item. Text fields keep these arrows for themselves.

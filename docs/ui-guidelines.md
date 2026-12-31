@@ -16,6 +16,8 @@ If a kind of control exists in `patmos-kit`, use it. Never build a second one in
 - **Actions live in the app.** `app/view/purpose.rs` maps what a button does (`Purpose::Save`, `Add`, `Delete`,
   `Close`, `Plain`) to a variant with `.purpose(..)`, plus `close_button` ("Fechar", `CLOSE_W` wide). A view says what
   the button is for, never which colour. The kit names no app action.
+- **Dimmed says why:** a button dimmed with `enabled(false)` takes `.why(..)` (one short line), which
+  shows under the pointer and on keyboard focus.
 - **Close button:** one red "Fechar", top right of its sheet. Nothing else is red-and-close.
 - **Red means close or delete.** Only `Variant::Destructive` is red, and only `Purpose::Close` and `Purpose::Delete`
   (delete, remove, stop on air) map to it; a test enforces both. Cancel and "keep editing" are `Purpose::Plain`.
@@ -64,7 +66,7 @@ compact modal; they are not one of these sizes.
   fills this width; a narrow column inside a larger window is the bug the updates page used to have.
 - **Big**: the workspace. The window minus `SHEET_MARGIN` (48 px each side at scale 1), centred, and never
   smaller than the old wide design size shrunk to keep a 24 px margin. Libraries, the run setup, OBS, the
-  song and arrangement editors, announcements and text models.
+  announcements and text models.
 - Small and medium stay their design size and only shrink, with the 24 px margin, when the window is
   smaller. Big is `shell::span_rect`. The song detail window is a sheet over the right of a big topic;
   the topic keeps its rectangle (the Still rule) and the detail covers part of it.

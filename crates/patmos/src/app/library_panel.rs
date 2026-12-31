@@ -109,8 +109,6 @@ pub(in crate::app) struct LibraryPanel {
     pub(in crate::app) cache: Option<super::song_detail::Cache>,
     /// A version waiting for the confirmation of "Apagar".
     pub(in crate::app) delete_version: Option<super::song_detail::PendingDelete>,
-    /// The song editor asked for by "+ Versão" or "Editar", for the sheet.
-    pub(in crate::app) editor: Option<super::song_detail::EditorRequest>,
 }
 
 /// One row, copied out of the application so the view can borrow it.
@@ -274,7 +272,8 @@ impl LibraryData {
 }
 
 /// Where an added item goes: the end of the chosen section (before the next header), else the end
-/// of the run order. The special "Anúncios" section stays last, so a loose item goes before it.
+/// of the run order. The special "Anúncios" section stays last, so a loose item goes before it,
+/// and before the fixed sections that come there: a loose item is never fixed by where it falls.
 pub(in crate::app) fn insert_index(items: &[RunItem], target: Option<ItemId>) -> usize {
     if let Some(target) = target
         && let Some(at) = items.iter().position(|item| item.id() == target)
@@ -285,10 +284,17 @@ pub(in crate::app) fn insert_index(items: &[RunItem], target: Option<ItemId>) ->
             .position(RunItem::is_section)
             .map_or(items.len(), |next| at + 1 + next);
     }
-    items
+    let mut at = items
         .iter()
         .position(|item| matches!(item, RunItem::Section(section) if section.special))
-        .unwrap_or(items.len())
+        .unwrap_or(items.len());
+    while let Some(head) = items[..at].iter().rposition(RunItem::is_section) {
+        if !matches!(&items[head], RunItem::Section(section) if section.fixed) {
+            break;
+        }
+        at = head;
+    }
+    at
 }
 
 /// The kinds of "Tudo", in the order of the tabs.
@@ -1353,16 +1359,24 @@ impl PatmosApp {
         if picks.is_empty() {
             return;
         }
-        let mut at = insert_index(&self.items, self.library_target);
-        let mut added = 0;
         self.remember_run();
+        let items = self.items.clone();
+        let target = if picks
+            .iter()
+            .all(|pick| matches!(pick, Pick::Announcement(_)))
+        {
+            self.library_target
+        } else {
+            self.open_section(self.library_target, &items)
+        };
+        let mut at = insert_index(&self.items, target);
+        let mut added = 0;
         for pick in picks {
             // An announcement goes to its own section, wherever the target is.
             if let Pick::Announcement(id) = pick {
                 self.add_announcement_to_run(id, false);
                 continue;
             }
-            let end = self.items.len() + added;
             let result = {
                 let mut library = lock_library(&self.library);
                 match &pick {
@@ -1385,9 +1399,7 @@ impl PatmosApp {
                     Pick::Announcement(_) => continue,
                 }
                 .and_then(|item| {
-                    if at < end {
-                        library.move_item(item, at)?;
-                    }
+                    library.move_item(item, at)?;
                     Ok(item)
                 })
             };
@@ -1456,7 +1468,14 @@ impl PatmosApp {
         if added.is_empty() {
             return;
         }
-        let mut at = insert_index(&self.items[..self.items.len() - added.len()], target);
+        let without = |items: &[RunItem]| -> Vec<RunItem> {
+            let other = items.iter().filter(|item| !added.contains(&item.id()));
+            other.cloned().collect()
+        };
+        // With only fixed sections and none chosen, a section of this run order's own takes them.
+        let rest = without(&self.items);
+        let target = self.open_section(target, &rest);
+        let mut at = insert_index(&without(&self.items), target);
         for id in added {
             if lock_library(&self.library).move_item(id, at).is_ok() {
                 at += 1;
@@ -1574,6 +1593,7 @@ mod tests {
             name: format!("S{id}"),
             auto: None,
             special,
+            fixed: false,
         })
     }
 
@@ -2472,7 +2492,7 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         app.remove_deck_image(item, 1, &ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
-        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice.as_deref(), Some("Imagem excluída"));
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
         app.apply_notice_action(&ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a, b]);
@@ -2664,7 +2684,7 @@ mod tests {
         app.notice.info("Aviso anterior");
         app.remove_deck_image(item, 1, &ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
-        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice.as_deref(), Some("Imagem excluída"));
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
     }
 

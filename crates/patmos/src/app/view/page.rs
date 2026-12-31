@@ -26,14 +26,12 @@ pub(crate) enum Page {
     /// The song page: one version of a song, its lyrics, arrangement and slides. It saves by
     /// itself.
     Song,
-    /// The song editor: "Nova música" and "Nova versão" from the menu.
-    SongEditor,
-    /// The arrangement of the song open in the centre: "Editar arranjo".
-    Arrangement,
     /// "Nova música": paste the lyrics, check them, save.
     NewSong,
     /// "Aparência da letra": the text models. It saves by itself.
     TextLook,
+    /// Every shortcut, F1. It only shows.
+    Shortcuts,
     /// "Comparar": the lyrics in Patmos beside Emet's.
     Compare,
 }
@@ -41,12 +39,11 @@ pub(crate) enum Page {
 impl Page {
     /// Every page. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Song,
-        Self::SongEditor,
-        Self::Arrangement,
         Self::NewSong,
         Self::TextLook,
+        Self::Shortcuts,
         Self::Compare,
     ];
 
@@ -54,21 +51,16 @@ impl Page {
     /// it is decided. Both pages edit library data.
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::Song
-            | Self::SongEditor
-            | Self::Arrangement
-            | Self::NewSong
-            | Self::TextLook
-            | Self::Compare => RemoteBlock::Editing,
+            Self::Song | Self::NewSong | Self::TextLook | Self::Compare => RemoteBlock::Editing,
+            Self::Shortcuts => RemoteBlock::None,
         }
     }
 
-    /// The pages of today's sheets keep their own buttons at the bottom of the body. The song
-    /// page has the foot: what was saved, and "Pronto".
+    /// Every page has the foot: what was saved, and "Pronto".
     pub(super) fn has_foot(self) -> bool {
         match self {
             Self::Song | Self::NewSong | Self::TextLook | Self::Compare => true,
-            Self::SongEditor | Self::Arrangement => false,
+            Self::Shortcuts => false,
         }
     }
 }

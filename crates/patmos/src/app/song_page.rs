@@ -10,7 +10,7 @@
 
 use eframe::egui;
 use patmos_core::{SlideRule, Song, Step};
-use patmos_library::{SongId, SongVersion, TemplateId, VersionId};
+use patmos_library::{ItemId, SongId, SongVersion, TemplateId, VersionId};
 
 use super::modals::song_problem_text;
 use super::view;
@@ -89,6 +89,7 @@ struct Snap {
     text: String,
     lines: usize,
     base: Song,
+    item: Option<PageItem>,
 }
 
 /// Which box was typed in last, so a run of keystrokes is one step back.
@@ -129,6 +130,18 @@ pub(in crate::app) struct SongPage {
     problem: Option<String>,
     /// Something was written since the page opened.
     saved: bool,
+    /// The run-order item "Editar arranjo" came from.
+    item: Option<PageItem>,
+}
+
+/// A run-order item whose arrangement the page can edit.
+#[derive(Clone, Debug, PartialEq)]
+struct PageItem {
+    id: ItemId,
+    /// "Só neste roteiro"; else "Na música".
+    here: bool,
+    /// The item's own steps; `None` follows the version's.
+    steps: Option<Vec<Step>>,
 }
 
 impl SongPage {
@@ -152,6 +165,7 @@ impl SongPage {
             text: self.text.clone(),
             lines: self.lines,
             base: self.base.clone(),
+            item: self.item.clone(),
         }
     }
 
@@ -175,12 +189,32 @@ impl SongPage {
         self.dirty_since.get_or_insert(now);
     }
 
+    /// The steps the arrangement list shows: the item's own, or the version's.
+    fn steps<'a>(&'a self, song: &'a Song) -> &'a [Step] {
+        match &self.item {
+            Some(item) if item.here => item.steps.as_deref().unwrap_or(&song.arrangement),
+            _ => &song.arrangement,
+        }
+    }
+
     /// An arrangement change: the steps of the version as it is now, changed by `change`, become
-    /// what the lyrics are read onto.
-    fn arrange(&mut self, tr: &crate::i18n::Tr, change: impl FnOnce(&mut Vec<Step>)) {
+    /// what the lyrics are read onto. "Só neste roteiro" changes the item's own steps and leaves
+    /// the song alone; `true` says so.
+    fn arrange(&mut self, tr: &crate::i18n::Tr, change: impl FnOnce(&mut Vec<Step>)) -> bool {
+        if self.item.as_ref().is_some_and(|item| item.here) {
+            let song = self.model(tr);
+            let mut steps = self.steps(&song).to_vec();
+            change(&mut steps);
+            if let Some(item) = self.item.as_mut() {
+                item.steps = crate::arrangement::item_arrangement(&song.arrangement, &steps)
+                    .map(<[_]>::to_vec);
+            }
+            return true;
+        }
         let mut model = patmos_core::with_lyrics(&self.base, &self.text, Self::default_name(tr));
         change(&mut model.arrangement);
         self.base = model;
+        false
     }
 }
 
@@ -194,6 +228,7 @@ pub(in crate::app) struct SongPageData {
     text: String,
     lines: usize,
     rows: Vec<view::SongPageRow>,
+    scope: Option<view::SongPageScope>,
     chosen: Option<usize>,
     sections: Vec<String>,
     slides: Vec<view::SongPageSlide>,
@@ -214,6 +249,7 @@ impl SongPageData {
             text: &self.text,
             lines: self.lines,
             rows: &self.rows,
+            scope: self.scope,
             chosen: self.chosen,
             sections: &self.sections,
             slides: &self.slides,
@@ -282,6 +318,7 @@ impl PatmosApp {
             chosen: None,
             problem: None,
             saved: false,
+            item: None,
         })
     }
 
@@ -380,9 +417,15 @@ impl PatmosApp {
         }
         page.lines = snap.lines;
         page.base = snap.base;
+        let item_steps = page.item.as_ref().map(|item| item.steps.clone());
+        page.item = snap.item;
+        let item_changed = item_steps != page.item.as_ref().map(|item| item.steps.clone());
         page.typing = None;
         page.chosen = None;
         self.save_song_page(ctx);
+        if item_changed {
+            self.save_page_item(ctx);
+        }
         true
     }
 
@@ -393,8 +436,8 @@ impl PatmosApp {
         let page = self.song_page.as_ref()?;
         let tr = &self.tr;
         let song = page.model(tr);
-        let rows = song
-            .arrangement
+        let steps = page.steps(&song).to_vec();
+        let rows = steps
             .iter()
             .map(|step| view::SongPageRow {
                 name: step_name(tr, &song, *step),
@@ -404,7 +447,13 @@ impl PatmosApp {
                 },
             })
             .collect();
-        let slides = slides_of(tr, &song);
+        let slides = slides_of(
+            tr,
+            &Song {
+                arrangement: steps.clone(),
+                ..song.clone()
+            },
+        );
         let mut sections: Vec<String> = song
             .sections
             .iter()
@@ -441,9 +490,11 @@ impl PatmosApp {
             text: page.text.clone(),
             lines: page.lines,
             rows,
-            chosen: page
-                .chosen
-                .filter(|&chosen| chosen < song.arrangement.len()),
+            scope: page.item.as_ref().map(|item| view::SongPageScope {
+                here: item.here,
+                own: item.steps.is_some(),
+            }),
+            chosen: page.chosen.filter(|&chosen| chosen < steps.len()),
             sections,
             slides,
             look: self.slide_look(page.model),
@@ -534,6 +585,8 @@ impl PatmosApp {
             return;
         };
         let mut at_once = false;
+        // The arrangement change was the run-order item's, not the song's.
+        let mut of_item = false;
         match intent {
             Intent::Title(text) => {
                 page.remember(Some(Typing::Title), now);
@@ -560,7 +613,7 @@ impl PatmosApp {
             }
             Intent::Move { from, to } => {
                 page.remember(None, now);
-                page.arrange(tr, |steps| {
+                of_item = page.arrange(tr, |steps| {
                     if from < steps.len() && to < steps.len() {
                         let step = steps.remove(from);
                         steps.insert(to, step);
@@ -571,7 +624,7 @@ impl PatmosApp {
             }
             Intent::Remove(row) => {
                 page.remember(None, now);
-                page.arrange(tr, |steps| {
+                of_item = page.arrange(tr, |steps| {
                     if row < steps.len() {
                         steps.remove(row);
                     }
@@ -590,11 +643,27 @@ impl PatmosApp {
                 // After the chosen row, or at the end.
                 let after = page.chosen;
                 let mut added = 0;
-                page.arrange(tr, |steps| {
+                of_item = page.arrange(tr, |steps| {
                     added = after.map_or(steps.len(), |row| (row + 1).min(steps.len()));
                     steps.insert(added, step);
                 });
                 page.chosen = Some(added);
+                at_once = true;
+            }
+            Intent::Scope(here) => {
+                if let Some(item) = page.item.as_mut() {
+                    item.here = here;
+                    page.chosen = None;
+                }
+                return;
+            }
+            Intent::Restore => {
+                page.remember(None, now);
+                if let Some(item) = page.item.as_mut() {
+                    item.steps = None;
+                    page.chosen = None;
+                }
+                of_item = true;
                 at_once = true;
             }
             Intent::Done
@@ -604,10 +673,75 @@ impl PatmosApp {
             | Intent::Compare
             | Intent::DeleteVersion => return,
         }
-        if at_once {
+        if of_item {
+            // The words may still be waiting: the item's steps point at their sections.
+            self.save_song_page(ctx);
+            self.save_page_item(ctx);
+        } else if at_once {
             self.save_song_page(ctx);
         } else {
             page.touch(now);
+        }
+    }
+
+    /// Writes the item's own steps, as one step of the run order's undo.
+    fn save_page_item(&mut self, ctx: &egui::Context) {
+        let Some((song, item)) = self
+            .song_page
+            .as_ref()
+            .and_then(|page| Some((page.song, page.item.clone()?)))
+        else {
+            return;
+        };
+        self.remember_run();
+        let written =
+            lock_library(&self.library).set_item_arrangement(item.id, item.steps.as_deref());
+        match written {
+            Ok(()) => {
+                if let Some(page) = self.song_page.as_mut() {
+                    page.saved = page.problem.is_none();
+                }
+                self.reload_after_library_write(ctx, song);
+            }
+            Err(err) => {
+                self.forget_run();
+                let why = library_notice(&self.tr, &err);
+                if let Some(page) = self.song_page.as_mut() {
+                    page.problem = Some(why);
+                }
+            }
+        }
+    }
+
+    /// "Editar arranjo" of a run-order item: the song page on the item's version, on "Só neste
+    /// roteiro".
+    pub(in crate::app) fn open_song_page_of_item(&mut self, id: ItemId) {
+        let Some((song, version, steps)) = self.items.iter().find_map(|row| {
+            row.as_song()
+                .filter(|item| item.id == id)
+                .map(|item| (item.song, item.version, item.arrangement.clone()))
+        }) else {
+            self.notice.problem(self.tr.t("notice-song"));
+            return;
+        };
+        let version = match version {
+            Some(version) => Some(version),
+            None => lock_library(&self.library)
+                .versions(song)
+                .ok()
+                .and_then(|versions| versions.first().map(|first| first.id)),
+        };
+        let Some(version) = version else {
+            self.notice.problem(self.tr.t("notice-song"));
+            return;
+        };
+        self.open_song_page(version);
+        if let Some(page) = self.song_page.as_mut() {
+            page.item = Some(PageItem {
+                id,
+                here: true,
+                steps,
+            });
         }
     }
 
@@ -760,6 +894,49 @@ mod tests {
 
     fn send(app: &mut PatmosApp, ctx: &egui::Context, intents: Vec<Intent>) {
         app.apply_song_page_intents(intents, ctx);
+    }
+
+    fn item_steps(app: &PatmosApp, id: ItemId) -> Option<Vec<Step>> {
+        app.items
+            .iter()
+            .find_map(|row| row.as_song().filter(|item| item.id == id))
+            .expect("item")
+            .arrangement
+            .clone()
+    }
+
+    #[test]
+    fn an_arrangement_for_one_run_order_leaves_the_song_and_the_others_alone() {
+        let (mut app, ctx) = app();
+        let (song, version) = add(&mut app);
+        let (item, other) = {
+            let mut library = lock_library(&app.library);
+            let item = library.add_item(app.event.id, song).expect("item");
+            let other = library.add_item(app.event.id, song).expect("other");
+            (item, other)
+        };
+        app.reload_lists().expect("lists");
+        let before = stored(&app, version).arrangement;
+        app.select_item(item);
+        app.open_arrangement();
+        assert_eq!(app.page, Some(view::Page::Song));
+        send(&mut app, &ctx, vec![Intent::Remove(1)]);
+        assert_eq!(stored(&app, version).arrangement, before, "the song stays");
+        assert_eq!(
+            item_steps(&app, item).map(|s| s.len()),
+            Some(before.len() - 1)
+        );
+        assert_eq!(item_steps(&app, other), None);
+        assert!(app.undo_song_page(&ctx));
+        assert_eq!(item_steps(&app, item), None, "Ctrl+Z gives it back");
+        send(&mut app, &ctx, vec![Intent::Remove(1), Intent::Restore]);
+        assert_eq!(item_steps(&app, item), None);
+        send(
+            &mut app,
+            &ctx,
+            vec![Intent::Scope(false), Intent::Remove(1)],
+        );
+        assert_eq!(stored(&app, version).arrangement.len(), before.len() - 1);
     }
 
     #[test]

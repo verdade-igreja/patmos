@@ -12,11 +12,13 @@ mod announcement;
 mod backup;
 mod convert;
 mod error;
+mod fixed;
 mod generated;
 mod media;
 mod normalise;
 mod playlist;
 mod run_capture;
+mod run_manage;
 mod run_template;
 mod search;
 mod template;
@@ -25,6 +27,7 @@ mod timing;
 pub use announcement::Announcement;
 pub use backup::{BackupError, Progress, apply_pending_restore, stage_restore, write_backup};
 pub use error::LibraryError;
+pub use fixed::FixedSection;
 pub use generated::{
     Recipe, STILL_HEIGHT, STILL_WIDTH, paint_png, paint_rgb, recipe_by_id, recipes, shown_name,
 };
@@ -269,7 +272,9 @@ impl DeckCapture {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CapturedDeckItem {
     id: i64,
-    event_id: i64,
+    /// `None` for an item of a fixed section.
+    event_id: Option<i64>,
+    fixed_id: Option<i64>,
     position: i64,
     background_media: Option<i64>,
     template_id: Option<i64>,
@@ -296,6 +301,8 @@ pub struct SectionItem {
     /// The "Anúncios" section that [`Library::add_announcement_to_run`] fills. It has no
     /// autoplay.
     pub special: bool,
+    /// In every run order: the same section, with the same items, in each that holds it.
+    pub fixed: bool,
 }
 
 /// A library announcement placed in the run order. `announcement` is the id of an
@@ -740,6 +747,62 @@ const MIGRATIONS: &[Migration] = &[
       SET encaixe = (SELECT media.encaixe FROM media WHERE media.id = deck_slides.media_id);
     ",
     },
+    // A deleted run order stays until the next start, so "Desfazer" brings it back whole.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    ALTER TABLE events ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+    ",
+    },
+    // Fixed sections (in every run order). Their rows have no `event_id`; a row of kind
+    // `fixed` keeps a section's place in one run order. `fixed_id` has no foreign key: the
+    // code removes those rows, and undo rewrites a section without losing its places.
+    // Every row of `items` is copied as it was.
+    Migration {
+        foreign_keys_off: true,
+        sql: "
+    CREATE TABLE items_new (
+      id INTEGER PRIMARY KEY,
+      event_id INTEGER REFERENCES events(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'song'
+        CHECK (kind IN ('song','video','deck','image','section','announcement','fixed')),
+      song_id INTEGER REFERENCES songs(id) ON DELETE CASCADE,
+      media_id INTEGER REFERENCES media(id) ON DELETE CASCADE,
+      video_end TEXT NOT NULL DEFAULT 'background' CHECK (video_end IN ('background','loop','hold')),
+      arrangement TEXT,
+      background_media INTEGER REFERENCES media(id) ON DELETE SET NULL,
+      template_id INTEGER REFERENCES templates(id) ON DELETE SET NULL,
+      deck_name TEXT,
+      deck_interval_ms INTEGER,
+      deck_loop INTEGER NOT NULL DEFAULT 0,
+      version_id INTEGER REFERENCES song_versions(id) ON DELETE SET NULL,
+      section_name TEXT,
+      section_auto TEXT,
+      announcement_id INTEGER,
+      section_special INTEGER NOT NULL DEFAULT 0,
+      video_volume INTEGER NOT NULL DEFAULT 100,
+      deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE,
+      fixed_id INTEGER,
+      CHECK ((kind = 'song' AND song_id IS NOT NULL) OR (kind = 'video' AND media_id IS NOT NULL)
+          OR (kind = 'deck' AND deck_name IS NOT NULL)
+          OR (kind = 'image' AND media_id IS NOT NULL)
+          OR (kind = 'section' AND section_name IS NOT NULL)
+          OR (kind = 'announcement' AND announcement_id IS NOT NULL)
+          OR (kind = 'fixed' AND fixed_id IS NOT NULL AND event_id IS NOT NULL)));
+    INSERT INTO items_new (
+      id, event_id, position, kind, song_id, media_id, video_end, arrangement, background_media,
+      template_id, deck_name, deck_interval_ms, deck_loop, version_id, section_name, section_auto,
+      announcement_id, section_special, video_volume, deck_id
+    )
+    SELECT id, event_id, position, kind, song_id, media_id, video_end, arrangement,
+      background_media, template_id, deck_name, deck_interval_ms, deck_loop, version_id,
+      section_name, section_auto, announcement_id, section_special, video_volume, deck_id
+    FROM items;
+    DROP TABLE items;
+    ALTER TABLE items_new RENAME TO items;
+    ",
+    },
 ];
 
 /// SQLite library: songs, events, the run order, media, templates, timings, paired remotes and
@@ -1056,6 +1119,7 @@ impl Library {
         )
         .map_err(sqlite)?;
         let id = ItemId(tx.last_insert_rowid());
+        fixed::settle_appended(&tx, event, id.0)?;
         tx.commit().map_err(sqlite)?;
         Ok(id)
     }
@@ -1245,6 +1309,7 @@ impl Library {
         )
         .map_err(sqlite)?;
         let id = EventId(tx.last_insert_rowid());
+        fixed::add_all(&tx, id)?;
         tx.commit().map_err(sqlite)?;
         Ok(id)
     }
@@ -1253,7 +1318,10 @@ impl Library {
     pub fn events(&self) -> Result<Vec<Event>, LibraryError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, date, time, name FROM events ORDER BY date DESC, id ASC")
+            .prepare(
+                "SELECT id, date, time, name FROM events WHERE deleted = 0
+                 ORDER BY date DESC, id ASC",
+            )
             .map_err(sqlite)?;
         let rows = stmt
             .query_map([], |row| {
@@ -1469,39 +1537,39 @@ impl Library {
                         COALESCE(decks.name, items.deck_name),
                         items.deck_interval_ms, items.deck_loop, items.version_id,
                         items.section_name, items.section_auto, items.announcement_id,
-                        items.section_special, items.video_volume, items.deck_id
+                        items.section_special, items.video_volume, items.deck_id,
+                        items.event_id IS NULL
                  FROM items
                  LEFT JOIN decks ON decks.id = items.deck_id
-                 WHERE items.event_id = ?1
-                 ORDER BY items.position ASC, items.id ASC",
+                 WHERE items.id = ?1",
             )
             .map_err(sqlite)?;
-        let rows = stmt
-            .query_map([event.0], |row| {
-                Ok(RunRow {
-                    id: row.get(0)?,
-                    kind: row.get(1)?,
-                    song_id: row.get(2)?,
-                    arrangement: row.get(3)?,
-                    file: row.get(4)?,
-                    media_id: row.get(5)?,
-                    video_end: row.get(6)?,
-                    deck_name: row.get(7)?,
-                    deck_interval_ms: row.get(8)?,
-                    deck_loop: row.get(9)?,
-                    version_id: row.get(10)?,
-                    section_name: row.get(11)?,
-                    section_auto: row.get(12)?,
-                    announcement_id: row.get(13)?,
-                    section_special: row.get::<_, i64>(14)? != 0,
-                    video_volume: row.get(15)?,
-                    deck_id: row.get(16)?,
-                })
-            })
-            .map_err(sqlite)?;
         let mut items = Vec::new();
-        for row in rows {
-            let row = row.map_err(sqlite)?;
+        for id in fixed::flat_ids(&self.conn, event)? {
+            let row = stmt
+                .query_row([id], |row| {
+                    Ok(RunRow {
+                        id: row.get(0)?,
+                        kind: row.get(1)?,
+                        song_id: row.get(2)?,
+                        arrangement: row.get(3)?,
+                        file: row.get(4)?,
+                        media_id: row.get(5)?,
+                        video_end: row.get(6)?,
+                        deck_name: row.get(7)?,
+                        deck_interval_ms: row.get(8)?,
+                        deck_loop: row.get(9)?,
+                        version_id: row.get(10)?,
+                        section_name: row.get(11)?,
+                        section_auto: row.get(12)?,
+                        announcement_id: row.get(13)?,
+                        section_special: row.get::<_, i64>(14)? != 0,
+                        video_volume: row.get(15)?,
+                        deck_id: row.get(16)?,
+                        fixed: row.get(17)?,
+                    })
+                })
+                .map_err(sqlite)?;
             items.push(decode_run_item(&self.conn, row)?);
         }
         Ok(items)
@@ -1521,6 +1589,7 @@ impl Library {
         )
         .map_err(sqlite)?;
         let id = ItemId(tx.last_insert_rowid());
+        fixed::settle_appended(&tx, event, id.0)?;
         tx.commit().map_err(sqlite)?;
         Ok(id)
     }
@@ -1545,6 +1614,7 @@ impl Library {
         )
         .map_err(sqlite)?;
         let id = ItemId(tx.last_insert_rowid());
+        fixed::settle_appended(&tx, event, id.0)?;
         tx.commit().map_err(sqlite)?;
         Ok(id)
     }
@@ -1603,6 +1673,7 @@ impl Library {
             None => insert_deck(&tx, name, images, &[])?,
         };
         let id = insert_deck_item(&tx, event, deck, name)?;
+        fixed::settle_appended(&tx, event, id.0)?;
         tx.commit().map_err(sqlite)?;
         Ok(id)
     }
@@ -1634,6 +1705,7 @@ impl Library {
         require_unlocked(&tx, event)?;
         let name = deck_name(&tx, deck)?;
         let id = insert_deck_item(&tx, event, deck, &name)?;
+        fixed::settle_appended(&tx, event, id.0)?;
         tx.commit().map_err(sqlite)?;
         Ok(id)
     }
@@ -1671,7 +1743,9 @@ impl Library {
         let count: i64 = self
             .conn
             .query_row(
-                "SELECT COUNT(DISTINCT event_id) FROM items WHERE deck_id = ?1",
+                // A fixed section counts once, however many run orders hold it.
+                "SELECT COUNT(DISTINCT event_id) + COUNT(DISTINCT fixed_id)
+                 FROM items WHERE deck_id = ?1",
                 [deck.0],
                 |row| row.get(0),
             )
@@ -1852,7 +1926,7 @@ impl Library {
             .conn
             .prepare(
                 "SELECT id, event_id, position, background_media, template_id,
-                        deck_interval_ms, deck_loop
+                        deck_interval_ms, deck_loop, fixed_id
                  FROM items WHERE deck_id = ?1 ORDER BY event_id, position, id",
             )
             .map_err(sqlite)?;
@@ -1866,6 +1940,7 @@ impl Library {
                     template_id: row.get(4)?,
                     deck_interval_ms: row.get(5)?,
                     deck_loop: row.get(6)?,
+                    fixed_id: row.get(7)?,
                 })
             })
             .map_err(sqlite)?
@@ -1928,15 +2003,16 @@ impl Library {
         .map_err(sqlite)?;
         let mut touched = Vec::new();
         for item in &capture.items {
-            let event_there: Option<i64> = tx
+            // Its run order, or the fixed section it is in, must still be there.
+            let home_there: bool = tx
                 .query_row(
-                    "SELECT id FROM events WHERE id = ?1",
-                    [item.event_id],
+                    "SELECT EXISTS (SELECT 1 FROM events WHERE id = ?1)
+                         OR EXISTS (SELECT 1 FROM items WHERE id = ?2 AND kind = 'section')",
+                    params![item.event_id, item.fixed_id],
                     |row| row.get(0),
                 )
-                .optional()
                 .map_err(sqlite)?;
-            if event_there.is_none() || images.is_empty() {
+            if !home_there || images.is_empty() {
                 continue;
             }
             let present: Option<i64> = tx
@@ -1952,15 +2028,15 @@ impl Library {
             let template = kept_template_or_none(&tx, item.template_id)?;
             tx.execute(
                 "UPDATE items SET position = position + 1
-                 WHERE event_id = ?1 AND position >= ?2",
-                params![item.event_id, item.position],
+                 WHERE event_id IS ?1 AND fixed_id IS ?3 AND position >= ?2",
+                params![item.event_id, item.position, item.fixed_id],
             )
             .map_err(sqlite)?;
             tx.execute(
                 "INSERT INTO items (
                     id, event_id, position, kind, deck_id, deck_name, deck_interval_ms, deck_loop,
-                    background_media, template_id
-                 ) VALUES (?1, ?2, ?3, 'deck', ?4, ?5, ?6, ?7, ?8, ?9)",
+                    background_media, template_id, fixed_id
+                 ) VALUES (?1, ?2, ?3, 'deck', ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     item.id,
                     item.event_id,
@@ -1970,17 +2046,18 @@ impl Library {
                     item.deck_interval_ms,
                     item.deck_loop,
                     background,
-                    template
+                    template,
+                    item.fixed_id
                 ],
             )
             .map_err(sqlite)?;
-            touched.push(EventId(item.event_id));
+            touched.extend(item.event_id.map(EventId));
         }
         touched.sort_by_key(|event| event.0);
         touched.dedup();
         for event in touched {
-            let ids = item_ids(&tx, event)?;
-            write_positions(&tx, &ids)?;
+            let ids = fixed::flat_ids(&tx, event)?;
+            fixed::store_flat(&tx, event, &ids)?;
         }
         tx.commit().map_err(sqlite)?;
         Ok(())
@@ -1991,7 +2068,10 @@ impl Library {
         let tx = self.conn.transaction().map_err(sqlite)?;
         let events = {
             let mut stmt = tx
-                .prepare("SELECT DISTINCT event_id FROM items WHERE deck_id = ?1")
+                .prepare(
+                    "SELECT DISTINCT event_id FROM items
+                     WHERE deck_id = ?1 AND event_id IS NOT NULL",
+                )
                 .map_err(sqlite)?;
             stmt.query_map([deck.0], |row| row.get::<_, i64>(0))
                 .map_err(sqlite)?
@@ -2005,8 +2085,8 @@ impl Library {
             .map_err(sqlite)?;
         ensure_changed(changed)?;
         for event in events {
-            let ids = item_ids(&tx, EventId(event))?;
-            write_positions(&tx, &ids)?;
+            let ids = fixed::flat_ids(&tx, EventId(event))?;
+            fixed::store_flat(&tx, EventId(event), &ids)?;
         }
         tx.commit().map_err(sqlite)?;
         Ok(())
@@ -2032,6 +2112,7 @@ impl Library {
         )
         .map_err(sqlite)?;
         let id = ItemId(tx.last_insert_rowid());
+        fixed::settle_appended(&tx, event, id.0)?;
         tx.commit().map_err(sqlite)?;
         Ok(id)
     }
@@ -2055,6 +2136,7 @@ impl Library {
         )
         .map_err(sqlite)?;
         let id = ItemId(tx.last_insert_rowid());
+        fixed::settle_appended(&tx, event, id.0)?;
         announcement::touch(&tx, announcement)?;
         tx.commit().map_err(sqlite)?;
         Ok(id)
@@ -2079,17 +2161,17 @@ impl Library {
         }
         let rows: Vec<(i64, String, bool)> = {
             let mut stmt = tx
-                .prepare(
-                    "SELECT id, kind, section_special FROM items WHERE event_id = ?1
-                     ORDER BY position ASC, id ASC",
-                )
+                .prepare("SELECT kind, section_special FROM items WHERE id = ?1")
                 .map_err(sqlite)?;
-            stmt.query_map([event.0], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)? != 0))
-            })
-            .map_err(sqlite)?
-            .collect::<Result<_, _>>()
-            .map_err(sqlite)?
+            fixed::flat_ids(&tx, event)?
+                .into_iter()
+                .map(|id| {
+                    stmt.query_row([id], |row| {
+                        Ok((id, row.get(0)?, row.get::<_, i64>(1)? != 0))
+                    })
+                })
+                .collect::<Result<_, _>>()
+                .map_err(sqlite)?
         };
         let mut ids: Vec<i64> = rows.iter().map(|row| row.0).collect();
         let head = rows
@@ -2122,7 +2204,7 @@ impl Library {
         .map_err(sqlite)?;
         let id = tx.last_insert_rowid();
         ids.insert(end, id);
-        write_positions(&tx, &ids)?;
+        fixed::store_flat(&tx, event, &ids)?;
         tx.commit().map_err(sqlite)?;
         Ok(ItemId(id))
     }
@@ -2148,10 +2230,12 @@ impl Library {
         .map_err(sqlite)?;
         let id = ItemId(tx.last_insert_rowid());
         if let Some(at) = at {
-            let mut ids = item_ids(&tx, event)?;
+            let mut ids = fixed::flat_ids(&tx, event)?;
             ids.retain(|candidate| *candidate != id.0);
+            let before = fixed::owners(&tx, &ids)?;
             ids.insert(at.min(ids.len()), id.0);
-            write_positions(&tx, &ids)?;
+            let ids = fixed::keep_fixed(&tx, &before, ids)?;
+            fixed::store_flat(&tx, event, &ids)?;
         }
         tx.commit().map_err(sqlite)?;
         Ok(id)
@@ -2197,22 +2281,20 @@ impl Library {
     /// itself with none above). A missing item is [`LibraryError::NotFound`].
     pub fn section_of(&self, item: ItemId) -> Result<Option<ItemId>, LibraryError> {
         let event = item_event(&self.conn, item)?;
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, kind FROM items WHERE event_id = ?1 ORDER BY position ASC, id ASC")
-            .map_err(sqlite)?;
-        let rows = stmt
-            .query_map([event.0], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(sqlite)?;
         let mut current = None;
-        for row in rows {
-            let (id, kind) = row.map_err(sqlite)?;
+        for id in fixed::flat_ids(&self.conn, event)? {
             if id == item.0 {
                 return Ok(current.map(ItemId));
             }
-            if kind == "section" {
+            let section: bool = self
+                .conn
+                .query_row(
+                    "SELECT kind = 'section' FROM items WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .map_err(sqlite)?;
+            if section {
                 current = Some(id);
             }
         }
@@ -2225,14 +2307,12 @@ impl Library {
         let tx = self.conn.transaction().map_err(sqlite)?;
         let event = item_event(&tx, item)?;
         require_unlocked(&tx, event)?;
-        let mut ids = item_ids(&tx, event)?;
+        let ids = fixed::flat_ids(&tx, event)?;
         let Some(from) = ids.iter().position(|id| *id == item.0) else {
             return Err(LibraryError::NotFound);
         };
-        let id = ids.remove(from);
-        let to = to_index.min(ids.len());
-        ids.insert(to, id);
-        write_positions(&tx, &ids)?;
+        let ids = fixed::moved(&tx, &ids, from, to_index)?;
+        fixed::store_flat(&tx, event, &ids)?;
         tx.commit().map_err(sqlite)?;
         Ok(())
     }
@@ -2242,14 +2322,36 @@ impl Library {
     pub fn reorder_items(&mut self, event: EventId, ids: &[ItemId]) -> Result<(), LibraryError> {
         let tx = self.conn.transaction().map_err(sqlite)?;
         require_unlocked(&tx, event)?;
-        let ids: Vec<i64> = ids.iter().map(|id| id.0).collect();
-        let (mut given, mut stored) = (ids.clone(), item_ids(&tx, event)?);
+        let mut ids: Vec<i64> = ids.iter().map(|id| id.0).collect();
+        let now = fixed::flat_ids(&tx, event)?;
+        let (mut given, mut stored) = (ids.clone(), now.clone());
         given.sort_unstable();
         stored.sort_unstable();
         if given != stored {
             return Err(LibraryError::NotFound);
         }
-        write_positions(&tx, &ids)?;
+        // Headers that changed places take no row in or out of a fixed section.
+        let before = fixed::owners(&tx, &now)?;
+        let headers = |order: &[i64]| -> Result<Vec<i64>, LibraryError> {
+            let mut found = Vec::new();
+            for &id in order {
+                let header: bool = tx
+                    .query_row(
+                        "SELECT kind = 'section' FROM items WHERE id = ?1",
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .map_err(sqlite)?;
+                if header {
+                    found.push(id);
+                }
+            }
+            Ok(found)
+        };
+        if headers(&now)? != headers(&ids)? {
+            ids = fixed::keep_fixed(&tx, &before, ids)?;
+        }
+        fixed::store_flat(&tx, event, &ids)?;
         tx.commit().map_err(sqlite)?;
         Ok(())
     }
@@ -2262,6 +2364,9 @@ impl Library {
     }
 
     /// Removes every one of `items`, rows of one run order, or none of them.
+    ///
+    /// A fixed section's header leaves this run order only, whole. One of its items leaves
+    /// every run order, since the section is one and the same.
     pub fn remove_items(&mut self, items: &[ItemId]) -> Result<(), LibraryError> {
         let Some(first) = items.first() else {
             return Ok(());
@@ -2269,17 +2374,7 @@ impl Library {
         let tx = self.conn.transaction().map_err(sqlite)?;
         let event = item_event(&tx, *first)?;
         require_unlocked(&tx, event)?;
-        for item in items {
-            let changed = tx
-                .execute(
-                    "DELETE FROM items WHERE id = ?1 AND event_id = ?2",
-                    params![item.0, event.0],
-                )
-                .map_err(sqlite)?;
-            ensure_changed(changed)?;
-        }
-        let ids = item_ids(&tx, event)?;
-        write_positions(&tx, &ids)?;
+        fixed::remove(&tx, event, items)?;
         tx.commit().map_err(sqlite)?;
         Ok(())
     }
@@ -2617,6 +2712,9 @@ fn finish_open(
     // the exclusive lock until the connection closes.
     conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
         .map_err(sqlite)?;
+    run_manage::purge_deleted(&conn)?;
+    conn.execute_batch("CREATE TEMP TABLE open_run (event_id INTEGER NOT NULL)")
+        .map_err(sqlite)?;
     let songs_revision = Arc::new(AtomicU64::new(0));
     let revision = Arc::clone(&songs_revision);
     conn.update_hook(Some(move |_, _: &str, table: &str, _| {
@@ -2790,7 +2888,9 @@ fn apply_migration_tx(
         // Only these tables. An unrelated dangling reference must not block startup.
         check_foreign_keys(&tx, "items")?;
         check_foreign_keys(&tx, "timings")?;
-        check_foreign_keys(&tx, "deck_images")?;
+        if version < DECKS_VERSION {
+            check_foreign_keys(&tx, "deck_images")?;
+        }
     } else {
         tx.execute_batch(migration.sql).map_err(sqlite)?;
     }
@@ -3514,12 +3614,23 @@ fn require_song(conn: &Connection, id: SongId) -> Result<(), LibraryError> {
 }
 
 fn item_event(conn: &Connection, item: ItemId) -> Result<EventId, LibraryError> {
+    let (event, section): (Option<i64>, i64) = conn
+        .query_row(
+            "SELECT event_id, COALESCE(fixed_id, id) FROM items WHERE id = ?1",
+            [item.0],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(row_err)?;
+    if let Some(event) = event {
+        return Ok(EventId(event));
+    }
+    // A fixed section's row: the open run order when it holds the section, else the newest.
     conn.query_row(
-        "SELECT event_id FROM items WHERE id = ?1",
-        [item.0],
-        |row| row.get(0),
+        "SELECT event_id FROM items WHERE kind = 'fixed' AND fixed_id = ?1
+         ORDER BY event_id IN (SELECT event_id FROM temp.open_run) DESC, event_id DESC LIMIT 1",
+        [section],
+        |row| row.get(0).map(EventId),
     )
-    .map(EventId)
     .map_err(row_err)
 }
 
@@ -3727,6 +3838,7 @@ struct RunRow {
     section_special: bool,
     video_volume: i64,
     deck_id: Option<i64>,
+    fixed: bool,
 }
 
 fn decode_run_item(conn: &Connection, row: RunRow) -> Result<RunItem, LibraryError> {
@@ -3786,6 +3898,7 @@ fn decode_run_item(conn: &Connection, row: RunRow) -> Result<RunItem, LibraryErr
             name: row.section_name.unwrap_or_default(),
             auto: row.section_auto,
             special: row.section_special,
+            fixed: row.fixed,
         })),
         "announcement" => {
             let announcement = row.announcement_id.ok_or_else(|| {
@@ -3833,31 +3946,6 @@ fn optional_u32(value: Option<i64>) -> Result<Option<u32>, LibraryError> {
             ))
         }),
     }
-}
-
-fn item_ids(conn: &Connection, event: EventId) -> Result<Vec<i64>, LibraryError> {
-    let mut stmt = conn
-        .prepare("SELECT id FROM items WHERE event_id = ?1 ORDER BY position ASC, id ASC")
-        .map_err(sqlite)?;
-    let rows = stmt
-        .query_map([event.0], |row| row.get(0))
-        .map_err(sqlite)?;
-    let mut ids = Vec::new();
-    for id in rows {
-        ids.push(id.map_err(sqlite)?);
-    }
-    Ok(ids)
-}
-
-fn write_positions(conn: &Connection, ids: &[i64]) -> Result<(), LibraryError> {
-    for (position, id) in ids.iter().enumerate() {
-        conn.execute(
-            "UPDATE items SET position = ?1 WHERE id = ?2",
-            params![position as i64, id],
-        )
-        .map_err(sqlite)?;
-    }
-    Ok(())
 }
 
 fn encode_position(position: Position) -> (&'static str, i64, i64, i64) {

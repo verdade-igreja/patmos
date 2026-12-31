@@ -74,6 +74,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 &several
             },
             one_open: true,
+            missing: &[],
         };
         ui.scope_builder(
             egui::UiBuilder::new()
@@ -153,6 +154,7 @@ fn row(id: i64, spec: Spec, en: bool, presets: &[(u32, String)]) -> RunRow<'_> {
         },
         air: on_air.then_some(AIR_KEY),
         special: kind == RunKind::Section && auto.is_none(),
+        fixed: false,
         auto: auto.map(|running| RunAutoMenu {
             secs: 10,
             looping: false,

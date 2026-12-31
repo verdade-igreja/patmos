@@ -1,6 +1,6 @@
 # 68 Leaving a timing recording must not throw it away
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: 04
@@ -23,3 +23,9 @@ Question for the owner: what should Esc do?
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- The owner's rule: Esc and "Voltar" still leave at once. With new marks the notice bar says "Gravação descartada" with "Desfazer"; with none it says nothing.
+- "Desfazer" reopens the recording with the marks. A row that was open is not kept: its clock would have run while away.
+- Once another recording is opened, the offer does nothing.

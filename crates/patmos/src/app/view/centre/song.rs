@@ -10,7 +10,7 @@ use super::super::purpose::{Purpose, PurposeExt};
 use eframe::egui::{
     self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
-use patmos_core::{plain, spans};
+use patmos_core::plain;
 use patmos_kit::ThemeExt;
 
 use super::super::super::format_bar;
@@ -18,7 +18,7 @@ use crate::i18n::Tr;
 use patmos_kit::arrows;
 use patmos_kit::{self, Metrics, TextRole, radius, size, space};
 
-use super::super::{CHIP_H, FONT_SLIDE, live_rows};
+use super::super::{CHIP_H, live_rows};
 use super::sections::{self, SectionKey};
 
 /// The narrowest slide card. The grid takes as many columns as fit, up to [`COLUMNS_MAX`].
@@ -33,8 +33,6 @@ pub(crate) const HEADING_H: f32 = 18.0;
 pub(crate) const BADGE_H: f32 = 18.0;
 pub(crate) const LIVE_STROKE: f32 = 2.0;
 
-/// Line height of a lyric card, as a multiple of the slide font. The song editor's preview.
-const LYRIC_LINE: f32 = 1.2;
 /// "Editar texto" in the card's menu.
 const EDIT_MENU_W: f32 = 180.0;
 
@@ -52,6 +50,8 @@ pub(crate) struct Card {
     pub timing: Option<String>,
     /// This slide is on the output.
     pub live: bool,
+    /// Live while the wall is frozen on another slide.
+    pub waiting: bool,
     /// Próximo shows this slide.
     pub next: bool,
 }
@@ -481,11 +481,20 @@ fn show_grid(
 }
 
 /// A card's outline: amber 2 px when live, blue 1 px when only selected, a hairline at rest.
-fn paint_outline(ui: &egui::Ui, rect: Rect, metrics: Metrics, live: bool, selected: bool) {
+fn paint_outline(
+    ui: &egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    live: bool,
+    waiting: bool,
+    selected: bool,
+) {
     let theme = ui.theme();
     let corner = CornerRadius::same(metrics.radius(radius::MD));
     let (stroke, color) = if live {
         (LIVE_STROKE, theme.emphasis)
+    } else if waiting {
+        (1.0, theme.emphasis)
     } else if selected {
         (1.0, theme.accent.base)
     } else {
@@ -593,7 +602,7 @@ fn paint_card(
     // On the slide that is on air Enter is a click: it does not start it again.
     let enter = !card.live && arrows::enter_pressed(&response);
     if ui.is_rect_visible(rect) {
-        paint_outline(ui, rect, metrics, card.live, chosen);
+        paint_outline(ui, rect, metrics, card.live, card.waiting, chosen);
         let pad = metrics.space(space::MD);
         let inner = rect.shrink(pad);
         let heading =
@@ -606,6 +615,9 @@ fn paint_card(
             } else {
                 reserved_badge(ui, heading.right_top(), metrics, &label)
             })
+        } else if card.waiting {
+            let tag = tr.t("song-waiting-tag");
+            Some(live_rows::next_tag(ui, heading.right_top(), metrics, &tag))
         } else {
             card.next.then(|| {
                 live_rows::next_tag(ui, heading.right_top(), metrics, &tr.t("song-next-tag"))
@@ -723,7 +735,7 @@ fn edit_form(
     } else {
         (false, false)
     };
-    paint_outline(ui, rect, metrics, false, true);
+    paint_outline(ui, rect, metrics, false, false, true);
     let pad = metrics.space(space::XS);
     let gap = metrics.space(space::XS);
     let inner = rect.shrink(pad);
@@ -882,66 +894,6 @@ fn show_search(
     out.places.search_next = Some(shown.next);
 }
 
-/// The slide text with bold, italic and the emphasis colour. A note is all italic.
-/// The song editor's preview uses this; the centre grid paints plain lines.
-pub(crate) fn lyric_job(
-    card: &Card,
-    color: egui::Color32,
-    emphasis: egui::Color32,
-    width: f32,
-    metrics: Metrics,
-) -> egui::text::LayoutJob {
-    let size = metrics.px(FONT_SLIDE);
-    let line_height = Some(size * LYRIC_LINE);
-    let mut job = egui::text::LayoutJob::default();
-    job.wrap.max_width = width;
-    if card.note {
-        job.append(
-            &card.text,
-            0.0,
-            egui::text::TextFormat {
-                font_id: patmos_kit::regular(size),
-                color,
-                italics: true,
-                line_height,
-                ..Default::default()
-            },
-        );
-        return job;
-    }
-    let runs = spans(&card.text);
-    if runs.is_empty() {
-        job.append(
-            "",
-            0.0,
-            egui::text::TextFormat {
-                font_id: patmos_kit::regular(size),
-                color,
-                line_height,
-                ..Default::default()
-            },
-        );
-    }
-    for span in runs {
-        job.append(
-            &span.text,
-            0.0,
-            egui::text::TextFormat {
-                font_id: if span.bold {
-                    patmos_kit::bold(size)
-                } else {
-                    patmos_kit::regular(size)
-                },
-                color: if span.emphasis { emphasis } else { color },
-                italics: span.italic,
-                line_height,
-                ..Default::default()
-            },
-        );
-    }
-    job
-}
-
 pub(super) fn show_graph(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -1040,6 +992,7 @@ mod tests {
             timing: None,
             next: false,
             live: false,
+            waiting: false,
         }
     }
 
@@ -1121,6 +1074,7 @@ mod tests {
                 timing: Some("8 s".to_owned()),
                 next: false,
                 live: false,
+                waiting: false,
             },
             Card {
                 heading: "Refrão".to_owned(),
@@ -1129,6 +1083,7 @@ mod tests {
                 timing: None,
                 next: false,
                 live: true,
+                waiting: false,
             },
             Card {
                 heading: "Nota".to_owned(),
@@ -1137,6 +1092,7 @@ mod tests {
                 timing: None,
                 next: false,
                 live: false,
+                waiting: false,
             },
         ]
     }
@@ -1555,6 +1511,7 @@ mod tests {
                 timing: None,
                 next: false,
                 live: index == 0,
+                waiting: false,
             })
             .collect()
     }

@@ -61,15 +61,24 @@ cargo run -p patmos -- --windowed --windowed-size 1440x300
 `--background <path>` loads a PNG or JPEG behind the text. A missing, unreadable or oversized file
 falls back to black and the error is shown in the status line.
 
-Keys, from either window, with no modifiers and no key repeat. Right, Space and Page Down move to
-the next slide; Left and Page Up move to the previous slide; B or F3 toggles black; T or F2 toggles
-clear text; G or F4 toggles clear background; 1–9 go to that section; A toggles auto mode; F5
-freezes the output (or lifts the freeze); F6 takes the announcements off the screen; F8 clears
-everything off the output. F2 and F4 work
-on a song only. A live video takes Space to play or pause, Home to restart, Left and Right to seek
-5 seconds, and B or F3 for black; the other keys do nothing for it. Keys do nothing while a text
-field has focus, or while a dialog or a floating panel is open. Holding a key moves one slide. The
-operator window lists the slides; a click puts that slide on the output.
+Keys, from either window, with no modifiers and no key repeat (F1, or Ver ▸ Atalhos, shows them
+in the app). Right, Space and Page Down move to the next slide; Left and Page Up move to the
+previous slide; Alt + Down and Alt + Up do the same even while typing; 1–9 go to that section; B, "."
+(a slide clicker's blank button) or F3 toggles black; T or F2 hides the text; G or F4 removes the background; F5 freezes the output (or
+lifts the freeze); F6 takes the announcements off the screen; F7 turns the projection on or off; F8 clears everything off the screen (Desfazer
+brings it back).
+T, F2, G and F4 work on a song only. A live video takes Space to play or pause, Home to restart and
+Left and Right to seek 5 seconds. In the operator window Enter puts the marked slide on air,
+Ctrl/Cmd + Left or Right opens the previous or next item, Ctrl/Cmd + F finds, Ctrl/Cmd + Z undoes,
+Ctrl/Cmd + A selects all, Delete takes an item out of the run order and Ctrl/Cmd + Up or Down moves
+it.
+
+A section of the run order can be kept in every run order ("Keep in every run order" in its menu):
+a change to it shows in all of them.
+
+Keys do nothing while a text field has focus, or while a dialog or a floating panel is open.
+Holding a key moves one slide. The operator window lists the slides; a click puts that slide on the
+output.
 
 The phone remote, OBS, sound, the output screen and diagnostics are in the Configurações menu of
 the operator window. Each one opens a floating panel; Esc closes the top panel.

@@ -1057,6 +1057,19 @@ impl super::PatmosApp {
             _ => None,
         });
         let id = super::view::target_id(self.video_selected(), live)?;
+        self.controls_of(id, live)
+    }
+
+    /// The live video's controls, whatever the centre shows.
+    pub(in crate::app) fn live_video_controls(&self) -> Option<VideoControls> {
+        let live = with_shared(&self.shared, |shared| match &shared.live {
+            Some(super::live::Live::Video { item, .. }) => Some(*item),
+            _ => None,
+        })?;
+        self.controls_of(live, Some(live))
+    }
+
+    fn controls_of(&self, id: ItemId, live: Option<ItemId>) -> Option<VideoControls> {
         let video = self.video_item(id)?.clone();
         let is_live = live.is_some_and(|id| id == video.id);
         let transport = is_live

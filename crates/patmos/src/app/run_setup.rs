@@ -12,12 +12,12 @@
 
 use std::time::{Duration, Instant};
 
-use chrono::{Days, Local, NaiveDate, NaiveDateTime};
+use chrono::{Datelike, Days, Local, NaiveDate, NaiveDateTime};
 use patmos_library::{Event, EventId, LibraryError, RunItem, RunTemplate, RunTemplateId};
 
 use super::view::{
-    EventTab, SetupConfirm, SetupEditor, SetupEditorIntent, SetupEntry, SetupIntent, SetupOrders,
-    SetupPage, SetupRun, SetupStart, SetupTemplates, Sheet, Topic,
+    EventTab, SetupConfirm, SetupEntry, SetupIntent, SetupOrders, SetupPage, SetupRun, SetupStart,
+    SetupTemplates, ShownTemplate, TemplateIntent, TemplateLine, TemplateList, Topic,
 };
 use super::{PatmosApp, library_notice, lock_library};
 use crate::session;
@@ -67,19 +67,14 @@ pub(in crate::app) struct Parts {
     pub checks: Vec<String>,
 }
 
-/// The template being edited in the sheet. Nothing of it is stored until it is saved.
+/// The template on screen. It is stored after each change that can be.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::app) struct Draft {
-    /// `None` for a new template.
     pub id: Option<RunTemplateId>,
     pub name: String,
     pub sections: Vec<String>,
     pub times: Vec<String>,
     pub checks: Vec<String>,
-    /// Saving links this run order to the template ("Salvar como modelo").
-    pub link: Option<EventId>,
-    /// Saving makes the template the start of the new run order.
-    pub select: bool,
     /// What the last save said.
     pub error: Option<String>,
 }
@@ -93,7 +88,85 @@ pub(in crate::app) struct RunSetup {
     time: TimeChoice,
     name: Option<String>,
     pending: Option<Pending>,
+    /// The run order whose name, day and time the form is changing.
+    edit: Option<EditRun>,
     pub(in crate::app) draft: Option<Draft>,
+    /// What Ctrl+Z on "Modelos de roteiro" gives back, newest last.
+    history: Vec<Past>,
+    /// The box being typed in: its letters are one step of the history.
+    typing: Option<TemplateLine>,
+    /// The line just added takes the keyboard.
+    focus: Option<TemplateLine>,
+}
+
+/// One step Ctrl+Z gives back.
+enum Past {
+    /// The template as it was before a change.
+    Edit(Draft),
+    Deleted(Draft),
+}
+
+/// `base`, or "base 2", "base 3"… whichever no template has.
+fn free_name(base: &str, templates: &[RunTemplate]) -> String {
+    let taken = |name: &str| templates.iter().any(|template| template.name == name);
+    let mut name = base.to_owned();
+    let mut n = 2;
+    while taken(&name) {
+        name = format!("{base} {n}");
+        n += 1;
+    }
+    name
+}
+
+/// A run order being renamed or moved.
+#[derive(Clone, Debug)]
+struct EditRun {
+    id: EventId,
+    day: NaiveDate,
+    time: TimeChoice,
+    name: String,
+    /// "Renomear" chose it: the name field takes the keyboard once.
+    focus_name: bool,
+}
+
+impl EditRun {
+    /// The form as the page draws it.
+    fn shown(&self, templates: &[RunTemplate]) -> NewRun {
+        let times = all_times(templates);
+        let (chosen, other) = match &self.time {
+            TimeChoice::Offered(time) => match times.iter().position(|held| held == time) {
+                Some(index) => (Some(index), String::new()),
+                None => (None, time.clone()),
+            },
+            TimeChoice::Other(text) => (None, text.clone()),
+            TimeChoice::Default => (None, String::new()),
+        };
+        NewRun {
+            start: SetupStart::Blank,
+            day: self.day,
+            times,
+            chosen,
+            other,
+            name: self.name.clone(),
+        }
+    }
+}
+
+/// What "Copiar o último" copies: the newest run order held on `day`'s weekday, at or before
+/// it, else the newest of that weekday.
+fn last_of_weekday(events: &[Event], day: NaiveDate) -> Option<&Event> {
+    let same: Vec<&Event> = history(events)
+        .into_iter()
+        .filter(|event| {
+            NaiveDate::parse_from_str(&event.date, "%Y-%m-%d")
+                .is_ok_and(|date| date.weekday() == day.weekday())
+        })
+        .collect();
+    let until = session::iso_date(day);
+    same.iter()
+        .find(|event| event.date <= until)
+        .or_else(|| same.first())
+        .copied()
 }
 
 /// "Novo roteiro" worked out: what the form shows and what "Criar roteiro" makes.
@@ -170,6 +243,21 @@ impl Draft {
         })
     }
 
+    fn list_mut(&mut self, list: TemplateList) -> &mut Vec<String> {
+        match list {
+            TemplateList::Sections => &mut self.sections,
+            TemplateList::Checks => &mut self.checks,
+        }
+    }
+
+    fn line_mut(&mut self, line: TemplateLine) -> Option<&mut String> {
+        match line {
+            TemplateLine::Name => Some(&mut self.name),
+            TemplateLine::Time(index) => self.times.get_mut(index),
+            TemplateLine::Item(list, index) => self.list_mut(list).get_mut(index),
+        }
+    }
+
     fn from_template(template: &RunTemplate) -> Self {
         Self {
             id: Some(template.id),
@@ -231,16 +319,14 @@ impl RunSetup {
         self.pending
     }
 
-    #[cfg(test)]
-    pub(in crate::app) fn start(&self) -> SetupStart {
-        self.start
-    }
-
     /// A new start: its time and day follow it again. A name the operator typed stays.
     fn choose_start(&mut self, start: SetupStart) {
         self.start = start;
         self.time = TimeChoice::Default;
-        self.day = None;
+        // A copy keeps the day: it decided which run order "Copiar o último" offers.
+        if !matches!(start, SetupStart::Copy(_)) {
+            self.day = None;
+        }
     }
 
     /// Back to nothing chosen, after a run order is made.
@@ -320,20 +406,22 @@ impl RunSetup {
     /// Sets what the page's intents choose. The ones that make or open something are the
     /// application's.
     pub(in crate::app) fn choose(&mut self, intent: &SetupIntent, shown: &NewRun) {
+        if let Some(edit) = self.edit.as_mut() {
+            match intent {
+                SetupIntent::Day(step) => edit.day = stepped(edit.day, *step),
+                SetupIntent::Time(time) => edit.time = TimeChoice::Offered(time.clone()),
+                SetupIntent::Other(text) => edit.time = TimeChoice::Other(text.clone()),
+                SetupIntent::Name(name) => edit.name = name.clone(),
+                SetupIntent::Start(_) => self.edit = None,
+                _ => {}
+            }
+            if !matches!(intent, SetupIntent::Start(_)) {
+                return;
+            }
+        }
         match intent {
             SetupIntent::Start(start) => self.choose_start(*start),
-            SetupIntent::Day(step) => {
-                let day = if *step >= 0 {
-                    shown
-                        .day
-                        .checked_add_days(Days::new(u64::from(step.unsigned_abs())))
-                } else {
-                    shown
-                        .day
-                        .checked_sub_days(Days::new(u64::from(step.unsigned_abs())))
-                };
-                self.day = Some(day.unwrap_or(shown.day));
-            }
+            SetupIntent::Day(step) => self.day = Some(stepped(shown.day, *step)),
             SetupIntent::Time(time) => self.time = TimeChoice::Offered(time.clone()),
             SetupIntent::Other(text) => self.time = TimeChoice::Other(text.clone()),
             SetupIntent::Name(name) => self.name = Some(name.clone()),
@@ -342,45 +430,15 @@ impl RunSetup {
     }
 }
 
-/// Applies an editor intent to the draft.
-pub(in crate::app) fn edit_draft(draft: &mut Draft, intent: SetupEditorIntent) {
-    use super::view::SetupDirection;
-    draft.error = None;
-    let swap = |lines: &mut Vec<String>, index: usize, direction: SetupDirection| {
-        let other = match direction {
-            SetupDirection::Up => index.checked_sub(1),
-            SetupDirection::Down => Some(index + 1).filter(|next| *next < lines.len()),
-        };
-        if let Some(other) = other.filter(|_| index < lines.len()) {
-            lines.swap(index, other);
-        }
+/// `day` moved by `step` days.
+fn stepped(day: NaiveDate, step: i32) -> NaiveDate {
+    let days = Days::new(u64::from(step.unsigned_abs()));
+    let moved = if step >= 0 {
+        day.checked_add_days(days)
+    } else {
+        day.checked_sub_days(days)
     };
-    let set = |lines: &mut Vec<String>, index: usize, text: String| {
-        if let Some(line) = lines.get_mut(index) {
-            *line = text;
-        }
-    };
-    let remove = |lines: &mut Vec<String>, index: usize| {
-        if index < lines.len() {
-            lines.remove(index);
-        }
-    };
-    match intent {
-        SetupEditorIntent::Name(name) => draft.name = name,
-        SetupEditorIntent::Section(index, text) => set(&mut draft.sections, index, text),
-        SetupEditorIntent::MoveSection(index, direction) => {
-            swap(&mut draft.sections, index, direction);
-        }
-        SetupEditorIntent::RemoveSection(index) => remove(&mut draft.sections, index),
-        SetupEditorIntent::AddSection => draft.sections.push(String::new()),
-        SetupEditorIntent::Time(index, text) => set(&mut draft.times, index, text),
-        SetupEditorIntent::RemoveTime(index) => remove(&mut draft.times, index),
-        SetupEditorIntent::AddTime => draft.times.push("09:00".to_owned()),
-        SetupEditorIntent::Check(index, text) => set(&mut draft.checks, index, text),
-        SetupEditorIntent::RemoveCheck(index) => remove(&mut draft.checks, index),
-        SetupEditorIntent::AddCheck => draft.checks.push(String::new()),
-        SetupEditorIntent::Save => {}
-    }
+    moved.unwrap_or(day)
 }
 
 impl PatmosApp {
@@ -443,6 +501,7 @@ impl PatmosApp {
                 format!("{day} · {}", event.time)
             },
             current: event.id == self.event.id,
+            can_delete: event.id != self.event.id || !self.output_on_air(),
         }
     }
 
@@ -470,28 +529,41 @@ impl PatmosApp {
         };
         let templates = self.run_templates_now();
         if tab == EventTab::Types {
-            return Some(SetupPage::Templates(SetupTemplates {
-                templates: templates.iter().map(Self::setup_entry).collect(),
-            }));
+            return Some(SetupPage::Templates(self.templates_page(&templates)));
         }
         let events = self.all_events();
         let now = Local::now().naive_local();
         let today = now.date();
-        let new = self.run_setup.resolve(&self.tr, &templates, &events, now);
+        let edit = self.run_setup.edit.as_ref();
+        let new = match edit {
+            Some(edit) => edit.shown(&templates),
+            None => self.run_setup.resolve(&self.tr, &templates, &events, now),
+        };
+        let editing = edit.map(|edit| edit.id.0);
+        let focus_name = edit.is_some_and(|edit| edit.focus_name);
         let (upcoming, past) = split_runs(&events, today);
+        let last = last_of_weekday(&events, self.run_setup.day.unwrap_or(today));
         let copy_of = match new.start {
+            SetupStart::Copy(id) if last.is_some_and(|last| last.id.0 == id) => None,
             SetupStart::Copy(id) => events.iter().find(|event| event.id.0 == id).map(|event| {
                 let shown = self.setup_run(event, today);
                 (shown.name, shown.when)
             }),
             _ => None,
         };
+        let last = last.map(|event| self.setup_run(event, today));
+        if let Some(edit) = self.run_setup.edit.as_mut() {
+            edit.focus_name = false;
+        }
         Some(SetupPage::Orders(Box::new(SetupOrders {
             upcoming: upcoming.iter().map(|e| self.setup_run(e, today)).collect(),
             past: past.iter().map(|e| self.setup_run(e, today)).collect(),
             templates: templates.iter().map(Self::setup_entry).collect(),
             start: new.start,
+            last,
             copy_of,
+            editing,
+            focus_name,
             day: session::run_day_long(&self.tr, new.day, today),
             ready: new.ready(),
             other_bad: new.other_bad(),
@@ -507,36 +579,45 @@ impl PatmosApp {
         })))
     }
 
-    /// What the template sheet shows, when it is open on a draft.
-    pub(in crate::app) fn setup_editor(&self) -> Option<SetupEditor> {
-        if self.floating.sheet() != Some(Sheet::RunTemplate) {
-            return None;
+    fn templates_page(&mut self, templates: &[RunTemplate]) -> SetupTemplates {
+        let gone = self.run_setup.draft.as_ref().is_none_or(|draft| {
+            !templates
+                .iter()
+                .any(|template| Some(template.id) == draft.id)
+        });
+        if gone {
+            self.run_setup.draft = templates.first().map(Draft::from_template);
         }
-        let draft = self.run_setup.draft.as_ref()?;
-        let bad_times: Vec<bool> = draft
-            .times
-            .iter()
-            .map(|time| !valid_time(time.trim()))
-            .collect();
-        Some(SetupEditor {
-            name: draft.name.clone(),
-            sections: draft.sections.clone(),
-            times: draft.times.clone(),
-            checks: draft.checks.clone(),
-            can_save: !draft.name.trim().is_empty() && !bad_times.iter().any(|bad| *bad),
-            bad_times,
-            error: draft.error.clone(),
-        })
+        let focus = self.run_setup.focus.take();
+        let draft = self.run_setup.draft.as_ref();
+        let error = draft.and_then(|draft| draft.error.clone());
+        SetupTemplates {
+            templates: templates.iter().map(Self::setup_entry).collect(),
+            shown: draft.map(|draft| ShownTemplate {
+                id: draft.id.map_or(0, |id| id.0),
+                name: draft.name.clone(),
+                sections: draft.sections.clone(),
+                times: draft.times.clone(),
+                checks: draft.checks.clone(),
+                bad_times: draft
+                    .times
+                    .iter()
+                    .map(|time| !valid_time(time.trim()))
+                    .collect(),
+                focus,
+            }),
+            problem: error.is_some(),
+            status: error.unwrap_or_else(|| self.tr.t("song-page-saved")),
+        }
     }
 
-    /// Closing a panel throws away what belongs to it: an abandoned sheet keeps nothing, and a
-    /// sheet restored without its draft has nothing to show.
+    /// A panel that closed forgets what belongs to it.
     pub(in crate::app) fn sync_run_setup(&mut self) {
-        let sheet_open = self.floating.sheet() == Some(Sheet::RunTemplate);
-        if !sheet_open {
+        if self.floating.topic() != Some(Topic::Event(EventTab::Types)) {
             self.run_setup.draft = None;
-        } else if self.run_setup.draft.is_none() {
-            self.floating.close_sheet();
+            self.run_setup.history.clear();
+            self.run_setup.typing = None;
+            self.run_setup.focus = None;
         }
         let asking = matches!(
             self.floating.topic(),
@@ -544,6 +625,7 @@ impl PatmosApp {
         );
         if !asking {
             self.run_setup.pending = None;
+            self.run_setup.edit = None;
         }
     }
 
@@ -569,24 +651,8 @@ impl PatmosApp {
                 SetupIntent::EditTemplates => {
                     self.floating.open_topic(Topic::Event(EventTab::Types));
                 }
-                SetupIntent::NewTemplate => {
-                    let select = matches!(
-                        self.floating.topic(),
-                        Some(Topic::Event(EventTab::New | EventTab::Open))
-                    );
-                    self.open_template_draft(Draft {
-                        name: self.tr.t("setup-new-template-name"),
-                        select,
-                        ..Draft::default()
-                    });
-                }
-                SetupIntent::Edit(id) => {
-                    let found = lock_library(&self.library).run_template(RunTemplateId(id));
-                    match found {
-                        Ok(template) => self.open_template_draft(Draft::from_template(&template)),
-                        Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
-                    }
-                }
+                SetupIntent::Template(intent) => self.apply_template_intent(intent),
+
                 SetupIntent::Create => {
                     if self.output_on_air() {
                         self.run_setup.pending = Some(Pending::Create);
@@ -607,31 +673,342 @@ impl PatmosApp {
                     None => {}
                 },
                 SetupIntent::ConfirmNo => self.run_setup.pending = None,
+                SetupIntent::EditRun { id, name } => self.edit_run(EventId(id), name),
+                SetupIntent::SaveRun => self.save_run(),
+                SetupIntent::CancelRun => self.run_setup.edit = None,
+                SetupIntent::DeleteRun(id) => self.delete_run(EventId(id), ctx),
             }
         }
     }
 
-    /// Applies what the template sheet asked for.
-    pub(in crate::app) fn apply_editor_intents(&mut self, intents: Vec<SetupEditorIntent>) {
-        if !intents.is_empty() {
-            self.forget_setup_reads();
+    fn edit_run(&mut self, id: EventId, focus_name: bool) {
+        let found = lock_library(&self.library).event(id);
+        match found {
+            Ok(event) => {
+                self.run_setup.edit = Some(EditRun {
+                    id,
+                    day: NaiveDate::parse_from_str(&event.date, "%Y-%m-%d")
+                        .unwrap_or_else(|_| Local::now().date_naive()),
+                    time: TimeChoice::Offered(event.time),
+                    name: event.name,
+                    focus_name,
+                });
+            }
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
-        for intent in intents {
-            if intent == SetupEditorIntent::Save {
-                self.save_draft();
-            } else if let Some(draft) = self.run_setup.draft.as_mut() {
-                edit_draft(draft, intent);
+    }
+
+    /// "Salvar" of the form that changes a run order.
+    fn save_run(&mut self) {
+        let templates = self.run_templates_now();
+        let Some(edit) = self.run_setup.edit.as_ref() else {
+            return;
+        };
+        let shown = edit.shown(&templates);
+        if !shown.ready() {
+            return;
+        }
+        let id = edit.id;
+        let saved = {
+            let mut library = lock_library(&self.library);
+            library
+                .rename_event(id, &shown.name)
+                .and_then(|()| library.set_event_date(id, &session::iso_date(shown.day)))
+                .and_then(|()| library.set_event_time(id, shown.time()))
+        };
+        match saved {
+            Ok(()) => self.run_setup.edit = None,
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
+        }
+        self.reread_event();
+    }
+
+    /// The double click on the run order's title.
+    pub(in crate::app) fn rename_open_run(&mut self, name: &str) {
+        let renamed = lock_library(&self.library).rename_event(self.event.id, name);
+        if let Err(err) = renamed {
+            self.notice.problem(library_notice(&self.tr, &err));
+        }
+        self.reread_event();
+    }
+
+    /// The open run order's name, day or time changed in the library.
+    fn reread_event(&mut self) {
+        let read = lock_library(&self.library).event(self.event.id);
+        match read.and_then(|event| {
+            self.event = event;
+            self.reload_events()
+        }) {
+            Ok(()) => {}
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
+        }
+    }
+
+    /// "Excluir": at once, with "Desfazer". The open one goes only with nothing on air, and
+    /// the free run order takes its place.
+    fn delete_run(&mut self, id: EventId, ctx: &eframe::egui::Context) {
+        let was_open = id == self.event.id;
+        if was_open {
+            if self.output_on_air() {
+                return;
+            }
+            self.go_free(ctx);
+            if id == self.event.id {
+                return;
+            }
+        }
+        let deleted = {
+            let mut library = lock_library(&self.library);
+            library
+                .event(id)
+                .and_then(|event| library.delete_event(id).map(|()| event))
+        };
+        match deleted {
+            Ok(event) => {
+                if self
+                    .run_setup
+                    .edit
+                    .as_ref()
+                    .is_some_and(|edit| edit.id == id)
+                {
+                    self.run_setup.edit = None;
+                }
+                if let Err(err) = self.reload_events() {
+                    self.notice.problem(library_notice(&self.tr, &err));
+                }
+                self.offer_deleted_run(id, was_open, &event.name);
+            }
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
+        }
+    }
+
+    /// Brings a deleted run order back, and opens it again when it was the open one and
+    /// nothing is on air.
+    pub(in crate::app) fn restore_deleted_run(
+        &mut self,
+        id: EventId,
+        was_open: bool,
+        ctx: &eframe::egui::Context,
+    ) {
+        let restored = lock_library(&self.library).undelete_event(id);
+        if let Err(err) = restored.and_then(|()| self.reload_events()) {
+            self.notice.problem(library_notice(&self.tr, &err));
+            return;
+        }
+        if was_open && !self.output_on_air() {
+            self.switch_event(id, ctx);
+        }
+    }
+
+    /// Changes the template on screen, keeping what it was for Ctrl+Z, and stores it.
+    pub(in crate::app) fn apply_template_intent(&mut self, intent: TemplateIntent) {
+        self.forget_setup_reads();
+        match intent {
+            TemplateIntent::Choose(id) => {
+                let templates = self.run_templates_now();
+                self.run_setup.typing = None;
+                self.run_setup.draft = templates
+                    .iter()
+                    .find(|template| template.id.0 == id)
+                    .map(Draft::from_template);
+            }
+            TemplateIntent::New => {
+                let templates = self.run_templates_now();
+                let name = free_name(&self.tr.t("setup-new-template-name"), &templates);
+                self.add_template(Draft {
+                    name,
+                    ..Draft::default()
+                });
+                self.run_setup.focus = Some(TemplateLine::Name);
+            }
+            TemplateIntent::Duplicate => {
+                let templates = self.run_templates_now();
+                if let Some(mut copy) = self.run_setup.draft.clone() {
+                    let base = self
+                        .tr
+                        .t_args("templates-copy-name", &[("name", copy.name.clone())]);
+                    copy.name = free_name(&base, &templates);
+                    self.add_template(copy);
+                }
+            }
+            TemplateIntent::Delete => self.delete_template(),
+            TemplateIntent::Done => {
+                self.floating.close_top();
+            }
+            change => self.change_template(change),
+        }
+    }
+
+    fn change_template(&mut self, intent: TemplateIntent) {
+        let Some(draft) = self.run_setup.draft.as_mut() else {
+            return;
+        };
+        let before = draft.clone();
+        let mut typing = None;
+        let mut focus = None;
+        match intent {
+            TemplateIntent::Text(line, text) => {
+                typing = Some(line);
+                if let Some(held) = draft.line_mut(line) {
+                    *held = text;
+                }
+            }
+            TemplateIntent::Move { list, from, to } => {
+                let lines = draft.list_mut(list);
+                if from < lines.len() && to < lines.len() {
+                    let line = lines.remove(from);
+                    lines.insert(to, line);
+                }
+            }
+            TemplateIntent::Remove(TemplateLine::Time(index)) => {
+                if index < draft.times.len() {
+                    draft.times.remove(index);
+                }
+            }
+            TemplateIntent::Remove(TemplateLine::Item(list, index)) => {
+                let lines = draft.list_mut(list);
+                if index < lines.len() {
+                    lines.remove(index);
+                }
+            }
+            TemplateIntent::Add(list) => {
+                let lines = draft.list_mut(list);
+                lines.push(String::new());
+                focus = Some(TemplateLine::Item(list, lines.len() - 1));
+            }
+            TemplateIntent::AddTime => {
+                draft.times.push("09:00".to_owned());
+                focus = Some(TemplateLine::Time(draft.times.len() - 1));
+            }
+            _ => return,
+        }
+        if *draft == before {
+            return;
+        }
+        if typing.is_none() || self.run_setup.typing != typing {
+            self.run_setup.history.push(Past::Edit(before));
+        }
+        self.run_setup.typing = typing;
+        self.run_setup.focus = focus;
+        self.save_template();
+    }
+
+    /// Stores the template on screen. What cannot be stored stays on screen with the reason.
+    fn save_template(&mut self) {
+        self.forget_setup_reads();
+        let Some(draft) = self.run_setup.draft.as_mut() else {
+            return;
+        };
+        draft.error = None;
+        let parts = match draft.parts() {
+            Ok(parts) => parts,
+            Err(why) => {
+                draft.error = Some(self.tr.t(match why {
+                    DraftError::Name => "setup-error-name",
+                    DraftError::Time => "setup-error-time",
+                }));
+                return;
+            }
+        };
+        let Some(id) = draft.id else {
+            return;
+        };
+        let saved = lock_library(&self.library).update_run_template(
+            id,
+            &parts.name,
+            &parts.sections,
+            &parts.times,
+            &parts.checks,
+        );
+        if let Err(err) = saved {
+            draft.error = Some(match err {
+                LibraryError::Duplicate(_) => self.tr.t("setup-error-duplicate"),
+                LibraryError::EmptyName => self.tr.t("setup-error-name"),
+                LibraryError::BadTime(_) => self.tr.t("setup-error-time"),
+                other => library_notice(&self.tr, &other),
+            });
+        }
+        self.reload_run_meta();
+    }
+
+    /// Stores `draft` as a new template and shows it.
+    fn add_template(&mut self, mut draft: Draft) -> Option<RunTemplateId> {
+        self.forget_setup_reads();
+        let parts = draft.parts().ok()?;
+        let added = lock_library(&self.library).add_run_template(
+            &parts.name,
+            &parts.sections,
+            &parts.times,
+            &parts.checks,
+        );
+        match added {
+            Ok(id) => {
+                draft.id = Some(id);
+                draft.error = None;
+                self.run_setup.typing = None;
+                self.run_setup.draft = Some(draft);
+                Some(id)
+            }
+            Err(err) => {
+                self.notice.problem(library_notice(&self.tr, &err));
+                None
             }
         }
     }
 
-    fn open_template_draft(&mut self, draft: Draft) {
-        self.run_setup.draft = Some(draft);
-        self.floating.open_sheet(Sheet::RunTemplate);
+    fn delete_template(&mut self) {
+        let Some(shown) = self.run_setup.draft.as_ref().and_then(|draft| draft.id) else {
+            return;
+        };
+        let mut library = lock_library(&self.library);
+        // What is stored comes back, not a change the page could not store.
+        let stored = library.run_template(shown);
+        let deleted = stored.and_then(|template| {
+            library
+                .delete_run_template(shown)
+                .map(|()| Draft::from_template(&template))
+        });
+        drop(library);
+        match deleted {
+            Ok(draft) => {
+                self.run_setup.history.push(Past::Deleted(draft));
+                self.run_setup.draft = None;
+                self.run_setup.typing = None;
+                self.reload_run_meta();
+            }
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
+        }
     }
 
-    /// "Salvar como modelo": the sheet opens with the sections and the checklist of the open run
-    /// order. Saving links the run order to the new template.
+    /// Ctrl+Z on "Modelos de roteiro". `false` when there is nothing to give back.
+    pub(in crate::app) fn undo_template(&mut self) -> bool {
+        self.run_setup.typing = None;
+        match self.run_setup.history.pop() {
+            Some(Past::Edit(draft)) => {
+                self.run_setup.draft = Some(draft);
+                self.save_template();
+                true
+            }
+            Some(Past::Deleted(draft)) => {
+                let old = draft.id;
+                if let Some(new) = self.add_template(draft) {
+                    // Earlier steps of the deleted template now mean the one that came back.
+                    for past in &mut self.run_setup.history {
+                        let (Past::Edit(held) | Past::Deleted(held)) = past;
+                        if held.id == old {
+                            held.id = Some(new);
+                        }
+                    }
+                    self.reload_run_meta();
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// "Salvar como modelo": a template with the sections and the checklist of the open run
+    /// order, linked to it, shown on "Modelos de roteiro".
     pub(in crate::app) fn open_template_from_run(&mut self) {
         let sections = self
             .items
@@ -648,79 +1025,27 @@ impl PatmosApp {
                 Vec::new()
             }
         };
-        let name = if is_free(&self.event) {
+        let base = if is_free(&self.event) {
             self.tr.t("setup-new-template-name")
         } else {
             self.event.name.clone()
         };
-        self.open_template_draft(Draft {
-            name,
+        let templates = self.run_templates_now();
+        let added = self.add_template(Draft {
+            name: free_name(&base, &templates),
             sections,
             checks,
-            link: Some(self.event.id),
             ..Draft::default()
         });
-    }
-
-    fn save_draft(&mut self) {
-        let Some(mut draft) = self.run_setup.draft.take() else {
+        let Some(id) = added else {
             return;
         };
-        let parts = match draft.parts() {
-            Ok(parts) => parts,
-            Err(why) => {
-                draft.error = Some(self.tr.t(match why {
-                    DraftError::Name => "setup-error-name",
-                    DraftError::Time => "setup-error-time",
-                }));
-                self.run_setup.draft = Some(draft);
-                return;
-            }
-        };
-        let saved = {
-            let mut library = lock_library(&self.library);
-            let stored = match draft.id {
-                Some(id) => library
-                    .update_run_template(
-                        id,
-                        &parts.name,
-                        &parts.sections,
-                        &parts.times,
-                        &parts.checks,
-                    )
-                    .map(|()| id),
-                None => library.add_run_template(
-                    &parts.name,
-                    &parts.sections,
-                    &parts.times,
-                    &parts.checks,
-                ),
-            };
-            stored.and_then(|id| match draft.link {
-                Some(event) => library
-                    .set_event_run_template(event, Some(id.0))
-                    .map(|()| id),
-                None => Ok(id),
-            })
-        };
-        match saved {
-            Ok(id) => {
-                if draft.select {
-                    self.run_setup.choose_start(SetupStart::Template(id.0));
-                }
-                self.floating.close_sheet();
-                self.reload_run_meta();
-            }
-            Err(err) => {
-                draft.error = Some(match err {
-                    LibraryError::Duplicate(_) => self.tr.t("setup-error-duplicate"),
-                    LibraryError::EmptyName => self.tr.t("setup-error-name"),
-                    LibraryError::BadTime(_) => self.tr.t("setup-error-time"),
-                    other => library_notice(&self.tr, &other),
-                });
-                self.run_setup.draft = Some(draft);
-            }
+        let linked = lock_library(&self.library).set_event_run_template(self.event.id, Some(id.0));
+        if let Err(err) = linked {
+            self.notice.problem(library_notice(&self.tr, &err));
         }
+        self.reload_run_meta();
+        self.floating.open_topic(Topic::Event(EventTab::Types));
     }
 
     /// The new run order of "Novo roteiro": its start, day, time and name.

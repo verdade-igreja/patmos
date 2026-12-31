@@ -4,11 +4,6 @@ use patmos_library::{ItemId, RunItem, SongId, SongSummary};
 
 use super::selection::Selection;
 
-/// Removing this run-order item ends the live item.
-pub fn removing_ends_live(live: Option<ItemId>, item: ItemId) -> bool {
-    live == Some(item)
-}
-
 /// Deleting `song` ends the live item when that item is the song.
 pub fn deleting_ends_live(items: &[RunItem], live: Option<ItemId>, song: SongId) -> bool {
     matches!(

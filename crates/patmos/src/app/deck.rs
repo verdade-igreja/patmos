@@ -547,7 +547,8 @@ impl PatmosApp {
         let users = lock_library(&self.library)
             .deck_run_orders(deck.deck)
             .unwrap_or(1);
-        if users > 1 {
+        // A deck in a fixed section is one item in every run order: nothing to keep apart.
+        if users > 1 && super::run_fixed::fixed_of(&self.items, item).is_none() {
             self.offer_deck_copy(item, kept);
         } else if image_removed {
             self.offer_deck_undo(kept, self.tr.t("deck-image-removed"));

@@ -165,8 +165,10 @@ fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         ),
         Vec2::new(m.px(TARGET_W), control),
     );
-    let name = target_name(tr, state).unwrap_or_default();
-    let label = tr.t_args("new-song-adding", &[("section", name)]);
+    let label = match state.target.and_then(|index| state.targets.get(index)) {
+        Some(section) => tr.t_args("new-song-adding", &[("section", section.clone())]),
+        None => tr.t("new-song-adding-end"),
+    };
     let mut at = place(ui, place_rect, "new-song-target");
     let clicked = Button::new(&label)
         .variant(Variant::Outline)

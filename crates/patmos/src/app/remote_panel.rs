@@ -889,6 +889,7 @@ impl PatmosApp {
         command: RemoteCommand,
         ctx: &egui::Context,
     ) {
+        self.sync_frozen_mark();
         // The published state can be 50 ms old: the centre may have become busy after the phone
         // checked. Dropped silently, before the log line.
         if patmos_remote::refused_while_blocked(
@@ -1821,30 +1822,23 @@ mod tests {
         assert_eq!(block, RemoteBlock::Recording);
     }
 
-    #[test]
-    fn a_sheet_blocks_as_editing() {
-        let floating = open(None, Some(view::Sheet::RunTemplate));
-        assert_eq!(classify_block(floating, false, false), RemoteBlock::Editing);
-    }
-
     /// A page in the centre edits library data, so it counts as a centre editor.
     #[test]
     fn every_page_blocks_as_editing() {
         for page in view::Page::ALL {
             let expected = match page {
                 view::Page::Song
-                | view::Page::SongEditor
-                | view::Page::Arrangement
                 | view::Page::NewSong
                 | view::Page::TextLook
                 | view::Page::Compare => RemoteBlock::Editing,
+                view::Page::Shortcuts => RemoteBlock::None,
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");
         }
         let library = patmos_library::Library::open_in_memory().expect("library");
         let (mut app, _) = crate::app::tests::app_on(library);
         assert_eq!(app.remote_block(), RemoteBlock::None);
-        app.open_page(view::Page::Arrangement);
+        app.open_page(view::Page::Song);
         assert_eq!(app.remote_block(), RemoteBlock::Editing);
     }
 
@@ -1854,19 +1848,12 @@ mod tests {
         assert_eq!(classify_block(floating, false, false), RemoteBlock::None);
     }
 
-    #[test]
-    fn a_sheet_over_a_topic_still_blocks() {
-        let floating = open(Some(view::Topic::Songs), Some(view::Sheet::RunTemplate));
-        assert_eq!(classify_block(floating, false, false), RemoteBlock::Editing);
-    }
-
     /// Walks every sheet and topic. The `match`es have no wildcard arm, so a new variant fails to
     /// compile here until its block is written down.
     #[test]
     fn every_sheet_and_topic_has_the_block_the_rule_gives() {
         for sheet in view::Sheet::ALL {
             let expected = match sheet {
-                view::Sheet::RunTemplate => RemoteBlock::Editing,
                 view::Sheet::Fundo => RemoteBlock::None,
             };
             let floating = open(None, Some(sheet));

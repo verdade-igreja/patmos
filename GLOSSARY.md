@@ -13,6 +13,12 @@ _Avoid_: Service, culto, show
 The ordered list of items presented during one event.
 _Avoid_: Setlist, service list
 
+**Seção fixa** (fixed section; `FixedSection` in code):
+A section of the run order that is in every roteiro, such as the welcome loop. Its name, items,
+their order and its autoplay are the same in all of them; its place is each roteiro's own, and
+what is on air is only the open one's. It is a section of a roteiro, not a song's **Seção**.
+_Avoid_: Global section, pinned section
+
 **Modelo de roteiro** (run template; `RunTemplate` in code):
 A saved set of section names that a new roteiro starts from, so they are not typed again each time.
 _Avoid_: Event template, template
@@ -67,15 +73,15 @@ One image or video the operator chooses as the background for every item, until 
 or clear it. It does not change the item, the event or the template.
 _Avoid_: Default background, theme
 
-**Playlist** (`Playlist` in code):
+**Coleção** (collection; `Playlist` in code):
 A named list of images or videos in the media library, from which the operator picks backgrounds.
 It is not a run order.
-_Avoid_: Run order, roteiro, setlist
+_Avoid_: Playlist, run order, roteiro, setlist
 
-**Modelo de letra** (template; `Template` in code):
+**Aparência da letra** (text look; `Template` in code):
 A named look for slides: font, size, colours, outline, shadow, text position, lines per slide and
 a default background. An event has a default template, and any item can use another.
-_Avoid_: Theme, style, design system
+_Avoid_: Modelo de letra, modelo, lyric template, theme, style, design system
 
 ## Songs
 
@@ -156,6 +162,22 @@ The saved way one media file meets the output frame. The four words are Preenche
 (fit), Esticar (stretch) and Original. One value is stored on the file and used wherever that
 file is shown.
 _Avoid_: fit mode, crop, scale
+
+**Preto** (black; F3 or B):
+Nothing is drawn on the output, while the operator keeps working on the screen.
+_Avoid_: Esconder tudo, Hide all
+
+**No ar** (on air):
+On the output now. The action is **Pôr no ar** (put on air).
+_Avoid_: Ao vivo, AO VIVO, publicar, mostrar agora, live
+
+**Excluir** (delete):
+Gone from the library.
+_Avoid_: Apagar
+
+**Tirar** (take out):
+Out of the run order or off the screen. The thing stays in the library.
+_Avoid_: Remover, apagar
 
 **Congelar** (freeze; F5):
 Holds the picture on the output while the operator keeps working on the screen. Only the picture

@@ -467,7 +467,10 @@ fn run_keys(
                 with_shared(shared, |shared| shared.reset_show = true);
                 ctx.request_repaint_of(egui::ViewportId::ROOT);
             }
-            keys::KeyAction::SelectAll => {}
+            // The run order is the operator window's.
+            keys::KeyAction::SelectAll | keys::KeyAction::OpenItem { .. } => {}
+            // So is the shortcuts page.
+            keys::KeyAction::Shortcuts => {}
             // The output window has no centre cards. Enter stays an operator action.
             keys::KeyAction::Centre => {}
         }
@@ -990,6 +993,23 @@ mod tests {
     fn block_output_keys(app: &PatmosApp, ctx: &egui::Context) {
         with_shared(&app.shared, |shared| shared.keys_blocked = true);
         app.publish_output(ctx);
+    }
+
+    /// 15-ux/65: a clicker's blank button, on the output window.
+    #[test]
+    fn the_dot_key_blacks_and_restores_from_the_output_window() {
+        let ctx = context();
+        let app = on_air(&ctx);
+        output_pass(&ctx, &app, press(egui::Key::Period));
+        assert!(live_black(&app), "\".\" blacks the output");
+        // Let go, or egui reads the second press as a repeat.
+        let mut release = press(egui::Key::Period);
+        if let egui::Event::Key { pressed, .. } = &mut release[0] {
+            *pressed = false;
+        }
+        output_pass(&ctx, &app, release);
+        output_pass(&ctx, &app, press(egui::Key::Period));
+        assert!(!live_black(&app), "a second one restores it");
     }
 
     #[test]

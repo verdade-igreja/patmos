@@ -3,7 +3,9 @@ use patmos_core::Song;
 use patmos_library::{EventId, Library, RunItem};
 
 use super::super::tests::app_on;
-use super::super::view::{EventTab, SetupEditorIntent, SetupIntent, SetupStart, Sheet, Topic};
+use super::super::view::{
+    EventTab, SetupIntent, SetupStart, TemplateIntent, TemplateLine, TemplateList, Topic,
+};
 use super::*;
 
 fn event(id: i64, date: &str, name: &str) -> Event {
@@ -69,39 +71,6 @@ fn the_draft_needs_a_name_and_times_in_hh_mm_and_drops_empty_lines() {
         Err(DraftError::Time),
         "an empty time row is not a time"
     );
-}
-
-#[test]
-fn editing_a_draft_adds_moves_and_removes_lines() {
-    let mut draft = Draft::default();
-    edit_draft(&mut draft, SetupEditorIntent::Name("Culto".into()));
-    for _ in 0..3 {
-        edit_draft(&mut draft, SetupEditorIntent::AddSection);
-    }
-    for (index, name) in ["A", "B", "C"].into_iter().enumerate() {
-        edit_draft(&mut draft, SetupEditorIntent::Section(index, name.into()));
-    }
-    use crate::app::view::SetupDirection::{Down, Up};
-    edit_draft(&mut draft, SetupEditorIntent::MoveSection(0, Down));
-    assert_eq!(draft.sections, lines(&["B", "A", "C"]));
-    edit_draft(&mut draft, SetupEditorIntent::MoveSection(0, Up));
-    edit_draft(&mut draft, SetupEditorIntent::MoveSection(2, Down));
-    assert_eq!(draft.sections, lines(&["B", "A", "C"]), "the ends stay");
-    edit_draft(&mut draft, SetupEditorIntent::RemoveSection(1));
-    assert_eq!(draft.sections, lines(&["B", "C"]));
-    edit_draft(&mut draft, SetupEditorIntent::RemoveSection(9));
-    edit_draft(&mut draft, SetupEditorIntent::AddTime);
-    assert_eq!(draft.times, lines(&["09:00"]));
-    edit_draft(&mut draft, SetupEditorIntent::Time(0, "18:30".into()));
-    edit_draft(&mut draft, SetupEditorIntent::AddCheck);
-    edit_draft(&mut draft, SetupEditorIntent::Check(0, "Ligar".into()));
-    assert_eq!(
-        (draft.times.clone(), draft.checks.clone()),
-        (lines(&["18:30"]), lines(&["Ligar"]))
-    );
-    edit_draft(&mut draft, SetupEditorIntent::RemoveTime(0));
-    edit_draft(&mut draft, SetupEditorIntent::RemoveCheck(0));
-    assert!(draft.times.is_empty() && draft.checks.is_empty());
 }
 
 #[test]
@@ -445,223 +414,100 @@ fn a_question_is_dropped_when_its_panel_closes() {
     assert!(app.run_setup.pending().is_none());
 }
 
+fn stored(app: &super::super::PatmosApp) -> Vec<RunTemplate> {
+    lock_library(&app.library)
+        .run_templates()
+        .expect("templates")
+}
+
+/// The fixture on "Modelos de roteiro" with its template on screen.
+fn on_templates() -> (super::super::PatmosApp, RunTemplateId) {
+    let (mut app, _, _) = fixture();
+    let id = template(&mut app);
+    app.floating.open_topic(Topic::Event(EventTab::Types));
+    let _ = app.setup_page();
+    (app, id)
+}
+
 #[test]
-fn save_as_template_fills_the_sheet_from_the_run_order_and_saving_links_it() {
+fn a_change_is_stored_at_once_and_ctrl_z_gives_it_back() {
+    let (mut app, id) = on_templates();
+    let before = stored(&app);
+    for letters in ["Culto da", "Culto da manhã"] {
+        app.apply_template_intent(TemplateIntent::Text(TemplateLine::Name, letters.into()));
+    }
+    app.apply_template_intent(TemplateIntent::Remove(TemplateLine::Time(1)));
+    app.apply_template_intent(TemplateIntent::Move {
+        list: TemplateList::Sections,
+        from: 0,
+        to: 1,
+    });
+    let now = &stored(&app)[0];
+    assert_eq!(now.id, id, "edited, not added");
+    assert_eq!(now.name, "Culto da manhã");
+    assert_eq!(now.times, ["09:00"]);
+    assert_eq!(now.sections[1], before[0].sections[0]);
+    assert!(app.undo_template());
+    assert!(app.undo_template());
+    assert!(app.undo_template(), "the typed name is one step");
+    assert_eq!(stored(&app), before);
+    assert!(!app.undo_template());
+}
+
+#[test]
+fn a_bad_time_shows_why_and_is_not_stored() {
+    let (mut app, _) = on_templates();
+    app.apply_template_intent(TemplateIntent::Text(TemplateLine::Time(0), "9h".into()));
+    let Some(super::super::view::SetupPage::Templates(page)) = app.setup_page() else {
+        panic!("the templates page");
+    };
+    assert!(page.problem);
+    assert_eq!(page.status, "Há um horário que não é HH:MM.");
+    assert_eq!(page.shown.expect("shown").bad_times, [true, false]);
+    assert_eq!(stored(&app)[0].times, ["09:00", "18:00"]);
+}
+
+#[test]
+fn a_template_is_duplicated_deleted_and_brought_back() {
+    let (mut app, _) = on_templates();
+    app.apply_template_intent(TemplateIntent::Duplicate);
+    assert_eq!(stored(&app).len(), 2);
+    assert_eq!(stored(&app)[1].name, "Culto de domingo (cópia)");
+    app.apply_template_intent(TemplateIntent::Delete);
+    assert_eq!(stored(&app).len(), 1);
+    assert!(app.undo_template());
+    assert_eq!(stored(&app).len(), 2);
+    assert_eq!(stored(&app)[1].name, "Culto de domingo (cópia)");
+    app.apply_template_intent(TemplateIntent::New);
+    app.apply_template_intent(TemplateIntent::New);
+    let names: Vec<String> = stored(&app).iter().map(|t| t.name.clone()).collect();
+    assert_eq!(names[2..], ["Novo modelo", "Novo modelo 2"]);
+}
+
+#[test]
+fn save_as_template_takes_the_run_order_links_it_and_shows_it() {
     let (mut app, ctx, _) = fixture();
     {
         let mut library = lock_library(&app.library);
         library
             .add_section(app.event.id, "Louvor", None)
             .expect("section");
-        library
-            .add_section(app.event.id, "Palavra", None)
-            .expect("section");
     }
     app.reload_items().expect("items");
     app.open_template_from_run();
-    assert_eq!(app.floating.sheet(), Some(Sheet::RunTemplate));
-    let editor = app.setup_editor().expect("the sheet has a draft");
-    assert_eq!(editor.name, "Domingo, 29/11");
-    assert_eq!(editor.sections, ["Louvor", "Palavra"]);
-    assert_eq!(editor.checks, ["Ligar o projetor"]);
-    assert!(editor.times.is_empty());
-    assert!(editor.can_save);
-    apply_editor(
-        &mut app,
-        vec![
-            SetupEditorIntent::Name("Culto de domingo".into()),
-            SetupEditorIntent::Save,
-        ],
-    );
-    assert!(app.floating.sheet().is_none(), "saved: the sheet closes");
-    assert!(app.run_setup.draft.is_none());
+    assert_eq!(app.floating.topic(), Some(Topic::Event(EventTab::Types)));
+    assert_eq!(stored(&app).len(), 1);
+    assert_eq!(stored(&app)[0].sections, ["Louvor"]);
     assert_eq!(
         app.run_template.as_deref(),
-        Some("Culto de domingo"),
-        "the run order is linked"
+        Some(stored(&app)[0].name.as_str())
     );
-    let stored = lock_library(&app.library)
-        .run_templates()
-        .expect("templates");
-    assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].sections, ["Louvor", "Palavra"]);
-    let _ = ctx;
-}
-
-fn apply_editor(app: &mut super::super::PatmosApp, intents: Vec<SetupEditorIntent>) {
-    app.apply_editor_intents(intents);
-}
-
-#[test]
-fn abandoning_the_sheet_keeps_nothing() {
-    let (mut app, ctx, _) = fixture();
-    app.floating.open_topic(Topic::Event(EventTab::New));
-    apply(&mut app, &ctx, vec![SetupIntent::NewTemplate]);
-    assert_eq!(app.floating.sheet(), Some(Sheet::RunTemplate));
-    apply_editor(
+    apply(
         &mut app,
-        vec![
-            SetupEditorIntent::Name("Rascunho".into()),
-            SetupEditorIntent::AddSection,
-            SetupEditorIntent::Section(0, "Louvor".into()),
-        ],
+        &ctx,
+        vec![SetupIntent::Template(TemplateIntent::Done)],
     );
-    assert!(app.run_setup.draft.is_some());
-    // The red close, Esc and a click on the dimmed area all end in `close_top`.
-    assert!(app.floating.close_top());
-    app.sync_run_setup();
-    assert!(app.run_setup.draft.is_none());
-    assert!(
-        lock_library(&app.library)
-            .run_templates()
-            .expect("templates")
-            .is_empty()
-    );
-    assert_eq!(
-        app.run_setup.start(),
-        SetupStart::Blank,
-        "nothing was chosen in the cards"
-    );
-    assert_eq!(
-        app.floating.topic(),
-        Some(Topic::Event(EventTab::New)),
-        "the panel stays"
-    );
-
-    // Opening it again starts from a fresh draft.
-    apply(&mut app, &ctx, vec![SetupIntent::NewTemplate]);
-    assert_eq!(
-        app.run_setup.draft.as_ref().map(|d| d.sections.len()),
-        Some(0)
-    );
-}
-
-#[test]
-fn a_sheet_restored_without_a_draft_closes() {
-    let (mut app, _, _) = fixture();
-    app.floating.open_sheet(Sheet::RunTemplate);
-    app.sync_run_setup();
-    assert!(app.floating.sheet().is_none());
-}
-
-#[test]
-fn a_template_saved_from_the_new_panel_is_chosen_there() {
-    let (mut app, ctx, _) = fixture();
-    app.floating.open_topic(Topic::Event(EventTab::New));
-    apply(&mut app, &ctx, vec![SetupIntent::NewTemplate]);
-    apply_editor(
-        &mut app,
-        vec![
-            SetupEditorIntent::Name("Culto de jovens".into()),
-            SetupEditorIntent::AddTime,
-            SetupEditorIntent::Time(0, "20:00".into()),
-            SetupEditorIntent::Save,
-        ],
-    );
-    assert!(app.floating.sheet().is_none());
-    let stored = lock_library(&app.library)
-        .run_templates()
-        .expect("templates");
-    assert_eq!(app.run_setup.start(), SetupStart::Template(stored[0].id.0));
-    let shown = app.new_run();
-    assert_eq!(shown.time(), "20:00", "its time is already chosen");
-    assert!(shown.ready());
-}
-
-#[test]
-fn the_editor_refuses_a_missing_name_a_bad_time_and_a_taken_name() {
-    let (mut app, ctx, _) = fixture();
-    template(&mut app);
-    app.floating.open_topic(Topic::Event(EventTab::Types));
-    apply(&mut app, &ctx, vec![SetupIntent::NewTemplate]);
-
-    apply_editor(&mut app, vec![SetupEditorIntent::Name("  ".into())]);
-    assert!(!app.setup_editor().expect("editor").can_save);
-    apply_editor(&mut app, vec![SetupEditorIntent::Save]);
-    assert_eq!(
-        app.setup_editor().expect("still open").error.as_deref(),
-        Some("Dê um nome ao modelo.")
-    );
-
-    apply_editor(
-        &mut app,
-        vec![
-            SetupEditorIntent::Name("Outro".into()),
-            SetupEditorIntent::AddTime,
-            SetupEditorIntent::Time(0, "9h".into()),
-        ],
-    );
-    let editor = app.setup_editor().expect("editor");
-    assert_eq!(editor.bad_times, [true]);
-    assert!(!editor.can_save);
-    apply_editor(&mut app, vec![SetupEditorIntent::Save]);
-    assert!(app.setup_editor().expect("still open").error.is_some());
-    assert_eq!(
-        lock_library(&app.library).run_templates().expect("t").len(),
-        1
-    );
-
-    apply_editor(
-        &mut app,
-        vec![
-            SetupEditorIntent::Time(0, "10:00".into()),
-            SetupEditorIntent::Name("Culto de domingo".into()),
-            SetupEditorIntent::Save,
-        ],
-    );
-    assert_eq!(
-        app.setup_editor().expect("still open").error.as_deref(),
-        Some("Já existe um modelo com este nome."),
-        "the draft stays so the name can change"
-    );
-    assert_eq!(
-        lock_library(&app.library).run_templates().expect("t").len(),
-        1
-    );
-
-    apply_editor(
-        &mut app,
-        vec![
-            SetupEditorIntent::Name("Outro".into()),
-            SetupEditorIntent::Save,
-        ],
-    );
-    assert!(app.floating.sheet().is_none());
-    assert_eq!(
-        lock_library(&app.library).run_templates().expect("t").len(),
-        2
-    );
-}
-
-#[test]
-fn editing_a_template_replaces_it_and_leaves_made_run_orders_alone() {
-    let (mut app, ctx, _) = fixture();
-    let id = template(&mut app);
-    app.floating.open_topic(Topic::Event(EventTab::Types));
-    apply(&mut app, &ctx, vec![SetupIntent::Edit(id.0)]);
-    let editor = app.setup_editor().expect("editor");
-    assert_eq!(editor.name, "Culto de domingo");
-    assert_eq!(editor.times, ["09:00", "18:00"]);
-    apply_editor(
-        &mut app,
-        vec![
-            SetupEditorIntent::Name("Culto da manhã".into()),
-            SetupEditorIntent::RemoveTime(1),
-            SetupEditorIntent::Save,
-        ],
-    );
-    let stored = lock_library(&app.library)
-        .run_template(id)
-        .expect("template");
-    assert_eq!(
-        (stored.name.as_str(), stored.times.clone()),
-        ("Culto da manhã", lines(&["09:00"]))
-    );
-    assert_eq!(
-        lock_library(&app.library).run_templates().expect("t").len(),
-        1,
-        "edited, not added"
-    );
+    assert_eq!(app.floating.topic(), None);
 }
 
 #[test]
@@ -682,4 +528,96 @@ fn closing_goes_to_the_newest_free_run_order_and_makes_one_when_there_is_none() 
     app.go_free(&ctx);
     assert_eq!(app.event.id, free);
     assert_eq!(event_count(&app), before + 2);
+}
+
+#[test]
+fn a_run_order_is_renamed_and_moved_in_the_form() {
+    let (mut app, ctx, _) = fixture();
+    let old = lock_library(&app.library)
+        .create_event("2026-01-04", "Janeiro")
+        .expect("old");
+    app.floating.open_topic(Topic::Event(EventTab::Open));
+    apply(
+        &mut app,
+        &ctx,
+        vec![
+            SetupIntent::EditRun {
+                id: old.0,
+                name: true,
+            },
+            SetupIntent::Name("Vigília".into()),
+            SetupIntent::Day(1),
+            SetupIntent::Other("20:00".into()),
+            SetupIntent::SaveRun,
+        ],
+    );
+    let saved = lock_library(&app.library).event(old).expect("saved");
+    assert_eq!(
+        (&*saved.name, &*saved.date, &*saved.time),
+        ("Vigília", "2026-01-05", "20:00")
+    );
+    app.rename_open_run("Domingo de manhã");
+    assert_eq!(app.event.name, "Domingo de manhã");
+}
+
+#[test]
+fn a_deleted_run_order_comes_back_with_its_rows_and_the_song_stays() {
+    let (mut app, ctx, item) = fixture();
+    let open = app.event.id;
+    let before = lock_library(&app.library)
+        .capture_run(open)
+        .expect("before");
+    let events = event_count(&app);
+    apply(&mut app, &ctx, vec![SetupIntent::DeleteRun(open.0)]);
+    assert_ne!(app.event.id, open, "the free run order takes its place");
+    assert!(
+        lock_library(&app.library)
+            .events()
+            .expect("events")
+            .iter()
+            .all(|event| event.id != open)
+    );
+    assert_eq!(
+        lock_library(&app.library).summaries().expect("songs").len(),
+        1
+    );
+    app.undo_latest(&ctx);
+    assert_eq!(app.event.id, open);
+    assert_eq!(event_count(&app), events + 1, "and the free one stays");
+    assert_eq!(
+        lock_library(&app.library).capture_run(open).expect("after"),
+        before
+    );
+    assert_eq!(app.items[0].id(), item);
+}
+
+#[test]
+fn the_open_run_order_cannot_be_deleted_while_live() {
+    let (mut app, ctx, item) = fixture();
+    let open = app.event.id;
+    app.live = Some(item);
+    apply(&mut app, &ctx, vec![SetupIntent::DeleteRun(open.0)]);
+    assert_eq!(app.event.id, open);
+    assert!(
+        lock_library(&app.library)
+            .events()
+            .expect("events")
+            .iter()
+            .any(|event| event.id == open)
+    );
+}
+
+#[test]
+fn copy_the_last_one_takes_the_newest_of_the_weekday() {
+    let held = [
+        event(1, "2026-11-22", "Domingo velho"),
+        event(2, "2026-11-29", "Domingo"),
+        event(3, "2026-12-02", "Quarta"),
+        event(4, "2026-12-13", "Domingo que vem"),
+    ];
+    let of = |date: &str| last_of_weekday(&held, day(date)).map(|event| event.id.0);
+    assert_eq!(of("2026-12-06"), Some(2), "not the one still to come");
+    assert_eq!(of("2026-12-09"), Some(3));
+    assert_eq!(of("2026-11-15"), Some(4), "else the newest of that weekday");
+    assert_eq!(of("2026-12-11"), None);
 }

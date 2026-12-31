@@ -7,7 +7,6 @@
 //! [`PatmosApp`] and the frame loop.
 
 mod announce;
-mod arrangement_sheet;
 mod atlas;
 mod auto_mode;
 mod background;
@@ -50,6 +49,7 @@ mod remote;
 pub(in crate::app) mod remote_panel;
 mod right_column;
 mod run_column;
+mod run_fixed;
 mod run_setup;
 mod screen_watch;
 mod section_autoplay;
@@ -59,7 +59,6 @@ mod sidebar;
 mod slide_list;
 mod song_centre;
 mod song_detail;
-mod song_editor;
 mod song_page;
 mod song_search;
 mod sound;
@@ -94,7 +93,6 @@ use patmos_library::{
     SongSummary, TemplateId, VersionId, VideoEnd,
 };
 
-use crate::arrangement::ArrangementEdit;
 use crate::i18n::Tr;
 use crate::media::ThumbnailPump;
 use crate::session::{
@@ -248,22 +246,6 @@ struct SlideEdit {
     focus: bool,
 }
 
-/// "Editar arranjo" for the current selection.
-struct ArrangementDraft {
-    target: DraftTarget,
-    /// Song as stored, so a rename can be told apart from an arrangement edit.
-    base: Song,
-    edit: ArrangementEdit,
-    /// The new interface's "+ seção" list is open.
-    adding: bool,
-}
-
-#[derive(Clone, Copy)]
-enum DraftTarget {
-    Song(SongId),
-    Item { item: ItemId, song: SongId },
-}
-
 /// Which open list the file selection belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MediaList {
@@ -280,6 +262,13 @@ fn gesture_media(gesture: patmos_core::Gesture<i64>) -> patmos_core::Gesture<Med
         patmos_core::Gesture::Right(key) => patmos_core::Gesture::Right(MediaId(key)),
         patmos_core::Gesture::All => patmos_core::Gesture::All,
     }
+}
+
+/// The wall as Congelar holds it.
+struct FrozenMark {
+    item: Option<ItemId>,
+    title: Option<String>,
+    place: Option<(usize, usize)>,
 }
 
 pub struct PatmosApp {
@@ -366,6 +355,10 @@ pub struct PatmosApp {
     /// The last song that went on air without joining the run order. It is on air while
     /// `live` is its id.
     outside: Option<outside::OutsideSong>,
+    /// The fixed sections the open run order lacks, read by `reload_fixed`.
+    run_missing_fixed: Vec<(i64, String)>,
+    /// A run-order step was taken: after this frame, see whether it reached a locked run order.
+    fixed_check: bool,
     /// The open run order's checklist (new interface), read by `reload_run_meta`.
     run_checks: Vec<patmos_library::EventCheck>,
     /// Name of the template the open run order came from.
@@ -439,6 +432,10 @@ pub struct PatmosApp {
     deck_copy: Option<(ItemId, patmos_library::DeckCapture)>,
     /// What the notice bar's "Desfazer" does, when it offers one.
     undo_offer: Option<undo::UndoOffer>,
+    /// The recording just left with marks, for the notice's "Desfazer".
+    discarded_recording: Option<recording::RecordingSession>,
+    /// What the wall held when Congelar was turned on; the bar and the cards mark it.
+    frozen_mark: Option<FrozenMark>,
     /// The notice text that offered "Desfazer". A later notice hides the action.
     undo_notice: Option<String>,
     /// The notice bar offers "Voltar ao ar" after a crash.
@@ -457,9 +454,7 @@ pub struct PatmosApp {
     /// The updater already asked, so the next close is not asked again.
     close_allowed: bool,
     /// "Editar arranjo". Closed when `None`.
-    arrangement: Option<ArrangementDraft>,
     /// The song editor page, while it is open.
-    song_editor: Option<song_editor::SongEditor>,
     /// The song page, while it is open.
     song_page: Option<song_page::SongPage>,
     /// "Nova música" while its page is open.
@@ -787,12 +782,6 @@ impl PatmosApp {
             ui.state.draft_announcement.as_ref(),
         );
         let backdrop = crate::backdrop::State::load(&lock_library(&library));
-        // A song draft kept across a restart comes back on its page.
-        let restored_page = ui
-            .state
-            .draft_song
-            .is_some()
-            .then_some(view::Page::SongEditor);
         let mut app = Self {
             gpu: None,
             floating,
@@ -819,6 +808,7 @@ impl PatmosApp {
                     .map(Live::picture)
                     .unwrap_or(OutputState::Black),
                 idle_black: false,
+                black_waiting: false,
                 section_autoplay: false,
                 stop_section_autoplay: false,
                 toggle_projection: false,
@@ -874,6 +864,8 @@ impl PatmosApp {
             obs_test_until: None,
             event,
             run_locked: false,
+            run_missing_fixed: Vec::new(),
+            fixed_check: false,
             outside: None,
             run_checks: Vec::new(),
             run_template: None,
@@ -909,6 +901,8 @@ impl PatmosApp {
             undo: Vec::new(),
             deck_copy: None,
             undo_offer: None,
+            discarded_recording: None,
+            frozen_mark: None,
             undo_notice: None,
             crash_offer,
             crash,
@@ -919,12 +913,10 @@ impl PatmosApp {
             pending_delete: None,
             close_asked: false,
             close_allowed: false,
-            arrangement: None,
-            song_editor: None,
             song_page: None,
             new_song: None,
             compare: None,
-            page: restored_page,
+            page: None,
             field_before: None,
             panel_rect: None,
             leaving: false,
@@ -1037,6 +1029,8 @@ impl eframe::App for PatmosApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _slow = output_watch::SlowFrame::operator();
+        // Before this frame's input: F5 on the output window froze what is live now.
+        self.sync_frozen_mark();
         self.renew_hidden_ui(ui.ctx());
         if self.gpu.is_none()
             && let Some(state) = frame.wgpu_render_state()
@@ -1147,8 +1141,16 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::Freeze if !blocked && !recording_open => {
                         self.toggle_freeze(ui.ctx());
                     }
+                    keys::KeyAction::Shortcuts if !blocked && !recording_open => {
+                        self.toggle_shortcuts();
+                    }
                     keys::KeyAction::ToggleProjection if !blocked && !recording_open => {
                         self.toggle_projection();
+                    }
+                    keys::KeyAction::OpenItem { forward }
+                        if !blocked && self.recording.is_none() =>
+                    {
+                        self.open_step(forward, ui.ctx());
                     }
                     keys::KeyAction::Reset if !blocked && !recording_open => {
                         self.reset_presentation(ui.ctx());
@@ -1313,8 +1315,11 @@ impl PatmosApp {
                 && self.recording.is_none()
                 && self.floating.topic().is_none(),
         };
-        let title = self.live_title();
-        let place = self.live_place();
+        self.sync_frozen_mark();
+        let (title, place) = match &self.frozen_mark {
+            Some(mark) => (mark.title.clone(), mark.place),
+            None => (self.live_title(), self.live_place()),
+        };
         let (kind, motion, auto_running, auto_mark, auto_left, clear) = self.output_snapshot();
         let live_heading = self.tr.t(if self.program_only() {
             "monitor-program-only"
@@ -1340,8 +1345,14 @@ impl PatmosApp {
             self.tr
                 .t_args("notice-count", &[("total", self.notice.len().to_string())])
         });
+        // The words stay while F3 still has something hidden.
+        let black_waiting = with_shared(&self.shared, |shared| {
+            shared.black_waiting &= shared::output_blacked(shared);
+            shared.black_waiting
+        })
+        .then(|| self.tr.t("notice-black-waiting"));
         let notice = view::notice_line(
-            self.notice.as_deref(),
+            self.notice.as_deref().or(black_waiting.as_deref()),
             self.background.error.as_deref(),
             self.background_error_hidden,
         )
@@ -1369,20 +1380,15 @@ impl PatmosApp {
         let settings_nav = settings.as_ref().map(|_| self.settings_nav());
         let marks = self.settings_marks();
         let setup = self.setup_page();
-        let editor = self.setup_editor();
         self.sync_text_models(ui.ctx());
-        self.sync_song_editor();
         self.sync_song_page(ui.ctx());
         let song_page_data = self.song_page_data();
         self.sync_new_song();
         let new_song_data = self.new_song_data();
         let compare_data = self.compare_data();
-        self.sync_arrangement_sheet();
         let models_data = self.text_models_data(output_size);
-        let editor_data = self.song_editor_data();
-        let arrangement_data = self.arrangement_data();
         let library_data = self.library_data(ui.ctx());
-        let announcing = with_shared(&self.shared, |shared| !shared.on_air.is_empty());
+        let announcements = with_shared(&self.shared, |shared| shared.on_air.entries().len());
         let controls = self.video_controls();
         let name_edit = self.run_name_edit.take().map(|id| id.0);
         if let Some(added) = self.run_reveal.take() {
@@ -1458,6 +1464,7 @@ impl PatmosApp {
                 auto_running,
                 auto_mark,
                 recording: self.recording.is_some(),
+                next_item: self.item_step(true).is_some(),
                 black: with_shared(&self.shared, |shared| shared::output_blacked(shared)),
                 hide_text: clear.text,
                 hide_background: clear.background,
@@ -1473,7 +1480,7 @@ impl PatmosApp {
                 // The core always holds one run order until a run order can be none.
                 run_order: true,
                 frozen,
-                announcing,
+                announcements,
                 on_output: with_shared(&self.shared, |shared| shared::anything_on_output(shared)),
                 wired: view::Wired {
                     auto: true,
@@ -1518,19 +1525,14 @@ impl PatmosApp {
             settings_nav,
             size_choice: self.ui.state.size,
             setup,
-            editor,
             fundo: fundo_sheet,
             text_models: models_data.as_ref().map(TextModelsData::state),
             dialog: self.modal_open() || fundo_dialog,
             library: library_rows.as_ref().map(library_panel::LibraryRows::state),
             page: self.page,
-            song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
             song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
             new_song: new_song_data.as_ref().map(new_song::NewSongData::state),
             compare: compare_data.as_ref().map(compare::CompareData::state),
-            arrangement: arrangement_data
-                .as_ref()
-                .map(arrangement_sheet::ArrangementData::state),
             run_order: run_data.state(
                 &run_rows,
                 &run_checks,
@@ -1593,6 +1595,9 @@ impl PatmosApp {
                 view::LiveRowsIntent::GoTo(row) => {
                     actions.push(Action::Command(Command::GoTo(row)))
                 }
+                view::LiveRowsIntent::PlayPause => {
+                    actions.push(Action::Video(VideoCommand::PlayPause))
+                }
             }
         }
         self.apply_background_intents(painted.backgrounds, &mut actions, ui.ctx());
@@ -1648,6 +1653,7 @@ impl PatmosApp {
                 view::Intent::Freeze => self.toggle_freeze(ui.ctx()),
                 view::Intent::Reset => self.reset_presentation(ui.ctx()),
                 view::Intent::ToggleProjection => self.toggle_projection(),
+                view::Intent::Shortcuts => self.toggle_shortcuts(),
                 view::Intent::PreviousSlide => actions.push(Action::Command(Command::Previous)),
                 view::Intent::NextSlide => actions.push(Action::Command(Command::Next)),
                 // Opened above.
@@ -1692,18 +1698,15 @@ impl PatmosApp {
         if painted.page_back {
             self.leave_page();
         }
-        self.apply_song_editor_intents(painted.song_editor, ui.ctx());
         self.apply_song_page_intents(painted.song_page, ui.ctx());
         self.apply_new_song_intents(painted.new_song, ui.ctx());
         self.apply_compare_intents(painted.compare);
-        self.apply_arrangement_intents(painted.arrangement, ui.ctx());
         self.library_panel.across = painted.library_across.max(1);
         self.library_panel.searching = painted.library_searching;
         self.panel_rect = painted.panel_rect;
         self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
         self.focus_search = false;
         self.apply_setup_intents(painted.setup, ui.ctx());
-        self.apply_editor_intents(painted.editor);
         self.sync_run_setup();
         self.apply_run_intents(painted.run_order, &mut actions, ui.ctx());
         self.apply_settings(ui.ctx(), painted.settings);
@@ -1711,6 +1714,7 @@ impl PatmosApp {
         self.flush_sound();
         self.flush_video_volume(viewer::pointer_is_down(ui.ctx()));
         self.finish_frame(ui, actions);
+        self.tell_locked_fixed();
         self.persist_ui();
     }
 
@@ -1739,7 +1743,6 @@ impl PatmosApp {
         self.ui.state.frozen = frozen.then(ui_state::Frozen::default);
         let (topic, sheet) = self.floating.names();
         self.ui.state.draft_announcement = Some(self.announce.to_value());
-        self.ui.state.draft_song = self.song_draft_value();
         self.ui.state.floating = ui_state::FloatingOpen {
             topic: topic.map(str::to_owned),
             // The song detail window is gone: the song shows beside the list in Músicas.
@@ -1889,6 +1892,17 @@ impl PatmosApp {
     fn live_rows_state(&self) -> Option<view::LiveRowsState> {
         let title = self.live_title()?;
         let song = self.live_song.as_ref();
+        // Read before the lock: it takes the same one.
+        let video = self.live_video_controls().map(|controls| {
+            video_now(
+                &self.tr,
+                controls.paused,
+                controls.ready,
+                controls.position_ms,
+                controls.duration_ms,
+                controls.end,
+            )
+        });
         with_shared(&self.shared, |shared| match shared.live.as_ref()? {
             Live::Song(playback) => {
                 let rows = playback
@@ -1928,8 +1942,14 @@ impl PatmosApp {
                         Some(Position::Row(index)) => Some((index, self.tr.t("song-next-tag"))),
                         _ => None,
                     },
-                    end: next.is_none().then(|| self.tr.t("song-end")),
+                    end: next.is_none().then(|| match self.item_step(true) {
+                        Some(_) => self
+                            .tr
+                            .t_args("song-end-next", &[("key", view::NEXT_ITEM_KEY.to_owned())]),
+                        None => self.tr.t("song-end"),
+                    }),
                     clickable: true,
+                    video: None,
                 })
             }
             Live::Deck(deck) => {
@@ -1948,21 +1968,40 @@ impl PatmosApp {
                         .then(|| (deck.index + 1, self.tr.t("song-next-tag"))),
                     end: None,
                     clickable: true,
+                    video: None,
                 })
             }
             Live::Video { .. } => Some(view::LiveRowsState {
-                title: title.clone(),
-                rows: vec![view::LiveRow {
-                    heading: self.tr.t("run-item-video"),
-                    lines: vec![title],
-                }],
-                live: Some(0),
+                title,
+                rows: Vec::new(),
+                live: None,
                 next: None,
                 end: None,
                 clickable: false,
+                video,
             }),
             Live::Background { .. } => None,
         })
+    }
+
+    /// Takes the mark the moment the wall is found frozen, and drops it when it thaws.
+    pub(in crate::app) fn sync_frozen_mark(&mut self) {
+        if !with_shared(&self.shared, |shared| shared.frozen) {
+            self.frozen_mark = None;
+        } else if self.frozen_mark.is_none() {
+            self.frozen_mark = Some(FrozenMark {
+                item: self.live,
+                title: self.live_title(),
+                place: self.live_place(),
+            });
+        }
+    }
+
+    /// The slide of the open item that Congelar keeps on the wall.
+    pub(in crate::app) fn held_row(&self) -> Option<usize> {
+        let mark = self.frozen_mark.as_ref()?;
+        let open = mark.item.is_some() && self.selection_item() == mark.item;
+        mark.place.filter(|_| open).map(|(row, _)| row)
     }
 
     /// 0-based slide and how many the live item has. A video has none.
@@ -2106,7 +2145,12 @@ impl PatmosApp {
 
     fn close_notice(&mut self) {
         let Some(closed) = self.notice.as_deref().map(str::to_owned) else {
-            self.background_error_hidden = true;
+            // The black words first, then the background's error.
+            if !with_shared(&self.shared, |shared| {
+                std::mem::take(&mut shared.black_waiting)
+            }) {
+                self.background_error_hidden = true;
+            }
             return;
         };
         // Only what the closed notice offered ends with it.
@@ -2831,9 +2875,7 @@ impl PatmosApp {
     /// A request to leave the page, offered to the pages that ask before they lose a draft.
     /// Returns whether the page stays.
     fn page_guard_close(&mut self) -> bool {
-        self.song_editor_guard_close()
-            || self.new_song_guard_close()
-            || self.text_models_guard_close()
+        self.new_song_guard_close() || self.text_models_guard_close()
     }
 
     /// Opens a page over the middle column. The floating panels close so the page can be reached.
@@ -2877,6 +2919,14 @@ impl PatmosApp {
         self.bg_expanded = false;
     }
 
+    fn toggle_shortcuts(&mut self) {
+        if self.page == Some(view::Page::Shortcuts) {
+            self.close_page();
+        } else {
+            self.open_page(view::Page::Shortcuts);
+        }
+    }
+
     /// Closes the page. Its draft goes with it at the next sync.
     pub(in crate::app) fn close_page(&mut self) {
         self.page = None;
@@ -2899,6 +2949,14 @@ impl PatmosApp {
 
     /// Ctrl/Cmd+Z, when no box has the key (a box undoes its own typing).
     fn undo_on_key(&mut self, ui: &mut egui::Ui) {
+        if self.floating.topic() == Some(view::Topic::Event(view::EventTab::Types))
+            && self.floating.sheet().is_none()
+            && !ui.ctx().text_edit_focused()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            self.undo_template();
+            return;
+        }
         if self.floating.floats() || ui.ctx().text_edit_focused() || self.field_before.is_some() {
             return;
         }
@@ -3118,6 +3176,7 @@ impl PatmosApp {
     }
     fn reload_items(&mut self) -> Result<(), LibraryError> {
         self.items = lock_library(&self.library).run_order(self.event.id)?;
+        self.reload_fixed();
         self.ready.mark();
         self.timing_cache.clear();
         Ok(())
@@ -3157,6 +3216,41 @@ impl PatmosApp {
         }
     }
     /// The selected run-order item, when the selection is one.
+    /// The item Ctrl/Cmd + → (or ←) opens: the nearest one after (or before) the open item,
+    /// or the live one with nothing open. Section headers and announcements are passed over.
+    fn item_step(&self, forward: bool) -> Option<ItemId> {
+        let from = self
+            .selection_item()
+            .or(self.live)
+            .and_then(|id| self.items.iter().position(|item| item.id() == id));
+        let wanted =
+            |item: &&RunItem| !matches!(item, RunItem::Section(_) | RunItem::Announcement(_));
+        match (from, forward) {
+            (Some(at), true) => self.items.iter().skip(at + 1).find(wanted),
+            (Some(at), false) => self.items.iter().take(at).rev().find(wanted),
+            (None, true) => self.items.iter().find(wanted),
+            (None, false) => None,
+        }
+        .map(RunItem::id)
+    }
+
+    /// Opens that item with its first slide chosen. Nothing changes on the wall: Enter does.
+    fn open_step(&mut self, forward: bool, ctx: &egui::Context) {
+        let Some(id) = self.item_step(forward) else {
+            return;
+        };
+        if !self.settle_slide_edit(ctx) {
+            return;
+        }
+        self.select_item(id);
+        if self.selected_deck().is_some() {
+            self.pick_deck_slide(0, patmos_core::Gesture::Click(0));
+        }
+        self.preview_row(0);
+        view::reveal_run_row(ctx, id.0);
+        ctx.request_repaint();
+    }
+
     pub(in crate::app) fn selection_item(&self) -> Option<ItemId> {
         match self.selection {
             Some(Selection::Item(id)) => Some(id),
@@ -3331,6 +3425,7 @@ impl PatmosApp {
     fn toggle_freeze(&mut self, ctx: &egui::Context) {
         if self.recording.is_none() {
             toggle_freeze_shared(&self.shared, ctx, self.output_id);
+            self.sync_frozen_mark();
         }
     }
 
@@ -3363,6 +3458,10 @@ pub(in crate::app) fn toggle_freeze_shared(
     output_id: egui::ViewportId,
 ) {
     with_shared(shared, |shared| {
+        // Nothing to hold: F5 is dimmed, and the key does the same as the bar.
+        if !shared.frozen && !shared::anything_on_output(shared) {
+            return;
+        }
         let next = !shared.frozen;
         shared::set_frozen(shared, next);
     });
@@ -3378,9 +3477,10 @@ pub(in crate::app) fn show_live(
 ) {
     let timed = matches!(live, Live::Song(_) | Live::Deck(_));
     with_shared(shared, |shared| {
-        // Frozen and black: the wall stays Black, so the new item keeps Preto on.
-        if shared.frozen && shared::output_blacked(shared) && !live.clear().black {
+        // Only F3 lifts Preto: what is put on air while black waits behind it.
+        if shared::output_blacked(shared) && !live.clear().black {
             live.apply(Command::ToggleBlack);
+            shared.black_waiting = true;
         }
         let before = current_output(shared);
         let after = live.output();
@@ -3408,6 +3508,55 @@ fn something_on_top(ctx: &egui::Context) -> bool {
     egui::Popup::is_any_open(ctx)
         || ctx.any_popup_open()
         || ctx.memory(|memory| memory.top_modal_layer().is_some())
+}
+
+/// The end of a video that stops is called out for this long.
+const CLOSING_MS: u64 = 10_000;
+
+/// The live video as the column under Programa says it.
+fn video_now(
+    tr: &Tr,
+    paused: bool,
+    ready: bool,
+    position_ms: u64,
+    duration_ms: u64,
+    end: patmos_library::VideoEnd,
+) -> view::VideoNow {
+    use patmos_library::VideoEnd;
+    let left = duration_ms.saturating_sub(position_ms);
+    view::VideoNow {
+        paused,
+        ready,
+        played: position_ms
+            .saturating_mul(1000)
+            .checked_div(duration_ms)
+            .map_or(0, |part| part.min(1000) as u16),
+        time: if duration_ms == 0 {
+            crate::media::format_duration(position_ms)
+        } else {
+            time_left(tr, position_ms, duration_ms)
+        },
+        closing: duration_ms > 0 && left <= CLOSING_MS && end != VideoEnd::Loop,
+        end: tr.t(match end {
+            VideoEnd::Background => "video-end-line-background",
+            VideoEnd::Loop => "video-end-line-loop",
+            VideoEnd::Hold => "video-end-line-hold",
+        }),
+        play_label: tr.t(if paused {
+            "video-bar-play"
+        } else {
+            "video-pause"
+        }),
+    }
+}
+
+/// "faltam 2:47", in whole seconds, counting a started one.
+fn time_left(tr: &Tr, position_ms: u64, duration_ms: u64) -> String {
+    let left = duration_ms.saturating_sub(position_ms).div_ceil(1000) * 1000;
+    tr.t_args(
+        "video-left",
+        &[("time", crate::media::format_duration(left))],
+    )
 }
 
 fn library_notice(tr: &Tr, err: &LibraryError) -> String {
@@ -3450,5 +3599,29 @@ fn positive_pixels(value: f32) -> Option<u32> {
         Some(value as u32)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod video_now_tests {
+    use patmos_library::VideoEnd::{Background, Hold, Loop};
+
+    use super::video_now;
+
+    /// 15-ux/45: the time left, strong at the end, and the time played with no length.
+    #[test]
+    fn the_live_video_says_how_long_is_left() {
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let playing = video_now(&tr, false, true, 83_000, 250_000, Background);
+        assert_eq!(playing.time, "faltam 2:47");
+        assert_eq!(playing.end, "Ao terminar: volta ao fundo");
+        assert!(!playing.closing && !playing.paused);
+        let paused = video_now(&tr, true, true, 240_500, 250_000, Hold);
+        assert_eq!(paused.time, "faltam 0:10");
+        assert!(paused.closing && paused.paused);
+        assert!(!video_now(&tr, false, true, 245_000, 250_000, Loop).closing);
+        let unknown = video_now(&tr, false, true, 83_000, 0, Background);
+        assert_eq!((unknown.time.as_str(), unknown.played), ("1:23", 0));
+        assert!(!unknown.closing);
     }
 }

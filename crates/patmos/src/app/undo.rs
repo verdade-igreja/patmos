@@ -15,6 +15,8 @@ use super::{PatmosApp, library_notice, lock_library, show_live, with_shared};
 pub(in crate::app) enum UndoOffer {
     /// Restore the open run order to the snapshot on top of the stack.
     Run,
+    /// Bring back the deleted run order on top of the stack.
+    DeletedRun,
     /// Put back the item, slide, clear flags and announcements Limpar tudo took off.
     Reset,
     /// Reopen the fundo editor with the discarded draft.
@@ -29,6 +31,8 @@ pub(in crate::app) enum UndoOffer {
     CopyDeck,
     /// Open the run order a service of Emet filled.
     OpenRun(patmos_library::EventId),
+    /// Bring back a timing recording that was left.
+    Recording,
 }
 
 /// The live show as it was before Limpar tudo.
@@ -48,10 +52,19 @@ pub(in crate::app) struct RunStep {
     before: patmos_library::RunCapture,
 }
 
+impl RunStep {
+    /// The run order as it was before the change.
+    pub(in crate::app) fn before(&self) -> &patmos_library::RunCapture {
+        &self.before
+    }
+}
+
 /// One undo step. Ctrl+Z always takes the top.
 #[derive(Clone)]
 pub(in crate::app) enum UndoStep {
     Run(RunStep),
+    /// A run order deleted, and whether it was the open one.
+    DeletedRun(EventId, bool),
     Deck(patmos_library::DeckCapture),
     Reset(ResetCapture),
     Fundo(crate::backdrop::EditorCapture),
@@ -100,6 +113,7 @@ impl PatmosApp {
 
     fn push_undo(&mut self, step: UndoStep) {
         self.run_new_section = None;
+        self.fixed_check = matches!(step, UndoStep::Run(_));
         self.undo.push(step);
         if self.undo.len() > UNDO_CAP {
             self.undo.remove(0);
@@ -210,10 +224,12 @@ impl PatmosApp {
         // An offer whose notice was replaced has no button to click.
         match self.undo_offer.filter(|_| self.notice == self.undo_notice) {
             Some(UndoOffer::Run) => self.undo_run(ctx),
+            Some(UndoOffer::DeletedRun) => self.undo_deleted_run(ctx),
             Some(UndoOffer::Reset) => self.undo_reset(ctx),
             Some(UndoOffer::Fundo) => self.undo_fundo(ctx),
             Some(UndoOffer::OldFundo) => self.undo_used_fundo(ctx),
             Some(UndoOffer::Deck) => self.undo_deck(ctx),
+            Some(UndoOffer::Recording) => self.undo_discarded_recording(),
             Some(UndoOffer::Collection) => self.undo_collection(),
             Some(UndoOffer::CopyDeck) => self.copy_deck_here(ctx),
             Some(UndoOffer::OpenRun(event)) => {
@@ -237,6 +253,7 @@ impl PatmosApp {
             Some(UndoStep::Deck(_)) => self.undo_deck(ctx),
             Some(UndoStep::Reset(_)) => self.undo_reset(ctx),
             Some(UndoStep::Run(_)) => self.undo_run(ctx),
+            Some(UndoStep::DeletedRun(..)) => self.undo_deleted_run(ctx),
             Some(UndoStep::Collection(_)) => self.undo_collection(),
             None => {}
         }
@@ -479,6 +496,12 @@ impl PatmosApp {
         self.offer(text, UndoOffer::Reset);
     }
 
+    /// After leaving a recording with marks: the notice offers "Desfazer".
+    pub(in crate::app) fn offer_recording_undo(&mut self) {
+        let text = self.tr.t("record-discarded");
+        self.offer(text, UndoOffer::Recording);
+    }
+
     /// Puts the same item, slide, clear flags and announcements back on air.
     pub(in crate::app) fn undo_reset(&mut self, ctx: &eframe::egui::Context) {
         let Some(UndoStep::Reset(capture)) = self.undo.last().cloned() else {
@@ -549,6 +572,23 @@ impl PatmosApp {
         }
     }
 
+    fn undo_deleted_run(&mut self, ctx: &eframe::egui::Context) {
+        let Some(&UndoStep::DeletedRun(event, was_open)) = self.undo.last() else {
+            return;
+        };
+        self.undo.pop();
+        self.retract_offer();
+        self.restore_deleted_run(event, was_open, ctx);
+    }
+
+    /// After "Excluir" of a run order.
+    pub(in crate::app) fn offer_deleted_run(&mut self, event: EventId, was_open: bool, name: &str) {
+        self.push_undo(UndoStep::DeletedRun(event, was_open));
+        let name = name.to_owned();
+        let text = self.tr.t_args("orders-deleted", &[("name", name)]);
+        self.offer(text, UndoOffer::DeletedRun);
+    }
+
     /// Ctrl/Cmd+Z and the notice bar. A locked run order refuses with its usual notice.
     /// Undo never puts anything on air.
     pub(in crate::app) fn undo_run(&mut self, ctx: &eframe::egui::Context) {
@@ -614,7 +654,8 @@ impl PatmosApp {
 
     /// Another run order is open: every step goes, except a discarded fundo draft.
     pub(in crate::app) fn clear_run_undo(&mut self) {
-        self.undo.retain(|step| matches!(step, UndoStep::Fundo(_)));
+        self.undo
+            .retain(|step| matches!(step, UndoStep::Fundo(_) | UndoStep::DeletedRun(..)));
         self.deck_copy = None;
         if matches!(
             self.undo_offer,

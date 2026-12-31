@@ -3,17 +3,15 @@
 use std::path::PathBuf;
 
 use eframe::egui;
-use patmos_library::{EventId, ItemId, LibraryError, SongId};
+use patmos_library::{EventId, SongId};
 
 use super::view::{SizeChoice, window_metrics};
-use crate::arrangement::{
-    ArrangementEdit, item_arrangement, song_problem, song_with_renamed_sections,
-};
+use crate::arrangement::song_problem;
 use crate::i18n::Tr;
 use crate::session::{Selection, deleting_ends_live, export_file_name};
 use patmos_kit::{self, Confirm, ConfirmIntent, Report, ReportRow};
 
-use super::{ArrangementDraft, DraftTarget, library_notice};
+use super::library_notice;
 /// The "delete this?" question over the whole window: Esc and "Cancelar" keep it, the red
 /// button deletes. `None` while it waits for an answer.
 pub(in crate::app) fn ask_delete(
@@ -185,6 +183,8 @@ impl super::PatmosApp {
         self.run_pending = None;
         self.clear_run_undo();
         self.reload_run_meta();
+        // A fixed section has one id in every run order: the one chosen there is let go.
+        self.library_target = None;
         self.selection = None;
         self.shown = None;
         self.preview = None;
@@ -324,114 +324,23 @@ impl super::PatmosApp {
             }
         }
     }
+    /// "Editar arranjo": the song page. From a run-order item it starts on that item's own
+    /// arrangement.
     pub(in crate::app) fn open_arrangement(&mut self) {
-        let (Some(selection), Some(shown)) = (self.selection, self.shown.clone()) else {
-            return;
-        };
-        let target = match selection {
-            Selection::Song(id) => DraftTarget::Song(id),
-            Selection::Item(item) => {
-                let Some(song) = self.items.iter().find_map(|row| {
-                    row.as_song()
-                        .filter(|song| song.id == item)
-                        .map(|song| song.song)
-                }) else {
-                    self.notice.problem(self.tr.t("notice-song"));
-                    return;
-                };
-                DraftTarget::Item { item, song }
+        match self.selection {
+            Some(Selection::Item(item)) => self.open_song_page_of_item(item),
+            Some(Selection::Song(id)) => {
+                let version = self.selected_version().or_else(|| {
+                    super::lock_library(&self.library)
+                        .versions(id)
+                        .ok()
+                        .and_then(|versions| versions.first().map(|first| first.id))
+                });
+                if let Some(version) = version {
+                    self.open_song_page(version);
+                }
             }
-        };
-        let edit = ArrangementEdit::from_song(&shown.song, &shown.arrangement);
-        self.arrangement = Some(ArrangementDraft {
-            target,
-            base: shown.song,
-            edit,
-            adding: false,
-        });
-        self.open_page(super::view::Page::Arrangement);
-    }
-    pub(in crate::app) fn save_arrangement(&mut self, ctx: &egui::Context) {
-        let Some(draft) = self.arrangement.take() else {
-            return;
-        };
-        let song = draft.edit.to_song(
-            &draft.base.title,
-            &draft.base.artist,
-            &draft.base.key,
-            &draft.base.extra,
-        );
-        if song.validate().is_err() {
-            self.arrangement = Some(draft);
-            return;
-        }
-        let saved = match draft.target {
-            DraftTarget::Song(id) => {
-                let unsynced = self.unsynced_of(id);
-                super::lock_library(&self.library)
-                    .update_song(id, &song, unsynced)
-                    .map(|()| id)
-            }
-            DraftTarget::Item { item, song } => self.save_item_arrangement(&draft, item, song),
-        };
-        match saved {
-            Ok(id) => self.reload_after_library_write(ctx, id),
-            Err(err) => {
-                self.arrangement = Some(draft);
-                self.notice.problem(library_notice(&self.tr, &err));
-            }
-        }
-    }
-    /// Writes a renamed song first, then the item's own steps.
-    ///
-    /// `update_song` rewrites stored arrangements when labels change. Setting the item
-    /// afterwards leaves this item on the steps the operator just edited, or on `NULL`
-    /// when those steps are still the song's arrangement.
-    fn save_item_arrangement(
-        &mut self,
-        draft: &ArrangementDraft,
-        item: ItemId,
-        song: SongId,
-    ) -> Result<SongId, LibraryError> {
-        if let Some(renamed) = song_with_renamed_sections(&draft.base, &draft.edit) {
-            let version = self.selected_version();
-            super::lock_library(&self.library).update_song_at(
-                song,
-                version,
-                &renamed,
-                self.unsynced_of(song),
-            )?;
-        }
-        let stored = item_arrangement(&draft.base.arrangement, &draft.edit.steps);
-        self.remember_run();
-        let saved = super::lock_library(&self.library).set_item_arrangement(item, stored);
-        if let Err(err) = saved {
-            self.forget_run();
-            return Err(err);
-        }
-        Ok(song)
-    }
-    /// "Restaurar" drops the item's own arrangement. Unsaved label edits are discarded
-    /// with the dialog, the same as Cancel.
-    pub(in crate::app) fn restore_arrangement(&mut self, ctx: &egui::Context) {
-        let Some(draft) = self.arrangement.take() else {
-            return;
-        };
-        let DraftTarget::Item { item, song } = draft.target else {
-            self.arrangement = Some(draft);
-            return;
-        };
-        self.remember_run();
-        let restored = super::lock_library(&self.library).set_item_arrangement(item, None);
-        if restored.is_err() {
-            self.forget_run();
-        }
-        match restored {
-            Ok(()) => self.reload_after_library_write(ctx, song),
-            Err(err) => {
-                self.arrangement = Some(draft);
-                self.notice.problem(library_notice(&self.tr, &err));
-            }
+            None => {}
         }
     }
 }

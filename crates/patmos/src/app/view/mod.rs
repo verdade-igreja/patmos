@@ -5,7 +5,6 @@
 //! yet (an empty centre, a floating topic without a page) it draws a labelled placeholder.
 
 mod announcements;
-mod arrangement;
 mod backgrounds;
 mod bg_preview;
 mod centre;
@@ -41,12 +40,13 @@ mod run_order;
 #[cfg(feature = "design")]
 pub(crate) mod run_order_design;
 mod run_setup;
+mod run_templates;
 mod settings;
 #[cfg(feature = "design")]
 pub(crate) mod settings_design;
 mod shell;
+mod shortcuts;
 mod song_detail;
-mod song_editor;
 mod song_page;
 mod start;
 mod text_find;
@@ -58,9 +58,6 @@ mod viewer;
 mod window_metrics;
 
 pub(crate) use announcements::{Edit as AnnounceEdit, Intent as AnnounceIntent, detail_line};
-pub(crate) use arrangement::{
-    Intent as ArrangementIntent, SectionRow as ArrangementSection, State as ArrangementState,
-};
 pub(crate) use backgrounds::search_focused as fundos_search_focused;
 #[cfg(feature = "design")]
 pub(crate) use backgrounds::tile_menu_id as background_menu_id;
@@ -99,7 +96,9 @@ pub(crate) use library::{
 };
 #[cfg(feature = "design")]
 pub(crate) use live_rows::show as live_rows_show;
-pub(crate) use live_rows::{Intent as LiveRowsIntent, Row as LiveRow, State as LiveRowsState};
+pub(crate) use live_rows::{
+    Intent as LiveRowsIntent, Row as LiveRow, State as LiveRowsState, VideoNow,
+};
 #[cfg(feature = "design")]
 pub(crate) use monitors::live_slot_height;
 pub(crate) use monitors::{State as MonitorState, show_projection};
@@ -127,14 +126,16 @@ pub(crate) use run_order::{
 };
 #[cfg(feature = "design")]
 pub(crate) use run_order::{
-    NO_PICK as RUN_NO_PICK, set_event_menu as run_order_event_menu, set_folded as run_order_fold,
-    show as run_order_show,
+    NO_PICK as RUN_NO_PICK, ShownMenu as RunShownMenu, set_event_menu as run_order_event_menu,
+    set_folded as run_order_fold, set_shown_menu as run_order_shown_menu, show as run_order_show,
 };
 pub(crate) use run_order::{checklist_open, close_checklist, reveal_run_row};
 pub(crate) use run_setup::{
-    Confirm as SetupConfirm, Direction as SetupDirection, Editor as SetupEditor,
-    EditorIntent as SetupEditorIntent, Intent as SetupIntent, OrdersIn as SetupOrders,
-    Page as SetupPage, RunEntry as SetupRun, Start as SetupStart, TemplateEntry as SetupEntry,
+    Confirm as SetupConfirm, Intent as SetupIntent, OrdersIn as SetupOrders, Page as SetupPage,
+    RunEntry as SetupRun, Start as SetupStart, TemplateEntry as SetupEntry,
+};
+pub(crate) use run_templates::{
+    Intent as TemplateIntent, Line as TemplateLine, List as TemplateList, ShownTemplate,
     TemplatesIn as SetupTemplates,
 };
 #[cfg(test)]
@@ -154,15 +155,11 @@ pub(crate) use shell::{
 #[cfg(feature = "design")]
 pub(crate) use shell::{centre_rect, column_and_strip_rects, sheet_rect};
 pub(crate) use song_detail::{Intent as DetailIntent, State as DetailState};
-pub(crate) use song_editor::{
-    Intent as EditorIntent, Mode as EditorMode, Slide as EditorSlide, SongChoice as EditorSong,
-    State as EditorState,
-};
 #[cfg(feature = "design")]
 pub(crate) use song_page::design as song_page_design;
 pub(crate) use song_page::{
-    Intent as SongPageIntent, Row as SongPageRow, Slide as SongPageSlide, SlideLook,
-    State as SongPageState,
+    Intent as SongPageIntent, Row as SongPageRow, Scope as SongPageScope, Slide as SongPageSlide,
+    SlideLook, State as SongPageState,
 };
 pub(crate) use start::{Intent as StartIntent, State as StartState};
 #[cfg(feature = "design")]
@@ -175,7 +172,7 @@ pub(crate) use text_models::{
 #[cfg(target_os = "macos")]
 pub(crate) use top_bar::menu_defs;
 pub(crate) use top_bar::{
-    AutoMark, BarState, Intent, Kind, LIGHTS_W, Motion, Tick, Wired, tick_on,
+    AutoMark, BarState, Intent, Kind, LIGHTS_W, Motion, NEXT_ITEM_KEY, Tick, Wired, tick_on,
 };
 pub(crate) use transport::{
     Intent as VideoIntent, Selected as VideoSelected, State as VideoState, Target as VideoTarget,
@@ -194,10 +191,7 @@ const CHIP_H: f32 = 28.0;
 const RUN_KIND_W: f32 = 16.0;
 const RUN_MENU_W: f32 = 232.0;
 const FONT_SLIDE: f32 = 14.0;
-const SLIDE_MINI_MIN_H: f32 = 32.0;
-const SLIDE_HEAD_H: f32 = 14.0;
 const SLIDE_STROKE: f32 = 2.0;
-const EDITOR_PICK_ROWS: usize = 3;
 
 /// A dropped file for tests: only a path.
 #[cfg(test)]

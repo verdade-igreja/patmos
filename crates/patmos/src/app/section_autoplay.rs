@@ -436,6 +436,7 @@ mod tests {
             name: "S".into(),
             auto: None,
             special: false,
+            fixed: false,
         })
     }
 

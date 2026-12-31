@@ -2116,3 +2116,73 @@ mod slider_row_and_colour_picker {
         });
     }
 }
+
+/// 15-ux/44: a dimmed button says why, under the pointer and with the keyboard on it, and
+/// takes no click and no new room.
+#[test]
+fn a_dimmed_button_says_why_by_pointer_and_by_keyboard_focus() {
+    fn painted(shape: &egui::Shape, text: &str) -> bool {
+        match shape {
+            egui::Shape::Text(shape) => shape.galley.text() == text,
+            egui::Shape::Vec(shapes) => shapes.iter().any(|shape| painted(shape, text)),
+            _ => false,
+        }
+    }
+    let why = "Nada no ar";
+    for keyboard in [false, true] {
+        let ctx = egui::Context::default();
+        let metrics = crate::Metrics::new(1.0);
+        let mut time = 0.0;
+        let mut frame = |events: Vec<egui::Event>, enabled: bool| {
+            time += 1.0;
+            let mut got = None;
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(400.0, 300.0),
+                    )),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    got = Some(
+                        crate::Button::new("Congelar")
+                            .enabled(enabled)
+                            .why(why)
+                            .show(ui, metrics, "freeze"),
+                    );
+                },
+            );
+            let shown = output
+                .shapes
+                .iter()
+                .any(|clipped| painted(&clipped.shape, why));
+            output.drop_without_applying_deltas();
+            (got.expect("button"), shown)
+        };
+        let (lit, shown) = frame(Vec::new(), true);
+        assert!(!shown);
+        let events = if keyboard {
+            vec![egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        } else {
+            vec![egui::Event::PointerMoved(lit.rect.center())]
+        };
+        let mut seen = false;
+        frame(events, false);
+        for _ in 0..4 {
+            let (dimmed, shown) = frame(Vec::new(), false);
+            assert_eq!(dimmed.rect, lit.rect, "the tip moved the button");
+            assert!(dimmed.intent.is_none());
+            seen |= shown;
+        }
+        assert!(seen, "keyboard {keyboard}: the reason never showed");
+    }
+}

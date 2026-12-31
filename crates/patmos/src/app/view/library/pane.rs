@@ -55,13 +55,14 @@ pub(super) fn pane(
     add_button(ui, main, m, tr, state, out);
     super::target_menu(ui, caret, m, tr, state, out);
 
-    // An image or a video can also stand behind the run order.
+    // What has to do with a background: a file can stand behind the run order, a song can have
+    // one of its own.
     let mut top = plain.top();
     if state.marked == 1
-        && let Some(key) = chosen_media(state)
+        && let Some((label, control_id, asked)) = background_action(state)
     {
         let at = plain.translate(Vec2::new(0.0, -(control + gap)));
-        background_button(ui, at, m, tr, key, state, out);
+        background_button(ui, at, m, &tr.t(label), control_id, asked, out);
         top = at.top();
     }
 
@@ -100,48 +101,59 @@ pub(super) fn pane(
     }
 }
 
-/// The id of the chosen item when it is an image or a video.
-fn chosen_media(state: &State<'_>) -> Option<i64> {
+/// What the chosen item offers about a background: its words, its control and what it asks.
+fn background_action(state: &State<'_>) -> Option<(&'static str, Control, Intent)> {
     let index = state.chosen.filter(|index| *index < state.rows.len())?;
-    let mut media = None;
+    let mut action = None;
     state.rows.row(index, &mut |row| {
         let kind = if state.kind == Library::All {
             row.kind
         } else {
             state.kind
         };
-        // In "Tudo" the row's key carries its kind; the file's own id is what is asked for.
-        media = (kind == Library::Media).then_some(row.key);
+        let (label, control, asked) = match kind {
+            Library::Media => (
+                "lib-pane-background",
+                Control::UseBackground,
+                Intent::UseAsBackground(row.key),
+            ),
+            Library::Songs => (
+                "lib-song-background",
+                Control::SongBackground,
+                Intent::SongBackground(row.key),
+            ),
+            _ => return,
+        };
+        // In "Tudo" the row's key carries its kind; the item's own id is what is asked for.
+        action = Some(if state.kind == Library::All {
+            (label, control, wall::of(kind, asked))
+        } else {
+            (label, control, asked)
+        });
     });
-    media
+    action
 }
 
 fn background_button(
     ui: &mut egui::Ui,
     rect: Rect,
     m: Metrics,
-    tr: &Tr,
-    key: i64,
-    state: &State<'_>,
+    label: &str,
+    control: Control,
+    asked: Intent,
     out: &mut Out,
 ) {
-    let label = tr.t("lib-pane-background");
     let mut at = place(ui, rect, "library-background");
-    if Button::new(&label)
+    if Button::new(label)
         .variant(Variant::Outline)
         .width(Width::Fixed(rect.width() / m.scale))
         .show(&mut at, m, "library-background")
         .intent
         .is_some()
     {
-        let asked = Intent::UseAsBackground(key);
-        out.intents.push(if state.kind == Library::All {
-            wall::of(Library::Media, asked)
-        } else {
-            asked
-        });
+        out.intents.push(asked);
     }
-    out.controls.push((Control::UseBackground, rect));
+    out.controls.push((control, rect));
 }
 
 /// One muted line in the middle.

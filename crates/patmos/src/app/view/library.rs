@@ -301,6 +301,8 @@ pub(crate) enum Control {
     TextLookEntry,
     /// "Editar" or "Renomear" beside the name in the side panel.
     Edit,
+    /// "Fundo desta música…" in the side panel.
+    SongBackground,
     /// "Usar como fundo" in the side panel.
     UseBackground,
     /// "Mostrar tudo" in the order menu.
@@ -2846,6 +2848,26 @@ mod tests {
         assert_eq!(
             click(&page, Control::Edit),
             [Intent::Of(Library::Media, Box::new(Intent::Rename(3)))]
+        );
+    }
+
+    #[test]
+    fn the_panel_gives_a_song_a_background_of_its_own() {
+        let targets = ["Louvor".to_owned()];
+        let rows = [row(7, "Casa aberta", true)];
+        let mut page = state(Library::Songs, &rows, &targets);
+        (page.marked, page.chosen) = (1, Some(0));
+        assert_eq!(
+            click(&page, Control::SongBackground),
+            [Intent::SongBackground(7)]
+        );
+        page.kind = Library::All;
+        assert_eq!(
+            click(&page, Control::SongBackground),
+            [Intent::Of(
+                Library::Songs,
+                Box::new(Intent::SongBackground(7))
+            )]
         );
     }
 

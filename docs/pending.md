@@ -20,15 +20,6 @@ Design first; nothing is built.
 edits something needs it too (run order templates, the fundo editor, and the rest), and any change
 made there must be undoable.
 
-## Previews in the output's shape
-
-**Taken** by the session on the Linux computer, 2026-12-31.
-
-Every preview of what the screen will show takes the output monitor's shape. Done for the song
-slides, the fundo and text look editors, Programa, the announcement preview and the background
-file preview. Still to check: the video, image and announcement stage in the centre column, and the
-deck's cards, which keep a 16:9 frame.
-
 ## One library
 
 [design/16-library](design/16-library/notes.md): ticket 01 (the data) is built. Tickets 02 to 11

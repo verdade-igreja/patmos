@@ -1412,6 +1412,7 @@ mod tests {
             floating: super::super::super::floating::Floating::default(),
             settings: None,
             settings_nav: None,
+            settings_can_undo: false,
             size_choice: SizeChoice::Auto,
             setup: None,
             fundo: None,

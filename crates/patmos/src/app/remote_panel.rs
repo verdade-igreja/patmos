@@ -367,6 +367,13 @@ pub(in crate::app) struct RemoteDesk {
 }
 
 impl RemoteDesk {
+    /// The phone remote is switched on.
+    pub(in crate::app) fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RemoteDesk {
     /// Read-token URL of one media file, on the address the panel is showing.
     ///
     /// `None` when this session has not generated the OBS link, or when the machine has

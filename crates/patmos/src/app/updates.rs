@@ -79,6 +79,10 @@ impl Updates {
         )
     }
 
+    pub(in crate::app) fn check_on_open(&self) -> bool {
+        self.check_on_open
+    }
+
     fn with_client(client: Client, current: Version, check_on_open: bool) -> Self {
         Self {
             client: Arc::new(client),

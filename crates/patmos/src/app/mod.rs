@@ -42,7 +42,7 @@ mod projector;
 mod ready;
 mod recording;
 mod remote;
-mod remote_panel;
+pub(in crate::app) mod remote_panel;
 mod right_column;
 mod run_column;
 mod run_setup;
@@ -279,6 +279,8 @@ fn gesture_media(gesture: patmos_core::Gesture<i64>) -> patmos_core::Gesture<Med
 
 pub struct PatmosApp {
     shared: Arc<Mutex<Shared>>,
+    /// The language chosen for the next start. [`Self::tr`] is the one on screen.
+    language: String,
     /// What the output window paints. It reads this and not [`Self::shared`].
     output_frames: Arc<output_frame::OutputFrames>,
     /// The output window with its own render thread. `None`: the output is a deferred viewport.
@@ -719,6 +721,11 @@ impl PatmosApp {
         let audio_devices = sound::AudioDevices::new();
         let sound = sound::SoundSettings::load(&lock_library(&library));
         let updates = updates::Updates::load(&lock_library(&library));
+        let language = lock_library(&library)
+            .setting(crate::language::KEY)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| tr.lang().to_owned());
         let emet = emet::Emet::load(&mut lock_library(&library));
         let mut live_videos = live_video::LiveVideos::new();
         live_videos.apply_sound(sound.audible_volume(), &sound.audio_output());
@@ -813,6 +820,7 @@ impl PatmosApp {
             title_strip: false,
             custom_frame: false,
             updates,
+            language,
             emet,
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,

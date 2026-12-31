@@ -36,6 +36,7 @@ const STATES: &[&str] = &[
     "sound",
     "output",
     "updates",
+    "language",
     "plugins",
     "plugins-off",
     "fundos-animados",
@@ -85,6 +86,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "sound" => sound(ui, &tr, base),
         "output" => output(ui, &tr, base),
         "updates" => updates(ui, &tr, base),
+        "language" => language(ui, &tr, base),
         "plugins" => plugins(ui, &tr, base, true),
         "plugins-off" => plugins(ui, &tr, base, false),
         "fundos-animados" => fundos_animados(ui, &tr, base),
@@ -138,7 +140,6 @@ pub(super) fn paint(
         marks.alert = nav.alert();
         marks.obs_warning = nav.mark(view::SettingsRow::Obs).status == view::Status::Broken;
         marks.update = nav.mark(view::SettingsRow::Updates).status == view::Status::Look;
-        marks.phone = (nav.mark(view::SettingsRow::Phone).status == view::Status::Ok).then_some(1);
     }
     let bar = view::BarState {
         floating,
@@ -196,59 +197,18 @@ fn english(tr: &Tr) -> bool {
 /// The Configurações list for a design state. The open page overrides its own row so the
 /// word beside the list agrees with the body; the other rows stay a quiet service.
 fn fixture_nav(tr: &Tr, chosen: view::SettingsRow, page: &view::SettingsPage) -> view::Nav {
-    let en = english(tr);
     let mut marks = std::array::from_fn(|_| view::RowMark::off());
-    marks[view::SettingsRow::Output.index()] = view::RowMark {
-        word: Some(if en { "Projector" } else { "Projetor" }.to_owned()),
-        status: view::Status::Ok,
-    };
-    marks[view::SettingsRow::Sound.index()] = view::RowMark {
-        word: Some(if en { "Sound desk" } else { "Mesa de som" }.to_owned()),
-        status: view::Status::Ok,
-    };
-    marks[view::SettingsRow::Phone.index()] = view::RowMark {
-        word: Some(tr.t("settings-row-off")),
-        status: view::Status::Off,
-    };
     marks[view::SettingsRow::Obs.index()] = view::RowMark {
         word: Some(tr.t("settings-row-obs-down")),
         status: view::Status::Broken,
-    };
-    marks[view::SettingsRow::Emet.index()] = view::RowMark {
-        word: Some(tr.t("settings-row-emet-down")),
-        status: view::Status::Off,
-    };
-    marks[view::SettingsRow::Plugins.index()] = view::RowMark {
-        word: Some(super::plugins::LOOKS.len().to_string()),
-        status: view::Status::Off,
     };
     marks[view::SettingsRow::Updates.index()] = view::RowMark {
         word: Some(tr.t("settings-row-updates-new")),
         status: view::Status::Look,
     };
     match page {
-        view::SettingsPage::Phone(phone) if phone.on => {
-            marks[view::SettingsRow::Phone.index()] = view::RowMark {
-                word: Some(tr.t_args("settings-row-phone-on", &[("n", "1".to_owned())])),
-                status: view::Status::Ok,
-            };
-        }
-        view::SettingsPage::Obs(obs) if !obs.on => {
+        view::SettingsPage::Obs(obs) if !obs.on || obs.tone == view::Tone::Good => {
             marks[view::SettingsRow::Obs.index()] = view::RowMark::off();
-        }
-        view::SettingsPage::Obs(obs) if obs.tone == view::Tone::Good => {
-            marks[view::SettingsRow::Obs.index()] = view::RowMark {
-                word: Some(tr.t("settings-row-connected")),
-                status: view::Status::Ok,
-            };
-        }
-        view::SettingsPage::Emet(emet)
-            if matches!(emet.connection, view::EmetConnection::Yes { .. }) =>
-        {
-            marks[view::SettingsRow::Emet.index()] = view::RowMark {
-                word: Some(tr.t("settings-row-connected")),
-                status: view::Status::Ok,
-            };
         }
         view::SettingsPage::Updates(updates)
             if !matches!(
@@ -259,10 +219,7 @@ fn fixture_nav(tr: &Tr, chosen: view::SettingsRow, page: &view::SettingsPage) ->
                     | view::UpdateState::Ready
             ) =>
         {
-            marks[view::SettingsRow::Updates.index()] = view::RowMark {
-                word: Some(tr.t("settings-row-updates-ok")),
-                status: view::Status::Off,
-            };
+            marks[view::SettingsRow::Updates.index()] = view::RowMark::off();
         }
         _ => {}
     }
@@ -853,19 +810,26 @@ fn phone(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     } else {
         "Celular do louvor".to_owned()
     };
-    // The pairing QR is a texture the remote builds. None leaves that square out.
+    let url = "http://192.168.0.15:7171/?pair=482913";
+    let qr = crate::app::remote_panel::qr_image(url, patmos_kit::Theme::of(ui.ctx()).surface.bg)
+        .map(|image| {
+            ui.ctx()
+                .load_texture("design-qr", image, egui::TextureOptions::NEAREST)
+        });
     let page = view::SettingsPage::Phone(view::PhoneIn {
         on: true,
         status: view::phone_status(tr, true, 1),
-        pairing_url: Some("http://192.168.0.15:7171/?pair=482913".to_owned()),
-        qr: None,
+        pairing_url: Some(url.to_owned()),
+        qr,
         addresses: vec!["192.168.0.15".to_owned(), "10.0.0.8".to_owned()],
         chosen: Some(0),
         no_address: None,
+        help: false,
+        joined: Some(tr.t_args("remote-joined", &[("name", name.clone())])),
         paired: vec![view::PairedPhone {
             id: 3,
             name,
-            seen: tr.t_args("remote-seen-seconds", &[("n", "4".to_owned())]),
+            seen: tr.t("remote-connected"),
         }],
     });
     paint(
@@ -917,18 +881,18 @@ fn obs(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
             pages: vec![
                 view::LinkPage {
                     label: lyrics,
-                    urls: vec![
-                        "http://192.168.0.15:7171/obs/lyrics?t=fixture".to_owned(),
-                        "http://10.0.0.8:7171/obs/lyrics?t=fixture".to_owned(),
-                    ],
+                    url: "http://192.168.0.15:7171/obs/lyrics?t=fixture".to_owned(),
+                    others: vec!["http://10.0.0.8:7171/obs/lyrics?t=fixture".to_owned()],
                 },
                 view::LinkPage {
                     label: media,
-                    urls: vec!["http://192.168.0.15:7171/obs/media?t=fixture".to_owned()],
+                    url: "http://192.168.0.15:7171/obs/media?t=fixture".to_owned(),
+                    others: Vec::new(),
                 },
             ],
             keep_note: false,
             no_address: None,
+            other: false,
         },
     });
     paint(
@@ -1019,6 +983,24 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         base,
         Busy::None,
         topic(view::Topic::Output),
+        Over {
+            settings: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
+fn language(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let page = view::SettingsPage::Language(view::LanguageIn {
+        selected: usize::from(!english(tr)),
+        restart: true,
+    });
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Language),
         Over {
             settings: Some(page),
             ..Over::default()

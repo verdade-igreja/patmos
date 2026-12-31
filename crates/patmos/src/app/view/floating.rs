@@ -43,6 +43,7 @@ pub(crate) enum Topic {
     Obs,
     Sound,
     Output,
+    Language,
     Updates,
     Plugins,
     Emet,
@@ -51,7 +52,7 @@ pub(crate) enum Topic {
 impl Topic {
     /// Every topic. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 19] = [
+    pub(crate) const ALL: [Self; 20] = [
         Self::Library,
         Self::Event(EventTab::New),
         Self::Event(EventTab::Open),
@@ -68,6 +69,7 @@ impl Topic {
         Self::Obs,
         Self::Sound,
         Self::Output,
+        Self::Language,
         Self::Updates,
         Self::Plugins,
         Self::Emet,
@@ -92,6 +94,7 @@ impl Topic {
             | Self::Obs
             | Self::Sound
             | Self::Output
+            | Self::Language
             | Self::Updates
             | Self::Plugins
             | Self::Emet => RemoteBlock::None,
@@ -110,6 +113,7 @@ impl Topic {
             | Self::Obs
             | Self::Sound
             | Self::Output
+            | Self::Language
             | Self::Updates
             | Self::Plugins
             | Self::Emet
@@ -132,6 +136,7 @@ impl Topic {
                 | Self::Obs
                 | Self::Sound
                 | Self::Output
+                | Self::Language
                 | Self::Updates
                 | Self::Plugins
                 | Self::Emet
@@ -156,6 +161,7 @@ impl Topic {
             Self::Obs => "floating-obs",
             Self::Sound => "floating-sound",
             Self::Output => "floating-output",
+            Self::Language => "floating-language",
             Self::Updates => "floating-updates",
             Self::Plugins => "floating-plugins",
             Self::Emet => "floating-emet",
@@ -181,6 +187,7 @@ impl Topic {
             Self::Obs => "obs",
             Self::Sound => "sound",
             Self::Output => "output",
+            Self::Language => "language",
             Self::Updates => "updates",
             Self::Plugins => "plugins",
             Self::Emet => "emet",
@@ -205,6 +212,7 @@ impl Topic {
             "obs" => Self::Obs,
             "sound" => Self::Sound,
             "output" => Self::Output,
+            "language" => Self::Language,
             "updates" => Self::Updates,
             "plugins" => Self::Plugins,
             "emet" => Self::Emet,
@@ -833,6 +841,7 @@ mod tests {
             Topic::Obs,
             Topic::Sound,
             Topic::Output,
+            Topic::Language,
             Topic::Updates,
             Topic::Plugins,
             Topic::Emet,

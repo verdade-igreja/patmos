@@ -1424,6 +1424,7 @@ impl PatmosApp {
             .as_ref()
             .map(viewer::ViewerData::cards)
             .unwrap_or_default();
+        let fundo_side = self.bg_expanded.then(|| self.plugins_page(ui.ctx()));
         let library_rows = library_data.as_ref().map(|data| self.library_rows(data));
         let add_in = self.open_is_outside().then(|| {
             let section = self
@@ -1483,6 +1484,7 @@ impl PatmosApp {
             notice_warning: notice_warning || self.notice.is_problem(),
             notice_count: notice_count.as_deref(),
             add_in: add_in.as_deref(),
+            fundo_side: fundo_side.as_ref(),
             notice_action: notice_action.as_deref(),
             progress: progress
                 .as_ref()
@@ -1559,6 +1561,7 @@ impl PatmosApp {
             }
         }
         self.apply_background_intents(painted.backgrounds, &mut actions, ui.ctx());
+        self.apply_settings(ui.ctx(), painted.fundo_side);
         self.apply_find_any(painted.find_any, ui.ctx());
         for intent in painted.bg_preview {
             match intent {

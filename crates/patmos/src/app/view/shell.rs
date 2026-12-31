@@ -80,6 +80,11 @@ const KEY_STRIP: &str = "ui_strip";
 pub(crate) const KEY_FUNDOS: &str = "ui_fundos";
 const KEY_GRAPH: &str = "ui_graph";
 
+/// The column beside expanded Fundos, wide enough for a row of swatches, and what the grid
+/// needs for the column to be beside it.
+const SIDE_W: f32 = 340.0;
+const STRIP_MIN_W: f32 = 600.0;
+
 /// What the centre is showing. Outer regions ignore it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OpenItem {
@@ -691,6 +696,8 @@ pub(crate) struct FrameIn<'a> {
     pub notice_count: Option<&'a str>,
     /// "Adicionar em <seção>", when what is open is outside the run order.
     pub add_in: Option<&'a str>,
+    /// The look beside expanded Fundos.
+    pub fundo_side: Option<&'a super::fundo::PluginsIn>,
     /// Label of the notice bar's action, when the notice has one.
     pub notice_action: Option<&'a str>,
     /// An import or another long job: its words and how far it is, from 0 to 1.
@@ -763,6 +770,8 @@ pub(crate) struct FrameOut {
     pub notice_hovered: bool,
     /// "Adicionar em <seção>" on the centre header.
     pub add_outside: bool,
+    /// What was asked beside expanded Fundos.
+    pub fundo_side: Vec<super::settings::Intent>,
     /// "Cancelar" on the progress bar.
     pub progress_cancelled: bool,
     pub live_picture: Option<Rect>,
@@ -1090,12 +1099,31 @@ pub(crate) fn frame(
         }
     }
     // A page covers the fundos strip, so the strip is not drawn under it.
+    let mut beside = super::settings::Out {
+        intents: Vec::new(),
+        controls: Vec::new(),
+    };
     let picked = if centre.page {
         Vec::new()
     } else {
+        let mut strip = laid.fundos;
+        if laid.fundos_expanded
+            && let Some(page) = input.fundo_side
+        {
+            // A column where the grid keeps room for its header, else a band under it.
+            let side = if strip.width() >= metrics.px(SIDE_W + STRIP_MIN_W) {
+                strip.max.x -= metrics.px(SIDE_W);
+                Rect::from_min_max(Pos2::new(strip.max.x, strip.top()), laid.fundos.max)
+            } else {
+                let height = super::fundo::side_band_h(metrics).min(strip.height() / 2.0);
+                strip.max.y -= height;
+                Rect::from_min_max(Pos2::new(strip.left(), strip.max.y), laid.fundos.max)
+            };
+            super::fundo::side(ui, side, metrics, tr, page, &mut beside);
+        }
         let picked = backgrounds::show(
             ui,
-            laid.fundos,
+            strip,
             metrics,
             tr,
             &backgrounds::State {
@@ -1213,6 +1241,7 @@ pub(crate) fn frame(
         song: song.intents,
         add_outside: centre_header.add,
         backgrounds: picked,
+        fundo_side: beside.intents,
         start: started.unwrap_or_default(),
         bg_preview: previewed,
         recording: recorded,
@@ -2976,6 +3005,7 @@ mod tests {
             notice_warning: false,
             notice_count: None,
             add_in: None,
+            fundo_side: None,
             notice_action: None,
             progress: None,
             monitors: super::monitors::State {

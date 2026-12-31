@@ -75,6 +75,8 @@ pub(crate) struct Scope<'a> {
     pub own_look: Option<u64>,
     /// The look of its own that the song on air wears.
     pub look_on_air: Option<u64>,
+    /// A video can be exported now.
+    pub can_export: bool,
 }
 
 /// One thumbnail with its name.
@@ -186,6 +188,8 @@ pub(crate) enum Intent {
     /// "Editar…": the editor opens on that look.
     EditLook(u64),
     FavoriteLook(u64),
+    /// "Exportar vídeo…".
+    ExportLook(u64),
     /// "Apagar": the application asks first.
     DeleteLook(u64),
     /// "Importar…" in an empty playlist: the files join it.
@@ -262,6 +266,8 @@ pub(crate) enum MenuEntry {
     Favorite,
     /// A look's "Apagar".
     Delete,
+    /// A look's "Exportar vídeo…".
+    Export,
     Rename,
 }
 
@@ -1047,6 +1053,13 @@ fn look_menu(
         placed.push((MenuEntry::Favorite, shown.rect));
         if shown.intent.is_some() {
             picked = Some(Intent::FavoriteLook(id));
+            body.close();
+        }
+        let export = tr.t("fundo-menu-export");
+        let shown = body.item(&export).enabled(state.scope.can_export).show();
+        placed.push((MenuEntry::Export, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::ExportLook(id));
             body.close();
         }
         body.separator();
@@ -1953,6 +1966,7 @@ mod tests {
                             own_on_air: false,
                             own_look: None,
                             look_on_air: None,
+                            can_export: true,
                         };
                         settle(&fresh(), &tr, &state, rect, screen)
                     };

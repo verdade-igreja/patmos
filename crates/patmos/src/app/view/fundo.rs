@@ -70,6 +70,8 @@ pub(crate) const PILL_W: f32 = 64.0;
 pub(crate) const PILL_H: f32 = 18.0;
 /// The quick panel.
 pub(crate) const EDIT_W: f32 = 380.0;
+/// The place of "Favoritos" among the filters.
+pub(crate) const FAVOURITES: usize = 1;
 /// The editor's right column of tabs and controls.
 pub(crate) const COL_W: f32 = 420.0;
 /// Label of a slider row and of BPM.
@@ -290,6 +292,77 @@ fn compact_quick_h(metrics: Metrics) -> f32 {
     metrics.px(size::ROW + 2.0 * (size::CAPTION_H + patmos_kit::SWATCH) + size::CONTROL + STATUS_H)
         + metrics.space(space::LG)
         + metrics.space(space::XL)
+}
+
+/// The column beside expanded Fundos: "Só favoritos" and the quick panel of the chosen look.
+pub(super) fn side_band_h(metrics: Metrics) -> f32 {
+    metrics.px(size::CONTROL) + compact_quick_h(metrics) + metrics.space(space::XL) * 2.0
+}
+
+pub(super) fn side(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    page: &PluginsIn,
+    out: &mut Out,
+) {
+    let theme = ui.theme();
+    ui.painter()
+        .rect_filled(rect, CornerRadius::ZERO, theme.surface.bg);
+    ui.painter().rect_filled(
+        Rect::from_min_size(rect.min, Vec2::new(1.0, rect.height())),
+        CornerRadius::ZERO,
+        theme.border.subtle,
+    );
+    let mut cut = Cut::new(rect.shrink(metrics.space(space::LG)));
+    let head = cut.top(metrics.px(size::CONTROL));
+    let favourites = page.filter == FAVOURITES;
+    let label = tr.t("fundo-only-favorites");
+    let mut at = place(ui, head, "fundo-favorites");
+    let switched = patmos_kit::switch(
+        &mut at,
+        metrics,
+        "fundo-favorites",
+        Switch {
+            label: &label,
+            on: favourites,
+            enabled: true,
+            width: head.width() / metrics.scale,
+        },
+    )
+    .intent
+    .is_some();
+    out.controls.push((Control::BackdropFilter, head));
+    if switched {
+        let filter = if favourites { 0 } else { FAVOURITES };
+        out.intents.push(Intent::BackdropFilter(filter));
+    }
+    let status = match &page.export {
+        ExportNote::Idle | ExportNote::Unavailable => None,
+        ExportNote::Running(percent) => Some(tr.t_args(
+            "plugins-export-running",
+            &[("percent", percent.to_string())],
+        )),
+        ExportNote::Done => Some(tr.t("plugins-export-done")),
+        ExportNote::Failed(id) => Some(tr.t(id)),
+    };
+    if let Some(line) = status {
+        let row = cut.top(metrics.px(STATUS_H));
+        let font = metrics.font(TextRole::Small);
+        let line = patmos_kit::ellipsize(ui, &line, font.clone(), row.width());
+        patmos_kit::paint_text(ui, row, &line, font, theme.text.muted, Align2::LEFT_CENTER);
+    }
+    let _ = cut.top(metrics.space(space::MD));
+    let rest = cut.rest();
+    let tall = rest.height() >= compact_quick_h(metrics) + rest.width() * 9.0 / 16.0;
+    let mut page_ui = Page {
+        metrics,
+        tr,
+        page,
+        out,
+    };
+    page_ui.quick(ui, rest, !tall);
 }
 
 pub(super) fn body(

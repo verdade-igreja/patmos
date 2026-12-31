@@ -607,6 +607,7 @@ fundo-live = Ao vivo atrás das letras: { $name }
 fundo-off = Desligado. Clique num fundo para usá-lo atrás das letras.
 fundo-turn-off = Desligar
 fundo-help = Um vídeo ou uma imagem do culto tem prioridade, e F4 esconde o fundo.
+fundo-only-favorites = Só favoritos
 fundo-all = Todos
 fundo-new = Novo fundo…
 fundo-new-name = Novo fundo

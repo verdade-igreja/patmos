@@ -101,6 +101,7 @@ pub(in crate::app) struct BackgroundsData {
     own_on_air: bool,
     own_look: Option<u64>,
     look_on_air: Option<u64>,
+    can_export: bool,
     encaixe: Option<patmos_core::Encaixe>,
     hidden: bool,
     selected: Vec<i64>,
@@ -207,6 +208,7 @@ impl BackgroundsData {
                 own_on_air: self.own_on_air,
                 own_look: self.own_look,
                 look_on_air: self.look_on_air,
+                can_export: self.can_export,
             },
             hidden: self.hidden,
             selected: &self.selected,
@@ -287,7 +289,15 @@ impl PatmosApp {
         files
     }
 
+    /// "Só favoritos" is a switch of expanded Fundos, and only looks can be favourites.
+    fn only_favourites(&self) -> bool {
+        self.bg_expanded && self.backdrop.filter() == view::FAVOURITES_FILTER
+    }
+
     fn passes_filter(&self, media: &Media) -> bool {
+        if self.only_favourites() {
+            return false;
+        }
         let made = media.recipe.is_some() || self.made_videos.contains(&media.sha256);
         match self.ui.state.bg_filter {
             None => true,
@@ -314,9 +324,11 @@ impl PatmosApp {
             .into_iter()
             .map(|tile| (tile.id, tile.recipe.colors))
             .collect();
+        let only_favourites = self.only_favourites();
         let mut looks: Vec<(SortKey, FundoTile)> = self
             .strip_looks(ctx)
             .into_iter()
+            .filter(|look| look.favorite || !only_favourites)
             .filter_map(|look| {
                 let colours = recipes.get(&look.id).map(colours_of_recipe);
                 let colours = colours.as_deref();
@@ -413,6 +425,7 @@ impl PatmosApp {
             own_on_air: on_air.is_some() || look_on_air.is_some(),
             own_look,
             look_on_air,
+            can_export: self.backdrop.can_export && !self.backdrop.exporting(),
             encaixe: shared_encaixe(self),
             hidden: super::with_shared(&self.shared, |shared| {
                 shared.live.as_ref().is_some_and(|live| {
@@ -523,6 +536,9 @@ impl PatmosApp {
                 }
                 view::BackgroundsIntent::FavoriteLook(id) => {
                     self.apply_settings(ctx, vec![SettingsIntent::BackdropFavorite(id)]);
+                }
+                view::BackgroundsIntent::ExportLook(id) => {
+                    self.apply_settings(ctx, vec![SettingsIntent::BackdropExport(Some(id))]);
                 }
                 view::BackgroundsIntent::DeleteLook(id) => {
                     self.apply_settings(ctx, vec![SettingsIntent::BackdropDelete(id)]);
@@ -2855,6 +2871,31 @@ mod tests {
         let one = app.items[0].id();
         app.go_live(one, 0, &ctx);
         assert_eq!(look_on_wall(&app), None);
+    }
+
+    #[test]
+    fn only_favourites_is_a_filter_of_expanded_fundos() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        app.ui.state.visibility.fundos = true;
+        let look = first_look(app);
+        app.apply_settings(&ctx, vec![SettingsIntent::BackdropFavorite(look)]);
+        app.apply_settings(&ctx, vec![SettingsIntent::BackdropFilter(1)]);
+        app.bg_expanded = true;
+        let data = app.backgrounds_data(&ctx);
+        assert_eq!(data.tiles().len(), 0, "files are no favourites");
+        assert_eq!(
+            data.looks.iter().map(|look| look.id).collect::<Vec<_>>(),
+            [look]
+        );
+        app.bg_expanded = false;
+        let docked = app.backgrounds_data(&ctx);
+        assert!(
+            !docked.tiles().is_empty() && docked.looks.len() > 1,
+            "the strip shows all"
+        );
     }
 
     fn fade_to(app: &PatmosApp) -> patmos_core::OutputState {

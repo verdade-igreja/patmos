@@ -1380,6 +1380,7 @@ mod tests {
             notice_warning: false,
             notice_count: None,
             add_in: None,
+            fundo_side: None,
             progress: None,
             notice_action: None,
             monitors: super::super::super::monitors::State {

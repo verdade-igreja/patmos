@@ -603,6 +603,7 @@ fundo-live = Live behind the lyrics: { $name }
 fundo-off = Off. Click a background to use it behind the lyrics.
 fundo-turn-off = Turn off
 fundo-help = A video or image in the service comes first, and F4 hides the background.
+fundo-only-favorites = Favourites only
 fundo-all = All
 fundo-new = New background…
 fundo-new-name = New background

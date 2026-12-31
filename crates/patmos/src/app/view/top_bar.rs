@@ -387,7 +387,7 @@ const LIBRARY_ENTRIES: [Entry; 5] = [
     topic("menubar-announce", Topic::Announcements),
 ];
 
-const SETTINGS_ENTRIES: [Entry; 9] = [
+const SETTINGS_ENTRIES: [Entry; 8] = [
     topic("floating-phone", Topic::Phone),
     topic("floating-obs", Topic::Obs),
     topic("floating-sound", Topic::Sound),
@@ -395,7 +395,6 @@ const SETTINGS_ENTRIES: [Entry; 9] = [
     topic("floating-language", Topic::Language),
     topic("floating-updates", Topic::Updates),
     topic("floating-backup", Topic::Backup),
-    topic("floating-plugins", Topic::Plugins),
     topic("floating-emet", Topic::Emet),
 ];
 
@@ -3137,7 +3136,6 @@ mod tests {
                     Topic::Language,
                     Topic::Updates,
                     Topic::Backup,
-                    Topic::Plugins,
                     Topic::Emet,
                 ]
                 .map(Intent::OpenTopic)
@@ -3285,7 +3283,6 @@ mod tests {
                 Topic::Language,
                 Topic::Updates,
                 Topic::Backup,
-                Topic::Plugins,
                 Topic::Emet,
             ]
             .map(Intent::OpenTopic)
@@ -3333,7 +3330,6 @@ mod tests {
                 "Idioma",
                 "Atualizações",
                 "Cópia de segurança",
-                "Fundo animado",
                 "Emet",
             ]
         );

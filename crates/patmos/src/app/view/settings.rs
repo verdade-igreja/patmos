@@ -592,20 +592,18 @@ pub(crate) enum Row {
     Phone,
     Obs,
     Emet,
-    Plugins,
     Language,
     Updates,
     Backup,
 }
 
 impl Row {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Output,
         Self::Sound,
         Self::Phone,
         Self::Obs,
         Self::Emet,
-        Self::Plugins,
         Self::Language,
         Self::Updates,
         Self::Backup,
@@ -623,7 +621,6 @@ impl Row {
             Self::Phone => Topic::Phone,
             Self::Obs => Topic::Obs,
             Self::Emet => Topic::Emet,
-            Self::Plugins => Topic::Plugins,
             Self::Language => Topic::Language,
             Self::Updates => Topic::Updates,
             Self::Backup => Topic::Backup,
@@ -637,7 +634,6 @@ impl Row {
             Self::Phone => "floating-phone",
             Self::Obs => "floating-obs",
             Self::Emet => "floating-emet",
-            Self::Plugins => "floating-plugins",
             Self::Language => "floating-language",
             Self::Updates => "floating-updates",
             Self::Backup => "floating-backup",
@@ -654,7 +650,8 @@ pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
         Topic::Phone => Row::Phone,
         Topic::Obs => Row::Obs,
         Topic::Emet => Row::Emet,
-        Topic::Plugins => Row::Plugins,
+        // The fundo animado page has no row: Fundos does what it did.
+        Topic::Plugins => Row::Output,
         Topic::Language => Row::Language,
         Topic::Updates => Row::Updates,
         Topic::Backup => Row::Backup,
@@ -699,7 +696,7 @@ impl RowMark {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Nav {
     pub chosen: Row,
-    pub marks: [RowMark; 9],
+    pub marks: [RowMark; 8],
 }
 
 impl Nav {
@@ -746,10 +743,7 @@ pub(crate) fn alert_color(theme: &patmos_kit::Theme, alert: Alert) -> Option<Col
 
 const GROUPS: [(&str, &[Row]); 3] = [
     ("settings-group-screens", &[Row::Output, Row::Sound]),
-    (
-        "settings-group-links",
-        &[Row::Phone, Row::Obs, Row::Emet, Row::Plugins],
-    ),
+    ("settings-group-links", &[Row::Phone, Row::Obs, Row::Emet]),
     (
         "settings-group-system",
         &[Row::Language, Row::Updates, Row::Backup],
@@ -4416,7 +4410,7 @@ mod tests {
                 let (rect, metrics) = page_area(size);
                 let body = content_rect(rect, metrics);
                 let tr = Tr::new(language);
-                let nav = Nav::quiet(Row::Plugins);
+                let nav = Nav::quiet(Row::Output);
                 let page = plugins(true);
                 let ctx = fresh();
                 let mut controls = Vec::new();

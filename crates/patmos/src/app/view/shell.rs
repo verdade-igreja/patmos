@@ -1340,7 +1340,11 @@ fn show_topic(
         rect,
         metrics,
         tr,
-        input.library.is_some()
+        // Of the library only Anúncios has a foot: the others have the side panel.
+        input
+            .library
+            .as_ref()
+            .is_some_and(|state| state.kind == run_order::Library::Announcements)
             || orders.is_some()
             || matches!(input.setup, Some(run_setup::Page::Templates(_))),
         match &input.setup {

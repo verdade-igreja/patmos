@@ -111,6 +111,7 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         as_list: false,
         only: None,
         can_undo: None,
+        chosen: Some(0),
         naming: None,
         marked: 1,
         locked: false,

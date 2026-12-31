@@ -172,6 +172,7 @@ pub(in crate::app) struct LibraryData {
     as_list: bool,
     only: Option<view::LibraryOnly>,
     can_undo: Option<bool>,
+    chosen: Option<usize>,
     naming: Option<String>,
     search: String,
     marked: usize,
@@ -278,6 +279,7 @@ impl LibraryData {
             as_list: self.as_list,
             only: self.only,
             can_undo: self.can_undo,
+            chosen: self.chosen,
             naming: self.naming.as_deref(),
             marked: self.marked,
             locked: self.locked,
@@ -541,6 +543,7 @@ impl PatmosApp {
         } else {
             picked_len
         };
+        let chosen = self.chosen_row(kind, &listed);
         let reveal = self.library_panel.reveal.take();
         let select_search = std::mem::take(&mut self.library_panel.select_search);
         let panel = &self.library_panel;
@@ -550,6 +553,7 @@ impl PatmosApp {
             target_ids: sections.iter().map(|(id, _)| *id).collect(),
             target,
             listed,
+            chosen,
             songs: Arc::clone(self.song_search.index()),
             reveal,
             select_search,
@@ -1486,6 +1490,12 @@ impl PatmosApp {
         } else {
             key
         })
+    }
+
+    /// Where the first chosen item stands among `listed`, for the side panel.
+    fn chosen_row(&self, shown: RunLibrary, listed: &[Listed]) -> Option<usize> {
+        let key = self.pick_key(shown, self.library_panel.picked.first()?)?;
+        listed.iter().position(|row| self.key_of(shown, row) == key)
     }
 
     fn deck_at(&self, deck: &DeckEntry) -> Option<i64> {

@@ -15,6 +15,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
 //! application: marking, targets and adding are the application's.
 
+mod pane;
 mod wall;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Shape, Stroke, Vec2};
@@ -34,7 +35,7 @@ use super::run_order::{Library, Swatch, paint_swatch};
 use super::song_detail;
 use patmos_kit::arrows;
 
-/// The list column of Músicas and Slides: this share of the body, at most [`LIST_MAX_W`].
+/// The list column of Anúncios: this share of the body, at most [`LIST_MAX_W`].
 const LIST_SHARE: f32 = 0.42;
 const LIST_MAX_W: f32 = 400.0;
 /// Title (body) and subtitle (small), with `space::SM` above and below and `space::XS` between.
@@ -167,6 +168,8 @@ pub(crate) struct State<'a> {
     /// "Desfazer" beside "Voltar": only Anúncios has it, and `true` when there is something
     /// to give back.
     pub can_undo: Option<bool>,
+    /// The chosen row, for the side panel.
+    pub chosen: Option<usize>,
     /// The name of a new collection while it is typed.
     pub naming: Option<&'a str>,
     /// How many items "Adicionar" would add.
@@ -359,7 +362,9 @@ fn target_section(state: &State<'_>) -> Option<String> {
 pub(super) fn show(ui: &mut egui::Ui, parts: Parts, m: Metrics, tr: &Tr, state: &State<'_>) -> Out {
     let mut out = Out::default();
     header(ui, parts.header, m, tr, state, &mut out);
-    foot(ui, parts.foot, m, tr, state, &mut out);
+    if state.kind == Library::Announcements {
+        foot(ui, parts.foot, m, tr, state, &mut out);
+    }
     let rest = parts.body.shrink(m.space(space::LG));
     if rest.width() > 0.0 && rest.height() > 0.0 {
         body(ui, rest, m, tr, state, &mut out);
@@ -399,45 +404,57 @@ pub(super) fn show(ui: &mut egui::Ui, parts: Parts, m: Metrics, tr: &Tr, state: 
     out
 }
 
-/// "Adicionando em <seção> ▾" at the right of the header, and its menu.
+/// At the right of the header: the "•••" of Músicas, and on Anúncios also the section.
 fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    let theme = ui.theme();
-    let pad = m.space(space::LG);
     let control = m.px(size::CONTROL);
-    let at = Rect::from_min_size(
-        Pos2::new(
-            rect.right() - pad - m.px(TARGET_W),
-            rect.center().y - control / 2.0,
-        ),
-        Vec2::new(m.px(TARGET_W), control),
-    );
+    let right = rect.right() - m.space(space::LG);
+    let top = rect.center().y - control / 2.0;
+    if state.kind == Library::Songs {
+        let dots = Rect::from_min_size(Pos2::new(right - control, top), Vec2::splat(control));
+        songs_menu(ui, dots, m, tr, out);
+    }
+    if state.kind == Library::Announcements {
+        let at = Rect::from_min_size(
+            Pos2::new(right - m.px(TARGET_W), top),
+            Vec2::new(m.px(TARGET_W), control),
+        );
+        target_menu(ui, at, m, tr, state, out);
+        let dots = Rect::from_min_size(
+            Pos2::new(at.left() - m.space(space::SM) - control, at.top()),
+            Vec2::splat(control),
+        );
+        announce_menu(ui, dots, m, tr, state, out);
+    }
+}
+
+/// The sections "Adicionar" can go to, and the menu that chooses one. A narrow `at` is the
+/// caret joined to the "Adicionar" button.
+fn target_menu(ui: &mut egui::Ui, at: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    let theme = ui.theme();
     let label = match target_section(state) {
         Some(section) => tr.t_args("new-song-adding", &[("section", section)]),
         None => tr.t("new-song-adding-end"),
     };
     let mut child = place(ui, at, "library-target");
-    let clicked = Button::new(&label)
-        .variant(Variant::Outline)
-        .icon(Icon::CaretDown)
-        .width(Width::Fixed(TARGET_W))
-        .show(&mut child, m, "library-target")
-        .intent
-        .is_some();
+    let clicked = if at.width() < m.px(TARGET_W) * 0.5 {
+        IconButton::new(Icon::CaretDown, &label)
+            .variant(Variant::Outline)
+            .show(&mut child, m, "library-target")
+            .intent
+            .is_some()
+    } else {
+        Button::new(&label)
+            .variant(Variant::Outline)
+            .icon(Icon::CaretDown)
+            .width(Width::Fixed(TARGET_W))
+            .show(&mut child, m, "library-target")
+            .intent
+            .is_some()
+    };
     out.controls.push((Control::Target, at));
-    if state.kind == Library::Songs || state.kind == Library::Announcements {
-        let dots = Rect::from_min_size(
-            Pos2::new(at.left() - m.space(space::SM) - control, at.top()),
-            Vec2::splat(control),
-        );
-        if state.kind == Library::Songs {
-            songs_menu(ui, dots, m, tr, out);
-        } else {
-            announce_menu(ui, dots, m, tr, state, out);
-        }
-    }
     let popup = egui::Popup::new(
         ui.scope_id().with("library-target-menu"),
         ui.ctx().clone(),
@@ -463,6 +480,19 @@ fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         }
     });
     out.intents.extend(picked);
+}
+
+/// "Adicionar em <seção>", with how many when several are chosen.
+fn add_label(tr: &Tr, state: &State<'_>) -> String {
+    let count = ("count", state.marked.to_string());
+    match target_section(state) {
+        Some(section) if state.marked > 1 => {
+            tr.t_args("lib-add-n-in", &[count, ("section", section)])
+        }
+        Some(section) => tr.t_args("lib-add-in", &[("section", section)]),
+        None if state.marked > 1 => tr.t_args("lib-add-n-end", &[count]),
+        None => tr.t("lib-add-end"),
+    }
 }
 
 /// "•••" left of the section menu, on Músicas only. "Importar pasta…" lives here.
@@ -591,15 +621,7 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         }
         out.controls.push((Control::Plain, plain));
     }
-    let count = ("count", state.marked.to_string());
-    let label = match target_section(state) {
-        Some(section) if state.marked > 1 => {
-            tr.t_args("lib-add-n-in", &[count, ("section", section)])
-        }
-        Some(section) => tr.t_args("lib-add-in", &[("section", section)]),
-        None if state.marked > 1 => tr.t_args("lib-add-n-end", &[count]),
-        None => tr.t("lib-add-end"),
-    };
+    let label = add_label(tr, state);
     let mut at = place(ui, main, "library-add");
     let why = tr.t(if state.locked {
         "run-locked"
@@ -669,7 +691,7 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     };
     kinds(ui, words, m, tr, state, out);
     let bar_h = line.height();
-    let rest = Rect::from_min_max(
+    let mut rest = Rect::from_min_max(
         Pos2::new(
             rect.left(),
             (rect.top() + bar_h + m.space(space::MD)).min(rect.bottom()),
@@ -678,6 +700,16 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     );
     if rest.height() <= 0.0 {
         return;
+    }
+    // The side panel stands under the search and the kinds, which keep the whole width.
+    if state.kind != Library::Announcements {
+        let side = pane::width(rect.width() + 2.0 * m.space(space::LG), m);
+        let at = Rect::from_min_max(Pos2::new(rest.right() - side, rest.top()), rest.max);
+        pane::pane(ui, at, m, tr, state, out);
+        rest.max.x = (at.left() - m.space(space::LG)).max(rest.left());
+        if rest.width() <= 0.0 {
+            return;
+        }
     }
     match state.kind {
         Library::All if state.rows.len() == 0 || state.as_list => {
@@ -944,12 +976,6 @@ fn list_and_preview(
     out: &mut Out,
 ) {
     let songs = state.kind == Library::Songs;
-    let list_w = if songs {
-        (rect.width() * LIST_SHARE).min(m.px(LIST_MAX_W))
-    } else {
-        rect.width()
-    };
-    let left = Rect::from_min_size(rect.min, Vec2::new(list_w, rect.height()));
     let song_news = [
         (Control::NewSong, "lib-new-song-row", Intent::NewSong),
         (Control::TextLook, "lib-text-look-row", Intent::TextLook),
@@ -967,35 +993,7 @@ fn list_and_preview(
         ),
     ];
     let news: &[(Control, &str, Intent)] = if songs { &song_news } else { &deck_news };
-    items(ui, left, m, tr, state, news, out);
-    if !songs {
-        return;
-    }
-    let right = Rect::from_min_max(
-        Pos2::new(left.right() + m.space(space::XL), rect.top()),
-        rect.max,
-    );
-    if right.width() <= 0.0 {
-        return;
-    }
-    match &state.preview {
-        Some(preview) => {
-            let shown = song_detail::body(ui, right, m, tr, preview);
-            out.intents
-                .extend(shown.intents.into_iter().map(Intent::Preview));
-        }
-        None => {
-            let theme = ui.theme();
-            patmos_kit::paint_text(
-                ui,
-                right,
-                &tr.t("lib-pick-song"),
-                m.font(TextRole::Body),
-                theme.text.muted,
-                Align2::CENTER_CENTER,
-            );
-        }
-    }
+    items(ui, rect, m, tr, state, news, out);
 }
 
 /// The wall of one kind, or its list. With nothing to show, the list says so.
@@ -2206,6 +2204,7 @@ mod tests {
             by_name: false,
             as_list: false,
             only: None,
+            chosen: None,
             can_undo: None,
             naming: None,
             marked: 0,
@@ -2770,6 +2769,23 @@ mod tests {
         let tile = rect_of(&songs, Control::Row(0));
         let new = rect_of(&songs, Control::NewSong);
         assert!((new.top() - tile.top()).abs() < 1.0, "beside the tile");
+    }
+
+    #[test]
+    fn the_actions_stand_in_the_panel_beside_the_wall() {
+        let targets = ["Louvor".to_owned()];
+        let rows = [row(7, "Casa aberta", true)];
+        let mut page = state(Library::Songs, &rows, &targets);
+        page.marked = 1;
+        let tile = rect_of(&page, Control::Row(0));
+        for control in [Control::Plain, Control::Add, Control::Target] {
+            let at = rect_of(&page, control);
+            assert!(at.left() > tile.right(), "{control:?} beside the wall");
+        }
+        let add = rect_of(&page, Control::Add);
+        let caret = rect_of(&page, Control::Target);
+        assert!(rect_of(&page, Control::Plain).bottom() <= add.top());
+        assert!(caret.left() >= add.right(), "the sections are its caret");
     }
 
     #[test]

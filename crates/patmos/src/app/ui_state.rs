@@ -157,8 +157,8 @@ pub(crate) struct UiState {
     pub size: SizeChoice,
     /// A start puts back on the output what was live at close. Off: the output starts empty.
     pub resume_live: bool,
-    /// The library's "Tudo" is a list, not a wall of tiles.
-    pub library_list: bool,
+    /// The kinds of the library shown as a list, not as a wall of tiles: one bit each.
+    pub library_list: u8,
     pub start: Start,
     /// What was opened last, the newest first.
     pub opened: Vec<super::find_any::Opened>,
@@ -204,7 +204,7 @@ impl UiState {
             lyric_smooth: true,
             size: SizeChoice::Auto,
             resume_live: false,
-            library_list: false,
+            library_list: 0,
             start: Start::Unknown,
             opened: Vec::new(),
             new_song_lines: patmos_core::DEFAULT_MAX_LINES,
@@ -230,7 +230,7 @@ impl UiState {
         out.push((KEY_LYRIC_SMOOTH, bit(self.lyric_smooth)));
         out.push((KEY_SIZE, json(&self.size)));
         out.push((KEY_RESUME_LIVE, bit(self.resume_live)));
-        out.push((KEY_LIBRARY_LIST, bit(self.library_list)));
+        out.push((KEY_LIBRARY_LIST, self.library_list.to_string()));
         out.push((KEY_START, json(&self.start)));
         out.push((KEY_OPENED, json(&self.opened)));
         out.push((KEY_NEW_SONG_LINES, json(&self.new_song_lines)));
@@ -341,8 +341,10 @@ impl UiStore {
             .unwrap_or(defaults.new_song_lines),
             resume_live: read(library, &mut bad, KEY_RESUME_LIVE, decode_bit)
                 .unwrap_or(defaults.resume_live),
-            library_list: read(library, &mut bad, KEY_LIBRARY_LIST, decode_bit)
-                .unwrap_or(defaults.library_list),
+            library_list: read(library, &mut bad, KEY_LIBRARY_LIST, |text| {
+                text.parse::<u8>().map_err(|err| err.to_string())
+            })
+            .unwrap_or(defaults.library_list),
             one_section: read(library, &mut bad, KEY_ONE_SECTION, decode_bit)
                 .unwrap_or(defaults.one_section),
         };
@@ -517,7 +519,7 @@ mod tests {
             lyric_smooth: false,
             size: SizeChoice::P125,
             resume_live: true,
-            library_list: true,
+            library_list: 5,
             start: Start::Seen,
             opened: vec![
                 super::super::find_any::Opened::Song(4),

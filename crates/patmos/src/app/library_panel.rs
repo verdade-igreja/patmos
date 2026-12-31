@@ -135,6 +135,11 @@ struct RowData {
     live: bool,
 }
 
+/// The bit of `library_list` that says this kind is a list.
+fn view_bit(kind: RunLibrary) -> u8 {
+    1 << kind as u8
+}
+
 /// The open library panel, copied out of the application.
 pub(in crate::app) struct LibraryData {
     kind: RunLibrary,
@@ -545,7 +550,7 @@ impl PatmosApp {
             collection,
             filter,
             by_name,
-            as_list: self.ui.state.library_list,
+            as_list: self.ui.state.library_list & view_bit(kind) != 0,
             naming,
             search: self.search.clone(),
             marked,
@@ -675,7 +680,13 @@ impl PatmosApp {
                 }
                 Intent::Plain => self.library_plain(ctx),
                 Intent::ByName(by_name) => self.library_panel.by_name = by_name,
-                Intent::AsList(as_list) => self.ui.state.library_list = as_list,
+                Intent::AsList(as_list) => {
+                    if let Some(kind) = kind {
+                        let bit = view_bit(kind);
+                        let others = self.ui.state.library_list & !bit;
+                        self.ui.state.library_list = others | if as_list { bit } else { 0 };
+                    }
+                }
                 Intent::Filter(filter) => {
                     self.library_panel.filter = filter.min(2);
                     self.library_panel.picked.clear();
@@ -1221,16 +1232,13 @@ impl PatmosApp {
                 if summary.unsynced {
                     tags.push(self.tr.t("unsynced"));
                 }
-                let slide = if all {
-                    data.songs
-                        .first_lines(row.at, 2)
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                } else {
-                    String::new()
-                };
+                let slide = data
+                    .songs
+                    .first_lines(row.at, 2)
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 RowData {
-                    slide: if slide.is_empty() && all {
+                    slide: if slide.is_empty() {
                         summary.title.clone()
                     } else {
                         slide
@@ -1262,7 +1270,7 @@ impl PatmosApp {
                     title: item.name.clone(),
                     detail: match (item.kind, item.duration_ms) {
                         (MediaKind::Video, Some(ms)) => crate::media::format_duration(ms),
-                        (MediaKind::Video, None) if all => self.tr.t("find-any-video"),
+                        (MediaKind::Video, None) => self.tr.t("find-any-video"),
                         _ => String::new(),
                     },
                     tags: used_tag(used, marked),
@@ -1297,8 +1305,9 @@ impl PatmosApp {
                 let first = deck.images.first();
                 RowData {
                     title: deck.name.clone(),
-                    detail: if all {
-                        self.tr.t_count("find-any-images", deck.images.len())
+                    detail: self.tr.t_count("find-any-images", deck.images.len()),
+                    slide: if first.is_none() {
+                        deck.name.clone()
                     } else {
                         String::new()
                     },

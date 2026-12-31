@@ -23,5 +23,5 @@ Design: ../reference/library-new-fundo-pt-br-1080.png, ../notes.md
 - 2026-12-31, first part: the kept fundos animados (made, favourite or on the wall) are on "Tudo"
   with their still, painted on a worker, and in the panel. ↵ and "Usar como fundo" do what a click in
   the strip does. They never go into the run order. Still to do: the "Fundos animados" kind, the
-  playing picture in the panel, the "No ar" mark (not checked), "⋯" with undo, the frame measure
-  with a video on air, the fit and look checks. Not seen on screen.
+  playing picture in the panel, the words of the "No ar" mark (today an amber dot), "⋯" with undo, the frame measure
+  with a video on air, the fit and look checks. Seen in the running app on a virtual screen (tile, dot, panel).

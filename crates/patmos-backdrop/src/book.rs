@@ -184,6 +184,23 @@ impl Book {
         Some(entry.favorite)
     }
 
+    /// Renames a saved look. A stock look keeps its name, and an empty name is refused.
+    pub fn rename(&mut self, id: u64, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() || self.is_stock(id) {
+            return false;
+        }
+        let drafted = fingerprint(&self.draft);
+        let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) else {
+            return false;
+        };
+        entry.name = name.to_owned();
+        if fingerprint(&entry.recipe) == drafted {
+            self.draft_name = entry.name.clone();
+        }
+        true
+    }
+
     /// Keep the draft under `name` without putting it on the projector.
     ///
     /// An empty `name` leaves an existing entry's name, and names a new one.
@@ -657,5 +674,19 @@ mod tests {
             .collect();
         assert_eq!(loaded_names, names);
         assert_eq!(loaded.entries().len(), names.len(), "no look is duplicated");
+    }
+    #[test]
+    fn a_saved_look_is_renamed_and_a_ready_one_is_not() {
+        let mut book = Book::seeded(0);
+        let stock = book.live_id().unwrap();
+        assert!(book.is_stock(stock));
+        assert!(!book.rename(stock, "Culto"));
+        let mut recipe = book.entry(stock).unwrap().recipe.clone();
+        recipe.loop_seconds += 1.0;
+        let saved = book.remember(&recipe, "Meu");
+        assert!(!book.is_stock(saved));
+        assert!(!book.rename(saved, "  "));
+        assert!(book.rename(saved, " Batismo "));
+        assert_eq!(book.entry(saved).unwrap().name, "Batismo");
     }
 }

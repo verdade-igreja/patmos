@@ -126,6 +126,7 @@ struct LookShown {
     live: bool,
     favorite: bool,
     deletable: bool,
+    renamable: bool,
     still: Option<egui::TextureHandle>,
 }
 
@@ -845,7 +846,18 @@ impl PatmosApp {
                 Intent::RenameCollection(index) => self.begin_collection_rename(index),
                 Intent::DeleteCollection(index) => self.delete_collection(index),
                 Intent::Rename(key) => {
-                    if kind == Some(RunLibrary::Media) {
+                    if kind == Some(RunLibrary::Looks) {
+                        if let Ok(id) = u64::try_from(key)
+                            && let Some(stored) = self.backdrop.entry_name(id)
+                        {
+                            let name = super::settings::display_name(&self.tr, stored);
+                            self.name_prompt = Some(super::item_rename::NamePrompt::Look {
+                                id,
+                                name,
+                                fault: None,
+                            });
+                        }
+                    } else if kind == Some(RunLibrary::Media) {
                         self.begin_media_rename(MediaId(key));
                     } else if kind == Some(RunLibrary::Slides)
                         && let Ok(index) = usize::try_from(key)
@@ -1000,6 +1012,7 @@ impl PatmosApp {
                     live: tile.live,
                     favorite: tile.favorite,
                     deletable: self.backdrop.can_delete(tile.id),
+                    renamable: self.backdrop.can_rename(tile.id),
                     still: self.backdrop.stills.get(&tile.recipe),
                 };
                 (tile.id, shown)
@@ -1381,7 +1394,7 @@ impl PatmosApp {
                     behind: look.still.clone().map(Swatch::Image),
                     on: panel.picked.contains(&Pick::Look(id)),
                     live,
-                    lists: vec![look.favorite, look.deletable],
+                    lists: vec![look.favorite, look.deletable, look.renamable],
                     ..blank
                 }
             }

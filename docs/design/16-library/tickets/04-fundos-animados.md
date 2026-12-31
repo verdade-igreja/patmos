@@ -30,3 +30,8 @@ Design: ../reference/library-new-fundo-pt-br-1080.png, ../notes.md
 Favoritar / Tirar dos favoritos and Excluir (with the strip's question; not for the
 one on the wall). Menu seen in the running app; the question is covered by a test.
 Still open: Renomear, Duplicar, undo for Excluir.
+
+2026-12-31 (Claude): Renomear is in the right-click menu for saved (not ready-made) fundos.
+Duplicar needs a decision: the look book holds one entry per picture, so an exact copy is not
+kept. Options: drop Duplicar (change the copy in the editor and "Salvar como novo"), or make
+Duplicar open the editor on a copy. Still open: Duplicar, undo for Excluir.

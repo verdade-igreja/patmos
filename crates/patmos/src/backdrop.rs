@@ -1528,6 +1528,14 @@ impl State {
         self.stills.have(recipe)
     }
 
+    pub(crate) fn can_rename(&self, id: u64) -> bool {
+        self.book.entry(id).is_some() && !self.book.is_stock(id)
+    }
+
+    pub(crate) fn rename(&mut self, id: u64, name: &str) {
+        self.book.rename(id, name);
+    }
+
     pub(crate) fn can_delete(&self, id: u64) -> bool {
         self.book.entry(id).is_some() && self.book.live_id() != Some(id)
     }

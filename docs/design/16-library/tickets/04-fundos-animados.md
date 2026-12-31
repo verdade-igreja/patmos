@@ -1,6 +1,6 @@
 # 04 Fundos animados on the wall
 
-Status: open
+Status: claimed (Claude, 2026-12-31)
 Blocked by: 03
 Design: ../reference/library-new-fundo-pt-br-1080.png, ../notes.md
 
@@ -20,3 +20,8 @@ Design: ../reference/library-new-fundo-pt-br-1080.png, ../notes.md
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+- 2026-12-31, first part: the kept fundos animados (made, favourite or on the wall) are on "Tudo"
+  with their still, painted on a worker, and in the panel. ↵ and "Usar como fundo" do what a click in
+  the strip does. They never go into the run order. Still to do: the "Fundos animados" kind, the
+  playing picture in the panel, the "No ar" mark (not checked), "⋯" with undo, the frame measure
+  with a video on air, the fit and look checks. Not seen on screen.

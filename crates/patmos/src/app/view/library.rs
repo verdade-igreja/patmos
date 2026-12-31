@@ -39,6 +39,7 @@ const LIST_MAX_W: f32 = 400.0;
 const LIST_ROW_H: f32 =
     space::SM + TextRole::Body.size() + space::XS + TextRole::Small.size() + space::SM;
 const IMPORT_W: f32 = 132.0;
+const ORDER_W: f32 = 176.0;
 const TARGET_W: f32 = 260.0;
 const MAIN_W: f32 = 260.0;
 const PLAIN_W: f32 = 220.0;
@@ -157,6 +158,8 @@ pub(crate) struct State<'a> {
     pub collection: Option<usize>,
     /// Tudo (0), Imagens (1) or Vídeos (2).
     pub filter: usize,
+    /// The wall of "Tudo" stands by name, not by the last use.
+    pub by_name: bool,
     /// The name of a new collection while it is typed.
     pub naming: Option<&'a str>,
     /// How many items "Adicionar" would add.
@@ -231,6 +234,8 @@ pub(crate) enum Intent {
     NewDeckFolder,
     /// Tudo, Imagens or Vídeos.
     Filter(usize),
+    /// The wall's order: by name, or by the last use.
+    ByName(bool),
     /// A collection chip; `None` is "Toda a mídia".
     Collection(Option<usize>),
     /// "+ Nova coleção": the name field opens in its place.
@@ -272,6 +277,9 @@ pub(crate) enum Control {
     DeckFolder,
     Upload,
     AllMedia,
+    /// "Usados há pouco ▾" at the end of the kinds line, and its two entries.
+    Order,
+    OrderEntry(bool),
     Chip(usize),
     /// The "⋯" of a collection.
     CollectionMenu(usize),
@@ -619,7 +627,18 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         rect.max,
     );
     let line = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL)));
-    kinds(ui, line, m, tr, state, out);
+    // Only the wall has an order to choose; the words keep their places either way.
+    let words = if state.kind == Library::All {
+        let order = Rect::from_min_max(
+            Pos2::new(line.right() - m.px(ORDER_W), line.top()),
+            line.max,
+        );
+        order_menu(ui, order, m, tr, state, out);
+        line.with_max_x(order.left() - m.space(space::SM))
+    } else {
+        line
+    };
+    kinds(ui, words, m, tr, state, out);
     let bar_h = line.height();
     let rest = Rect::from_min_max(
         Pos2::new(
@@ -638,6 +657,58 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         Library::Media => media(ui, rest, m, tr, state, out),
         Library::Announcements => announcements_body(ui, rest, m, tr, state, out),
     }
+}
+
+/// "Usados há pouco ▾" or "Por nome ▾", and its menu.
+fn order_menu(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let theme = ui.theme();
+    let entries = [
+        (false, tr.t("lib-order-recent")),
+        (true, tr.t("lib-order-name")),
+    ];
+    let label = &entries[usize::from(state.by_name)].1;
+    let mut child = place(ui, rect, "library-order");
+    let clicked = Button::new(label)
+        .variant(Variant::Ghost)
+        .icon(Icon::CaretDown)
+        .width(Width::Fixed(ORDER_W))
+        .show(&mut child, m, "library-order")
+        .intent
+        .is_some();
+    out.controls.push((Control::Order, rect));
+    let popup = egui::Popup::new(
+        ui.scope_id().with("library-order-menu"),
+        ui.ctx().clone(),
+        rect,
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::BOTTOM_END)
+    .gap(m.space(space::XS))
+    .open_memory(clicked.then_some(egui::SetOpenCommand::Toggle))
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let mut picked = None;
+    let _ = patmos_kit::Menu::new(ORDER_W).show(popup, m, &theme, |body| {
+        for (by_name, name) in &entries {
+            let shown = body
+                .item(name)
+                .check(Some(*by_name == state.by_name))
+                .show();
+            out.controls
+                .push((Control::OrderEntry(*by_name), shown.rect));
+            if shown.intent.is_some() {
+                picked = Some(Intent::ByName(*by_name));
+                body.close();
+            }
+        }
+    });
+    out.intents.extend(picked);
 }
 
 /// Tudo · Letras · Imagens · Vídeos · Slides · Anúncios, in one line under the search. While
@@ -2181,6 +2252,7 @@ mod tests {
             total: rows.len(),
             collection: None,
             filter: 0,
+            by_name: false,
             naming: None,
             marked: 0,
             locked: false,

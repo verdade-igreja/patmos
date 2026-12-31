@@ -36,3 +36,5 @@ Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `til
   not a picture drawn once.
 - 2026-12-31: the kinds line replaces the tabs, with Imagens and Vídeos apart (the joined filter of
   Mídia is gone). Mídia opened from a menu shows both and lights neither.
+- 2026-12-31: the order button of "Tudo" has "Usados há pouco" and "Por nome". "Uma coleção…",
+  "Uma cor…" and the button on the other kinds are still to do.

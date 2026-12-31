@@ -239,6 +239,7 @@ fn the_keys_of_the_output_are_read_while_it_is_open_and_nothing_else_is() {
         egui::Key::F4,
         egui::Key::F5,
         egui::Key::F6,
+        egui::Key::F8,
         egui::Key::B,
         egui::Key::ArrowRight,
     ]
@@ -270,6 +271,7 @@ fn the_keys_of_the_output_are_read_while_it_is_open_and_nothing_else_is() {
             KeyAction::Command(patmos_core::Command::ToggleClearBackground),
             KeyAction::Freeze,
             KeyAction::StopAnnouncements,
+            KeyAction::Reset,
         ]
     );
     assert_eq!(left, 2, "B and → are for the search");

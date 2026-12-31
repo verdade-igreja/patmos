@@ -151,6 +151,10 @@ Holds the picture on the output while the operator keeps working on the screen. 
 freezes: a live video keeps its sound.
 _Avoid_: Pause, stop
 
+**Limpar tudo** (clear all; F8):
+Takes the item, the background and the announcements off the output. "Desfazer" puts them back.
+_Avoid_: Encerrar, End, Esconder tudo
+
 **Painel flutuante** (floating panel):
 A panel opened from the Configurações menu or another menu, over the operator window, such as the
 Celular or Som panel. Keys are off while one is open, and Esc closes the top one.

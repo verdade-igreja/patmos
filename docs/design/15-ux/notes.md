@@ -133,7 +133,7 @@ The owner approved the drafts of 09, 10, 11, 13, 20, 25, 40, 73, 79, 81, 83, 84 
 | [87](tickets/87-a-fundo-animado-for-one-song.md) | A fundo animado for one song | 3 | P2 | M | 20 | direct |
 | [92](tickets/92-turn-the-projection-off-from-programa.md) | Turn the projection off from Programa | 2 | P1 | S | none | direct |
 | [93](tickets/93-roteiro-starts-folded-with-its-own-header.md) | The roteiro starts folded, with its own small header | 2 | P2 | M | none | built |
-| [94](tickets/94-limpar-tudo-and-the-keys-of-the-bottom-bar.md) | "Limpar tudo", and the keys of the bottom bar on one side | 2 | P2 | S | none | draft |
+| [94](tickets/94-limpar-tudo-and-the-keys-of-the-bottom-bar.md) | "Limpar tudo", and the keys of the bottom bar on one side | 2 | P2 | S | none | built |
 
 ## Tickets that were already open elsewhere
 

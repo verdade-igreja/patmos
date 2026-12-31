@@ -15,7 +15,7 @@ use super::{PatmosApp, library_notice, lock_library, show_live, with_shared};
 pub(in crate::app) enum UndoOffer {
     /// Restore the open run order to the snapshot on top of the stack.
     Run,
-    /// Put back the item, slide, clear flags and announcements Encerrar took off.
+    /// Put back the item, slide, clear flags and announcements Limpar tudo took off.
     Reset,
     /// Reopen the fundo editor with the discarded draft.
     Fundo,
@@ -29,7 +29,7 @@ pub(in crate::app) enum UndoOffer {
     OpenRun(patmos_library::EventId),
 }
 
-/// The live show as it was before Encerrar.
+/// The live show as it was before Limpar tudo.
 #[derive(Clone)]
 pub(in crate::app) struct ResetCapture {
     item: Option<ItemId>,
@@ -132,7 +132,7 @@ impl PatmosApp {
         }
     }
 
-    /// Something new is on air: Encerrar can no longer put the old show back.
+    /// Something new is on air: Limpar tudo can no longer put the old show back.
     pub(in crate::app) fn drop_reset_undo(&mut self) {
         let had = self
             .undo
@@ -335,7 +335,7 @@ impl PatmosApp {
         self.notice = None;
     }
 
-    /// Snapshot of the live show, taken before Encerrar.
+    /// Snapshot of the live show, taken before Limpar tudo.
     pub(in crate::app) fn remember_reset(&mut self) {
         let show = self.capture_show();
         self.push_undo(UndoStep::Reset(show));
@@ -433,7 +433,7 @@ impl PatmosApp {
         }
     }
 
-    /// After Encerrar: the notice offers "Desfazer".
+    /// After Limpar tudo: the notice offers "Desfazer".
     pub(in crate::app) fn offer_reset_undo(&mut self) {
         self.notice = Some(self.tr.t("reset-done"));
         self.undo_offer = Some(UndoOffer::Reset);
@@ -1281,7 +1281,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_z_after_encerrar_and_another_song_on_air_leaves_the_wall() {
+    fn ctrl_z_after_limpar_tudo_and_another_song_on_air_leaves_the_wall() {
         let (mut app, item_a, item_b) = song_app();
         let ctx = ctx();
         app.go_live(item_a, 0, &ctx);

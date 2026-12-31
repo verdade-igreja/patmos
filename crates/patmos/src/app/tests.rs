@@ -1106,12 +1106,27 @@ fn run_keys(app: &mut super::PatmosApp, events: Vec<egui::Event>) {
                     app.output_on_air(),
                 );
                 for action in actions {
-                    if let super::keys::KeyAction::Command(command) = action
-                        && accept
-                    {
-                        super::keys::apply_command(&app.shared, command, ui.ctx(), app.output_id);
+                    match action {
+                        super::keys::KeyAction::Command(command) if accept => {
+                            super::keys::apply_command(
+                                &app.shared,
+                                command,
+                                ui.ctx(),
+                                app.output_id,
+                            );
+                        }
+                        super::keys::KeyAction::Reset if !blocked && !recording_open => {
+                            app.reset_presentation(ui.ctx());
+                        }
+                        _ => {}
                     }
                 }
+            }
+            let reset_from_output = super::shared::with_shared(&app.shared, |shared| {
+                std::mem::take(&mut shared.reset_show)
+            });
+            if reset_from_output {
+                app.reset_presentation(ui.ctx());
             }
             app.new_frame(ui, None, None);
         },
@@ -3252,6 +3267,89 @@ fn f1_does_not_change_the_output_from_the_operator_window() {
     assert_eq!(live_position(&app), position);
 }
 
+fn press_f8() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::F8,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn f8_clears_the_output_from_the_operator_window() {
+    let (mut app, item_a, _) = two_songs();
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    app.go_live(item_a, 0, &ctx);
+    super::keys::apply_command(&app.shared, patmos_core::Command::Next, &ctx, app.output_id);
+    let position = live_position(&app);
+    operator_pass(&mut app, &ctx, vec![press_f8()], None);
+    assert_eq!(app.live, None);
+    assert_eq!(app.notice.as_deref(), Some(app.tr.t("reset-done").as_str()));
+    assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.live, Some(item_a));
+    assert_eq!(live_position(&app), position);
+}
+
+#[test]
+fn a_second_f8_keeps_the_undo_of_the_first() {
+    let (mut app, ctx) = song_on_air();
+    let live = app.live;
+    operator_pass(&mut app, &ctx, vec![press_f8()], None);
+    operator_pass(&mut app, &ctx, vec![press_f8()], None);
+    assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.live, live);
+}
+
+#[test]
+fn f8_clears_the_output_from_the_output_window() {
+    let (mut app, ctx) = song_on_air();
+    operator_pass(&mut app, &ctx, Vec::new(), None);
+    // The output window draws, and reads its keys, only once a frame was published.
+    app.publish_output(&ctx);
+    let live = app.live;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 720.0));
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![press_f8()],
+            ..Default::default()
+        },
+        |ui| {
+            super::output_frame::output_viewport(
+                ui,
+                &app.shared,
+                &app.output_frames,
+                app.output_id,
+                None,
+            );
+        },
+    )
+    .drop_without_applying_deltas();
+    assert_eq!(app.live, live, "the output window only asks");
+    operator_pass(&mut app, &ctx, Vec::new(), None);
+    assert_eq!(app.live, None);
+    assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.live, live);
+}
+
+#[test]
+fn f8_does_nothing_while_a_text_field_has_the_keyboard() {
+    let (mut app, ctx) = song_on_air();
+    let live = app.live;
+    let mut field = String::new();
+    operator_pass(&mut app, &ctx, Vec::new(), Some(&mut field));
+    operator_pass(&mut app, &ctx, Vec::new(), Some(&mut field));
+    assert!(ctx.text_edit_focused(), "the field has the keyboard");
+    operator_pass(&mut app, &ctx, vec![press_f8()], Some(&mut field));
+    assert_eq!(app.live, live);
+}
+
 #[test]
 fn f1_does_not_change_the_output_from_the_output_window() {
     let (mut app, item_a, _) = two_songs();
@@ -4098,12 +4196,27 @@ fn operator_pass(
                     app.output_on_air(),
                 );
                 for action in actions {
-                    if let super::keys::KeyAction::Command(command) = action
-                        && accept
-                    {
-                        super::keys::apply_command(&app.shared, command, ui.ctx(), app.output_id);
+                    match action {
+                        super::keys::KeyAction::Command(command) if accept => {
+                            super::keys::apply_command(
+                                &app.shared,
+                                command,
+                                ui.ctx(),
+                                app.output_id,
+                            );
+                        }
+                        super::keys::KeyAction::Reset if !blocked && !recording_open => {
+                            app.reset_presentation(ui.ctx());
+                        }
+                        _ => {}
                     }
                 }
+            }
+            let reset_from_output = super::shared::with_shared(&app.shared, |shared| {
+                std::mem::take(&mut shared.reset_show)
+            });
+            if reset_from_output {
+                app.reset_presentation(ui.ctx());
             }
             app.new_frame(ui, None, None);
         },
@@ -5695,7 +5808,7 @@ fn deleting_the_song_on_air_outside_the_run_order_ends_it() {
 }
 
 #[test]
-fn undoing_encerrar_puts_a_song_outside_the_run_order_back() {
+fn undoing_limpar_tudo_puts_a_song_outside_the_run_order_back() {
     let ctx = egui::Context::default();
     let (_dir, _path, mut app, _item, song) = locked_run_with_a_song_outside();
     app.select_song(song);

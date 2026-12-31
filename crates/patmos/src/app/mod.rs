@@ -785,6 +785,7 @@ impl PatmosApp {
                 section_autoplay: false,
                 stop_section_autoplay: false,
                 toggle_projection: false,
+                reset_show: false,
                 output_painted_at: None,
                 output_awake: false,
             })),
@@ -1107,6 +1108,9 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::ToggleProjection if !blocked && !recording_open => {
                         self.toggle_projection();
                     }
+                    keys::KeyAction::Reset if !blocked && !recording_open => {
+                        self.reset_presentation(ui.ctx());
+                    }
                     keys::KeyAction::SelectAll if !blocked && !recording_open => {
                         self.select_all_media();
                     }
@@ -1125,6 +1129,13 @@ impl eframe::App for PatmosApp {
         });
         if toggle_from_output && !blocked && !recording_open {
             self.toggle_projection();
+        }
+        // F8 on the output window arrived last frame. This window owns the undo stack.
+        let reset_from_output = with_shared(&self.shared, |shared| {
+            std::mem::take(&mut shared.reset_show)
+        });
+        if reset_from_output && !blocked && !recording_open {
+            self.reset_presentation(ui.ctx());
         }
 
         let (position, fade, output_size) = with_shared(&self.shared, |shared| {
@@ -2328,7 +2339,14 @@ impl PatmosApp {
         if self.recording.is_some() {
             return;
         }
-        self.remember_reset();
+        // With nothing on the output there is nothing to bring back: a second press keeps the
+        // "Desfazer" of the first.
+        let showing = with_shared(&self.shared, |shared| {
+            shared.live.is_some() || !shared.on_air.entries().is_empty()
+        });
+        if showing {
+            self.remember_reset();
+        }
         self.stop_auto_for_reset();
         self.stop_announcements(ctx);
         with_shared(&self.shared, |shared| {
@@ -2336,7 +2354,9 @@ impl PatmosApp {
             shared::set_frozen(shared, false);
         });
         self.end_live(ctx);
-        self.offer_reset_undo();
+        if showing {
+            self.offer_reset_undo();
+        }
     }
 
     /// Stops Auto when it is running, including a clock that is up with nothing live.
@@ -2441,7 +2461,7 @@ impl PatmosApp {
         })
     }
 
-    /// Single-key commands and F2 to F6 are off in both windows while a dialog, a text field,
+    /// Single-key commands and F2 to F8 are off in both windows while a dialog, a text field,
     /// a popup or a floating panel (D10: modal) has the keyboard.
     fn commands_blocked(&self, text_focused: bool, popup: bool) -> bool {
         self.modal_open()

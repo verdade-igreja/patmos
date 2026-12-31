@@ -227,6 +227,8 @@ mod tests {
         assert_eq!(tr.t("black-short"), "Preto");
         assert_eq!(tr.t("clear-text-short"), "Limpar texto");
         assert_eq!(tr.t("clear-background-short"), "Limpar fundo");
+        assert_eq!(tr.t("shortcut-reset"), "Limpar tudo");
+        assert_eq!(tr.t("reset-done"), "Tudo saiu da tela");
         assert_eq!(tr.t("key-black"), "B");
         assert_eq!(tr.t("key-clear-text"), "T");
         assert_eq!(tr.t("key-clear-background"), "G");
@@ -311,6 +313,8 @@ mod tests {
         assert_eq!(tr.t("next"), "Next →");
         assert_eq!(tr.t("clear-text"), "Clear text (T)");
         assert_eq!(tr.t("clear-background"), "Clear background (G)");
+        assert_eq!(tr.t("shortcut-reset"), "Clear all");
+        assert_eq!(tr.t("reset-done"), "Everything left the screen");
         assert_eq!(tr.t("song-graph"), "Song graph");
         assert_eq!(tr.t("graph-hint"), "Click a section to jump");
         assert_eq!(tr.t("arrangement-full"), "Full arrangement");

@@ -439,6 +439,8 @@ pub struct CommandKey<'a> {
     pub warm: bool,
     /// Height at scale 1: the bar's, so the whole height is the click target.
     pub height: f32,
+    /// Ink of the word while the command is enabled. `None` keeps the usual grey.
+    pub word_ink: Option<Color32>,
 }
 
 /// The key cap of a [`CommandKey`], at scale 1. A longer key text widens it.
@@ -542,7 +544,7 @@ pub fn command_key(
                 theme.surface.keycap,
                 theme.border.control,
                 theme.text.soft,
-                theme.text.soft,
+                command.word_ink.unwrap_or(theme.text.soft),
             )
         };
         if !command.key.is_empty() {

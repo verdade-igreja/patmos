@@ -1528,6 +1528,14 @@ impl State {
         self.stills.have(recipe)
     }
 
+    pub(crate) fn kept_at(&self, id: u64) -> Option<(usize, patmos_backdrop::Entry)> {
+        self.book.position(id)
+    }
+
+    pub(crate) fn restore_look(&mut self, at: usize, entry: patmos_backdrop::Entry) -> bool {
+        self.book.restore(at, entry)
+    }
+
     pub(crate) fn can_rename(&self, id: u64) -> bool {
         self.book.entry(id).is_some() && !self.book.is_stock(id)
     }

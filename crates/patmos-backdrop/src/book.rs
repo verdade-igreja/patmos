@@ -184,6 +184,26 @@ impl Book {
         Some(entry.favorite)
     }
 
+    /// Where `id` stands in the book, with the entry: what [`Self::restore`] needs back.
+    pub fn position(&self, id: u64) -> Option<(usize, Entry)> {
+        let at = self.entries.iter().position(|entry| entry.id == id)?;
+        Some((at, self.entries[at].clone()))
+    }
+
+    /// Puts a removed entry back where it stood. Refused when its picture was kept again.
+    pub fn restore(&mut self, at: usize, entry: Entry) -> bool {
+        let print = fingerprint(&entry.recipe);
+        if self
+            .entries
+            .iter()
+            .any(|other| other.id == entry.id || fingerprint(&other.recipe) == print)
+        {
+            return false;
+        }
+        self.entries.insert(at.min(self.entries.len()), entry);
+        true
+    }
+
     /// Renames a saved look. A stock look keeps its name, and an empty name is refused.
     pub fn rename(&mut self, id: u64, name: &str) -> bool {
         let name = name.trim();
@@ -675,6 +695,17 @@ mod tests {
         assert_eq!(loaded_names, names);
         assert_eq!(loaded.entries().len(), names.len(), "no look is duplicated");
     }
+    #[test]
+    fn a_removed_look_goes_back_where_it_stood() {
+        let mut book = Book::seeded(0);
+        let id = book.entries()[1].id;
+        let (at, entry) = book.position(id).unwrap();
+        assert!(book.remove(id));
+        assert!(book.restore(at, entry.clone()));
+        assert_eq!(book.entries()[1], entry);
+        assert!(!book.restore(at, entry), "it is there already");
+    }
+
     #[test]
     fn a_saved_look_is_renamed_and_a_ready_one_is_not() {
         let mut book = Book::seeded(0);

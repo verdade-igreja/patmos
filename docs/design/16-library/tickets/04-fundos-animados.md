@@ -38,3 +38,6 @@ Duplicar open the editor on a copy. Still open: Duplicar, undo for Excluir.
 
 2026-12-31 (Claude): the "Fundos animados" tab is in, between Vídeos and Slides. It is "Tudo"
 left with the fundos only, so choosing, the panel and the menu are the same.
+
+2026-12-31 (Claude): after Excluir (from the Library or the strip) "Desfazer" puts the fundo back
+where it stood, on the songs and roteiro items that wore it too.

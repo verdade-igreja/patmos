@@ -278,7 +278,6 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
         worn: &[],
         reveal: None,
         select_search: false,
-        groups: &[],
         found: None,
         kind: view::RunLibrary::Songs,
         targets: &targets,
@@ -334,7 +333,6 @@ fn slides(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         worn: &[],
         reveal: None,
         select_search: false,
-        groups: &[],
         found: None,
         kind: view::RunLibrary::Slides,
         targets: &[],
@@ -400,7 +398,6 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         worn: &[],
         reveal: None,
         select_search: false,
-        groups: &[],
         found: None,
         kind: view::RunLibrary::Media,
         targets: &[],
@@ -472,7 +469,6 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         worn: &[],
         reveal: None,
         select_search: false,
-        groups: &[],
         found: None,
         kind: view::RunLibrary::Announcements,
         targets: &targets,
@@ -1066,6 +1062,8 @@ fn text_rows<'a>(
         .iter()
         .enumerate()
         .map(|(index, title)| view::LibraryRow {
+            kind: view::RunLibrary::Songs,
+            slide: "",
             key: index as i64 + 1,
             title,
             detail: &details[index],
@@ -1100,6 +1098,8 @@ fn thumb_rows<'a>(
                 None => view::RunSwatch::Pending,
             };
             view::LibraryRow {
+                kind: view::RunLibrary::Media,
+                slide: "",
                 key: index as i64 + 1,
                 title,
                 detail: if video { "0:32" } else { "" },

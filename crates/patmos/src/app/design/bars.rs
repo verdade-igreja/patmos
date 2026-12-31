@@ -3,11 +3,10 @@
 //! the F-key commands. Auto is hidden. This screen is the frame as it is, for the look check
 //! against `docs/design/01-shell/reference/bars-*`.
 //!
-//! [`in_frame`] lends the frame to other drafts: they paint a page over the centre column. The
-//! keys that move the live song while a page is open (part 05) are still draft and painted here.
+//! [`in_frame`] lends the frame to other drafts: they paint a page over the centre column.
 
-use eframe::egui::{self, Align2, Pos2, Rect, Stroke, StrokeKind, Vec2};
-use patmos_kit::{Metrics, TextRole, ThemeExt, radius, space};
+use eframe::egui::{self, Pos2, Rect};
+use patmos_kit::Metrics;
 
 use super::super::view::{Busy, Centre, OpenItem, SizeChoice, Visibility, frame, window_metrics};
 use super::Screen;
@@ -25,18 +24,12 @@ pub(super) const SCREEN: Screen = Screen {
 /// The frame's top and bottom bars (`view/shell.rs`).
 const TOP_H: f32 = 36.0;
 const BOTTOM_H: f32 = 32.0;
-const KEY_CAP_W: f32 = 24.0;
-const KEY_CAP_H: f32 = 18.0;
 /// The run order column at 1280 and at 1920 (`clamp(252 + (w − 1280) / 8, 252, 320)`).
 const PANEL_MIN: f32 = 252.0;
 const PANEL_MAX: f32 = 320.0;
 /// The monitors column at 1280 and at 1920.
 const RIGHT_MIN: f32 = 304.0;
 const RIGHT_MAX: f32 = 384.0;
-
-fn l<'s>(en: bool, pt: &'s str, english: &'s str) -> &'s str {
-    if en { english } else { pt }
-}
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let (live, frozen) = match state {
@@ -128,98 +121,4 @@ pub(super) fn in_frame(
             &tr,
         );
     });
-}
-
-/// One command: a key cap and its word. `lit` is a command that is on (F5 while frozen).
-struct Command<'a> {
-    key: &'a str,
-    word: String,
-    enabled: bool,
-    lit: bool,
-}
-
-fn command_width(ui: &egui::Ui, metrics: Metrics, command: &Command<'_>) -> f32 {
-    let galley = ui.painter().layout_no_wrap(
-        command.word.clone(),
-        metrics.font(TextRole::Small),
-        ui.theme().text.soft,
-    );
-    cap_width(ui, metrics, command.key) + metrics.space(space::SM) + galley.size().x
-}
-
-/// A cap is [`KEY_CAP_W`] wide, wider for a long key such as PgDn.
-fn cap_width(ui: &egui::Ui, metrics: Metrics, key: &str) -> f32 {
-    let text = ui
-        .painter()
-        .layout_no_wrap(
-            key.to_owned(),
-            metrics.font(TextRole::Key),
-            ui.theme().text.soft,
-        )
-        .size()
-        .x;
-    metrics
-        .px(KEY_CAP_W)
-        .max(text + metrics.space(space::SM) * 2.0)
-}
-
-/// Paints one command from `x` and returns where it ends.
-fn paint_command(ui: &egui::Ui, bar: Rect, x: f32, metrics: Metrics, command: &Command<'_>) -> f32 {
-    let theme = ui.theme();
-    let painter = ui.painter().with_clip_rect(bar);
-    let cap = Rect::from_min_size(
-        Pos2::new(x, bar.center().y - metrics.px(KEY_CAP_H) / 2.0),
-        Vec2::new(cap_width(ui, metrics, command.key), metrics.px(KEY_CAP_H)),
-    );
-    let (fill, border, key_ink, word_ink) = if command.lit {
-        (
-            theme.accent.base,
-            theme.accent.base,
-            theme.accent.on,
-            theme.text.primary,
-        )
-    } else if command.enabled {
-        (
-            theme.surface.keycap,
-            theme.border.control,
-            theme.text.soft,
-            theme.text.soft,
-        )
-    } else {
-        (
-            theme.surface.keycap_dim,
-            theme.border.subtle,
-            theme.text.disabled,
-            theme.text.disabled,
-        )
-    };
-    painter.rect(
-        cap,
-        metrics.radius(radius::SM),
-        fill,
-        Stroke::new(1.0, border),
-        StrokeKind::Inside,
-    );
-    patmos_kit::paint_text(
-        ui,
-        cap,
-        command.key,
-        metrics.font(TextRole::Key),
-        key_ink,
-        Align2::CENTER_CENTER,
-    );
-    let end = x + command_width(ui, metrics, command);
-    let word = Rect::from_min_max(
-        Pos2::new(cap.right() + metrics.space(space::SM), bar.top()),
-        Pos2::new(end + 1.0, bar.bottom()),
-    );
-    patmos_kit::paint_text(
-        ui,
-        word,
-        &command.word,
-        metrics.font(TextRole::Small),
-        word_ink,
-        Align2::LEFT_CENTER,
-    );
-    end
 }

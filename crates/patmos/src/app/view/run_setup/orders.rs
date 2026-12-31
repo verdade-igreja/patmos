@@ -196,6 +196,7 @@ fn paint_run(
             Sense::click(),
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    patmos_kit::name_button(&response, format!("{} {}", run.name, run.when));
     arrows::row(egui::Id::unique("orders-arrows"), index, 1, &response);
     let theme = ui.theme();
     let (fill, border) = if run.current {
@@ -872,23 +873,25 @@ fn fields(
     let name = Rect::from_min_size(at.min, Vec2::new(m.px(NAME_W).min(at.width()), control));
     let mut text = state.name.clone();
     let mut name_ui = place(ui, name, "orders-name");
-    let edited = patmos_kit::text_input(
-        &mut name_ui,
-        m,
-        "orders-name",
-        TextInput {
-            text: &mut text,
-            hint: "",
-            enabled: own,
-            on: false,
-            width: name.width() / m.scale,
-            password: false,
-            number: false,
-            focus: state.focus_name,
-            select_all: state.focus_name,
-            invalid: state.name.trim().is_empty(),
-        },
-    );
+    let edited = patmos_kit::captioned(&mut name_ui, &tr.t("setup-name"), |at| {
+        patmos_kit::text_input(
+            at,
+            m,
+            "orders-name",
+            TextInput {
+                text: &mut text,
+                hint: "",
+                enabled: own,
+                on: false,
+                width: name.width() / m.scale,
+                password: false,
+                number: false,
+                focus: state.focus_name,
+                select_all: state.focus_name,
+                invalid: state.name.trim().is_empty(),
+            },
+        )
+    });
     controls.push((Control::Name, name));
     if edited.intent == Some(patmos_kit::TextIntent::Changed) {
         intents.push(Intent::Name(text));

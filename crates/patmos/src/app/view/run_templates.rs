@@ -202,6 +202,7 @@ fn list(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &TemplatesIn,
         for (index, entry) in state.templates.iter().enumerate() {
             let (row, response) =
                 ui.allocate_exact_size(Vec2::new(rows.width(), m.px(LIST_ROW_H)), Sense::click());
+            patmos_kit::name_button(&response, template_label(entry));
             let theme = ui.theme();
             let on = chosen == Some(entry.id);
             let (fill, border) = if on {
@@ -510,7 +511,14 @@ fn lines_of(
                 Pos2::new(x_rect.left(), row.bottom()),
             );
             let line = Line::Item(list, index);
-            text_box(ui, box_rect, m, line, text, "", false, shown, out);
+            let title = tr.t(match list {
+                List::Sections => "setup-sections",
+                List::Checks => "setup-checklist",
+            });
+            let caption = format!("{title} {}", index + 1);
+            patmos_kit::captioned(ui, &caption, |ui| {
+                text_box(ui, box_rect, m, line, text, "", false, shown, out)
+            });
             out.controls.push((Control::Box(line), box_rect));
             remove(ui, x_rect, m, tr, line, out);
         }

@@ -199,6 +199,7 @@ impl<'u> MenuBody<'u> {
                     })
                     .inner
             });
+        super::draw::not_a_control(&area.response);
         let sub_rect = area.response.rect;
         self.ui.data_mut(|data| {
             data.insert_temp(submenu_id, sub_rect);
@@ -417,6 +418,13 @@ pub fn select(
         let (rect, state) =
             draw::allocate_interact(ui, Vec2::new(width, height), select.enabled, select.shown);
         let popup_id = state.response.id;
+        // Under a field's caption the drop-down is named by it, and the choice is its value.
+        if let Some(caption) = super::field::field_caption(ui) {
+            ui.ctx().accesskit_node_builder(popup_id, |node| {
+                node.set_label(caption);
+                node.set_value(select.shown);
+            });
+        }
         let open = select.enabled && egui::Popup::is_id_open(ui.ctx(), popup_id);
         let face = super::buttons::lit_state(select.enabled, false, false, &state);
         draw::paint_state(ui, metrics, rect, metrics.radius(radius::MD), &face, &state);

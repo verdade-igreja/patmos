@@ -111,6 +111,11 @@ pub fn switch(
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(switch.width), metrics.px(size::CONTROL));
         let (rect, state) = draw::allocate_interact(ui, size, switch.enabled, switch.label);
+        // A screen reader says whether it is on, not only its name.
+        ui.ctx().accesskit_node_builder(state.response.id, |node| {
+            node.set_role(egui::Role::CheckBox);
+            node.set_toggled(switch.on.into());
+        });
         let colors = super::buttons::lit_state(switch.enabled, switch.on, false, &state);
         let track = Rect::from_min_size(
             Pos2::new(

@@ -169,7 +169,8 @@ fn tile(
     };
     intents.extend(asked.into_iter().map(said));
     // "+" over the corner: under the pointer or the keyboard only.
-    if over && !state.locked {
+    // A fundo animado is not added to the run order: no "+".
+    if over && !state.locked && row.kind != Library::Looks {
         let side = m.px(size::CONTROL_SM);
         let add = Rect::from_min_size(
             Pos2::new(
@@ -322,6 +323,7 @@ fn caption(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, row: &Row<'_>) {
             Library::Songs => "lib-kind-song",
             Library::Slides => "lib-kind-slides",
             Library::Announcements => "lib-kind-announcement",
+            Library::Looks => "lib-look",
             _ if row.detail.is_empty() => "find-any-image",
             _ => "find-any-video",
         })

@@ -3130,6 +3130,7 @@ mod tests {
             next: Some((1, "Próximo →".to_owned())),
             end: None,
             clickable: true,
+            video: None,
         };
         let mut input = sample_frame();
         input.bar.kind = super::top_bar::Kind::Song;

@@ -1475,3 +1475,4 @@ sc-select-all = Select all
 sc-remove = Remove from the run order
 sc-move = Move in the run order
 shortcuts-clicker = Slide clicker: forward and back change the slide.
+video-left = { $time } left

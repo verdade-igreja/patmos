@@ -1528,6 +1528,9 @@ impl PatmosApp {
                 view::LiveRowsIntent::GoTo(row) => {
                     actions.push(Action::Command(Command::GoTo(row)))
                 }
+                view::LiveRowsIntent::PlayPause => {
+                    actions.push(Action::Video(VideoCommand::PlayPause))
+                }
             }
         }
         self.apply_background_intents(painted.backgrounds, &mut actions, ui.ctx());
@@ -1809,6 +1812,17 @@ impl PatmosApp {
     fn live_rows_state(&self) -> Option<view::LiveRowsState> {
         let title = self.live_title()?;
         let song = self.live_song.as_ref();
+        // Read before the lock: it takes the same one.
+        let video = self.live_video_controls().map(|controls| {
+            video_now(
+                &self.tr,
+                controls.paused,
+                controls.ready,
+                controls.position_ms,
+                controls.duration_ms,
+                controls.end,
+            )
+        });
         with_shared(&self.shared, |shared| match shared.live.as_ref()? {
             Live::Song(playback) => {
                 let rows = playback
@@ -1855,6 +1869,7 @@ impl PatmosApp {
                         None => self.tr.t("song-end"),
                     }),
                     clickable: true,
+                    video: None,
                 })
             }
             Live::Deck(deck) => {
@@ -1873,18 +1888,17 @@ impl PatmosApp {
                         .then(|| (deck.index + 1, self.tr.t("song-next-tag"))),
                     end: None,
                     clickable: true,
+                    video: None,
                 })
             }
             Live::Video { .. } => Some(view::LiveRowsState {
-                title: title.clone(),
-                rows: vec![view::LiveRow {
-                    heading: self.tr.t("run-item-video"),
-                    lines: vec![title],
-                }],
-                live: Some(0),
+                title,
+                rows: Vec::new(),
+                live: None,
                 next: None,
                 end: None,
                 clickable: false,
+                video,
             }),
             Live::Background { .. } => None,
         })
@@ -3360,6 +3374,55 @@ fn something_on_top(ctx: &egui::Context) -> bool {
         || ctx.memory(|memory| memory.top_modal_layer().is_some())
 }
 
+/// The end of a video that stops is called out for this long.
+const CLOSING_MS: u64 = 10_000;
+
+/// The live video as the column under Programa says it.
+fn video_now(
+    tr: &Tr,
+    paused: bool,
+    ready: bool,
+    position_ms: u64,
+    duration_ms: u64,
+    end: patmos_library::VideoEnd,
+) -> view::VideoNow {
+    use patmos_library::VideoEnd;
+    let left = duration_ms.saturating_sub(position_ms);
+    view::VideoNow {
+        paused,
+        ready,
+        played: position_ms
+            .saturating_mul(1000)
+            .checked_div(duration_ms)
+            .map_or(0, |part| part.min(1000) as u16),
+        time: if duration_ms == 0 {
+            crate::media::format_duration(position_ms)
+        } else {
+            time_left(tr, position_ms, duration_ms)
+        },
+        closing: duration_ms > 0 && left <= CLOSING_MS && end != VideoEnd::Loop,
+        end: tr.t(match end {
+            VideoEnd::Background => "video-end-line-background",
+            VideoEnd::Loop => "video-end-line-loop",
+            VideoEnd::Hold => "video-end-line-hold",
+        }),
+        play_label: tr.t(if paused {
+            "video-bar-play"
+        } else {
+            "video-pause"
+        }),
+    }
+}
+
+/// "faltam 2:47", in whole seconds, counting a started one.
+fn time_left(tr: &Tr, position_ms: u64, duration_ms: u64) -> String {
+    let left = duration_ms.saturating_sub(position_ms).div_ceil(1000) * 1000;
+    tr.t_args(
+        "video-left",
+        &[("time", crate::media::format_duration(left))],
+    )
+}
+
 fn library_notice(tr: &Tr, err: &LibraryError) -> String {
     if matches!(err, LibraryError::EventLocked) {
         return tr.t("run-locked-notice");
@@ -3403,5 +3466,29 @@ fn positive_pixels(value: f32) -> Option<u32> {
         Some(value as u32)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod video_now_tests {
+    use patmos_library::VideoEnd::{Background, Hold, Loop};
+
+    use super::video_now;
+
+    /// 15-ux/45: the time left, strong at the end, and the time played with no length.
+    #[test]
+    fn the_live_video_says_how_long_is_left() {
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let playing = video_now(&tr, false, true, 83_000, 250_000, Background);
+        assert_eq!(playing.time, "faltam 2:47");
+        assert_eq!(playing.end, "Ao terminar: volta ao fundo");
+        assert!(!playing.closing && !playing.paused);
+        let paused = video_now(&tr, true, true, 240_500, 250_000, Hold);
+        assert_eq!(paused.time, "faltam 0:10");
+        assert!(paused.closing && paused.paused);
+        assert!(!video_now(&tr, false, true, 245_000, 250_000, Loop).closing);
+        let unknown = video_now(&tr, false, true, 83_000, 0, Background);
+        assert_eq!((unknown.time.as_str(), unknown.played), ("1:23", 0));
+        assert!(!unknown.closing);
     }
 }

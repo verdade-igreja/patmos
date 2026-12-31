@@ -236,6 +236,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         next: Some((LIVE_SLIDE + 1, tr.t("song-next-tag"))),
         end: None,
         clickable: true,
+        video: None,
     });
     let playlist = vec![copy.playlist.to_owned()];
     let tile_names = [

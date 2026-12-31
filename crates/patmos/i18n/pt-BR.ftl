@@ -1480,3 +1480,4 @@ sc-select-all = Selecionar tudo
 sc-remove = Tirar do roteiro
 sc-move = Mover no roteiro
 shortcuts-clicker = Passador de slides: avançar e voltar mudam o slide.
+video-left = faltam { $time }

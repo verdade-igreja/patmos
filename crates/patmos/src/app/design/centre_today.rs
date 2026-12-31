@@ -443,6 +443,7 @@ pub(super) fn draw_with(
             next: Some((LIVE_SLIDE + 1, tr.t("song-next-tag"))),
             end: None,
             clickable: true,
+            video: None,
         }),
         _ => None,
     };

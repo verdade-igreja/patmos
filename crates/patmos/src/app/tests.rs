@@ -6895,3 +6895,16 @@ fn a_clicker_s_blank_key_blacks_the_screen_from_both_windows() {
     run_keys(&mut app, vec![dot()]);
     assert!(black(&app), "from the operator window");
 }
+
+/// 15-ux/45: the live video stays under Programa while the centre shows another item.
+#[test]
+fn the_live_video_stays_under_programa_with_another_item_open() {
+    let (mut app, song, _, video) = mixed_event();
+    let ctx = egui::Context::default();
+    app.select_item(video);
+    app.go_live(video, 0, &ctx);
+    app.select_item(song);
+    let state = app.live_rows_state().expect("something is live");
+    assert!(state.video.is_some(), "{state:?}");
+    assert!(state.rows.is_empty());
+}

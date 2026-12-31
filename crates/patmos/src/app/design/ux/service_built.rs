@@ -83,6 +83,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             next: next.map(|next| (next, tr.t("song-next-tag"))),
             end: next.is_none().then(|| tr.t("song-end")),
             clickable: true,
+            video: None,
         });
         input.song = input.song.take().map(|built| SongIn {
             title: song.title,

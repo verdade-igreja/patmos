@@ -37,3 +37,6 @@ progress on the tile, the frame measure with something on air.
 2026-12-31 (Claude): a picture has "Slides" (slides of that one picture, under its name) and
 slides have "Cópia"; both with "Desfazer". Still to do: "Letra" from a picture or a video,
 "Nova versão", "Cópia" of an announcement.
+
+2026-12-31 (Claude): a picture or a video has "Letra": "Nova música", and the saved song keeps the
+file behind it (there is no "Desfazer"; the song is deleted as any other).

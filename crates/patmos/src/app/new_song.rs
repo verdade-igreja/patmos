@@ -32,6 +32,8 @@ pub(in crate::app) struct NewSong {
     pub lines: Option<usize>,
     /// The run-order section the song goes to; `None` is the end of the run order.
     pub target: Option<ItemId>,
+    /// "Letra" from a picture or a video: the file the saved song keeps behind it.
+    pub behind: Option<patmos_library::MediaId>,
     pub confirm_discard: bool,
     /// The song of the library with this page's title, looked up when the title changes.
     pub same: Same,
@@ -425,6 +427,7 @@ impl PatmosApp {
             return;
         }
         let at = add_index(&self.items, page.target, self.live);
+        let behind = page.behind;
         if add {
             self.remember_run();
         }
@@ -441,6 +444,10 @@ impl PatmosApp {
         };
         match result {
             Ok((id, item)) => {
+                if let Some(file) = behind {
+                    let own = patmos_library::SongBackground::Media(file);
+                    self.set_library_song_background(id, Some(own), ctx);
+                }
                 if let Err(err) = self.reload_lists() {
                     self.notice.problem(library_notice(&self.tr, &err));
                 }

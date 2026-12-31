@@ -238,6 +238,8 @@ pub(crate) enum Intent {
     MakeVideo(i64),
     /// "Slides" on the chosen picture.
     MakeSlides(i64),
+    /// "Letra" on the chosen picture or video.
+    MakeLyrics(i64),
     /// "Cópia" of the chosen slides, by their index.
     CopyDeck(i64),
     /// "Variação": a new fundo animado that starts as this one.
@@ -334,6 +336,7 @@ pub(crate) enum Control {
     MakeImage,
     MakeVideo,
     MakeSlides,
+    MakeLyrics,
     CopyDeck,
     Vary,
     /// "Mostrar tudo" in the order menu.

@@ -901,6 +901,7 @@ impl PatmosApp {
                         self.make_video_from_look(id);
                     }
                 }
+                Intent::MakeLyrics(key) => self.make_lyrics_over(MediaId(key)),
                 Intent::MakeSlides(key) => self.make_slides_from(MediaId(key)),
                 Intent::CopyDeck(key) => {
                     if let Ok(index) = usize::try_from(key) {
@@ -2583,6 +2584,28 @@ mod tests {
         assert_eq!(names(&app), ["Ceia (cópia)", "Ceia"]);
         app.apply_notice_action(&ctx);
         assert_eq!(names(&app), ["Ceia"]);
+    }
+
+    #[test]
+    fn lyrics_made_over_a_picture_keep_it_behind_them() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Ceia.png");
+        image::save_buffer(&path, &[7; 16], 2, 2, image::ExtendedColorType::Rgba8).unwrap();
+        app.import_files(vec![Batch::files(vec![path])], None, After::Stay);
+        app.finish_imports();
+        let picture = app.media.iter().find(|m| m.name == "Ceia.png").unwrap().id;
+        app.make_lyrics_over(picture);
+        app.apply_new_song_intents(
+            vec![view::NewSongIntent::Text(
+                "Santo\nSanto é o Senhor".to_owned(),
+            )],
+            &ctx,
+        );
+        app.apply_new_song_intents(vec![view::NewSongIntent::SaveOnly], &ctx);
+        let kept: Vec<_> = app.song_backgrounds.values().cloned().collect();
+        assert_eq!(kept, [patmos_library::SongBackground::Media(picture)]);
     }
 
     #[test]

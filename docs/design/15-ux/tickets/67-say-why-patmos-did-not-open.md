@@ -31,3 +31,13 @@ Code and tests are in; the ticket stays open until it is tried by hand.
 - A missing data folder, a library that does not open, and a window or graphics failure (error or panic before the window) show a message box on all three systems with the log's path. The library's message keeps the error's own text.
 - `--import` stays in the terminal: no message box.
 - Tried by hand: on none of the three systems. The agent that built this could not open windows on the computer. Still to try: second start on macOS, Windows and Linux (X11 and Wayland), and the graphics failure. On Linux the box needs `zenity`.
+
+Tried by hand, 2026-12-31, on Linux, GNOME on X11 on a virtual screen (software graphics):
+
+- A second start with another window on top: Patmos came to the front and the second one ended.
+  Restoring a minimized window was not tried: minimizing did nothing on that screen.
+- No graphics driver: Patmos ended with code 0 and showed nothing, because eframe logs the error
+  and does not return it. Fixed in `main.rs` (a run that never made the app is a failure); the
+  message box then showed, with the log's path.
+- Still to try: macOS, Windows, Linux on Wayland.
+

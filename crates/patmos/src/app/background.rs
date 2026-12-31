@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use patmos_core::{BackgroundKey, OutputState};
-use patmos_library::{ItemId, MediaId, MediaKind};
+use patmos_library::{ItemId, MediaId, MediaKind, SongBackground, SongId};
 
 use crate::i18n::Tr;
 
@@ -43,25 +43,69 @@ impl super::PatmosApp {
         item: Option<ItemId>,
     ) -> background::BackgroundResolution {
         let override_media = self.background_source(override_id);
-        let item_background =
-            item.and_then(|item| self.background_source(self.item_backgrounds.get(&item).copied()));
+        let (own_media, own_look) = item.map_or((None, None), |item| self.own_background_of(item));
         let event = self.background_source(self.event_background);
         let template = self.template_background(item);
         let resolved = background::resolve_background(
             override_media,
-            item_background,
+            own_media,
             event,
             template,
             self.background.flag_given,
         );
-        match item
-            .and_then(|item| self.item_looks.get(&item))
-            .filter(|look| self.backdrop.has_look(**look))
-        {
+        match own_look {
             Some(look) => background::BackgroundResolution {
-                key: BackgroundKey::look(*look),
+                key: BackgroundKey::look(look),
             },
             None => resolved,
+        }
+    }
+    /// The background the item has of its own, a file or a look: what was chosen for it in this
+    /// run order, else its song's. A file or look that was deleted counts as not there.
+    pub(in crate::app) fn own_background_of(&self, item: ItemId) -> (Option<MediaId>, Option<u64>) {
+        let look = |look: Option<u64>| look.filter(|look| self.backdrop.has_look(*look));
+        let media = self.background_source(self.item_backgrounds.get(&item).copied());
+        let its_look = look(self.item_looks.get(&item).copied());
+        if media.is_some() || its_look.is_some() {
+            return (media, its_look);
+        }
+        match self
+            .song_item(item)
+            .and_then(|song| self.song_backgrounds.get(&song.song))
+        {
+            Some(SongBackground::Media(media)) => (self.background_source(Some(*media)), None),
+            Some(SongBackground::Look(id)) => (None, look(Some(*id))),
+            None => (None, None),
+        }
+    }
+    pub(in crate::app) fn reload_song_backgrounds(
+        &mut self,
+    ) -> Result<(), patmos_library::LibraryError> {
+        self.song_backgrounds = super::lock_library(&self.library).song_backgrounds()?;
+        self.wear_item_looks();
+        Ok(())
+    }
+    /// Gives a library song a background of its own, or none. Every run order shows it, and
+    /// the wall changes now when that song is on air without one chosen for the item.
+    pub(in crate::app) fn set_library_song_background(
+        &mut self,
+        song: SongId,
+        background: Option<SongBackground>,
+        ctx: &egui::Context,
+    ) {
+        let written = {
+            let mut library = super::lock_library(&self.library);
+            library
+                .set_song_background(song, background)
+                .and_then(|()| library.song_backgrounds())
+        };
+        match written {
+            Ok(backgrounds) => {
+                self.song_backgrounds = backgrounds;
+                self.wear_item_looks();
+                self.sync_background(ctx);
+            }
+            Err(err) => self.notice.problem(super::library_notice(&self.tr, &err)),
         }
     }
     /// Stores the override, writes the state row, and crossfades to the resolved key.

@@ -1,6 +1,6 @@
 # 07 A song keeps its own background
 
-Status: being built on feat/song-background (Linux computer, started 2026-12-31)
+Status: built, 2026-12-31, except the picture on the tile and in the pane (tickets 02 and 03)
 Blocked by: 15-ux/87
 Design: ../reference/library-new-all-pt-br-1080.png, ../notes.md
 
@@ -22,3 +22,18 @@ Today a background is of the run order or of one item in it (`items.background_m
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Stored on the song (`songs.background_media`, `songs.background_look`, `Library::set_song_background`).
+  `forget_backgrounds`, which drops the run orders' backgrounds at each start, leaves it.
+- `PatmosApp::own_background_of(item)` is the one place that says what an item has of its own: the
+  item's, else its song's. The wall, the Fundos marks and the ready check use it.
+- Set from the song's right-click menu in the library, "Fundo desta música…" (the next tile in Fundos),
+  and removed with "Sem fundo desta música". The run order's entry now reads "Fundo só neste roteiro…".
+- **For tickets 02 and 03:** draw the song's tile and pane on `song_backgrounds`, and give the pane
+  "Trocar…" through `choose_library_song_background`.
+- While the open song wears its own (the item's or the song's), a click on a tile in Fundos is for that
+  item in that run order. "Usar o do roteiro" removes the item's only; the song's then shows.
+- Changing the song's background is not a Ctrl/Cmd+Z step, except after the search used a fundo.
+- One assertion of the earlier tests changed with the type of `bg_choosing`; what they check did not.
+- Tests of `patmos` and `patmos-library`, clippy and format were run, not the whole `scripts/check.sh`.
+

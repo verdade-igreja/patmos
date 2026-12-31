@@ -93,6 +93,7 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         "lib-hint-songs"
     });
     let state = view::LibraryState {
+        worn: &[],
         reveal: None,
         select_search: false,
         groups: if all { &groups } else { &[] },

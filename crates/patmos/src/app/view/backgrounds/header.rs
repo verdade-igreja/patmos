@@ -237,7 +237,7 @@ pub(super) fn header(
     for (filter, slot) in FILTERS.into_iter().zip(plan.filters) {
         filter_button(ui, slot, metrics, tr, state, filter, out);
     }
-    let choosing = state.scope.goes == Goes::Choosing;
+    let choosing = matches!(state.scope.goes, Goes::Choosing | Goes::ChoosingSong);
     let cover = (choosing && plan.goes.is_none()).then_some(plan.cover);
     // What the choice covers is not drawn, so its menu closes.
     let shown = |slot: Option<Rect>, menu: &str| {
@@ -304,7 +304,7 @@ fn heading_text(
             under,
             &tr.t(match goes_now(ui, state) {
                 Goes::RunOrder => "bg-goes-run-short",
-                Goes::Song | Goes::Choosing => "bg-goes-song-short",
+                Goes::Song | Goes::Choosing | Goes::ChoosingSong => "bg-goes-song-short",
             }),
             metrics.font(TextRole::Caption),
             theme.text.soft,
@@ -356,7 +356,7 @@ fn goes_field(
     state: &State<'_>,
     out: &mut Out,
 ) {
-    let choosing = state.scope.goes == Goes::Choosing;
+    let choosing = matches!(state.scope.goes, Goes::Choosing | Goes::ChoosingSong);
     let theme = ui.theme();
     let (fill, border, ink) = if choosing {
         (theme.accent.bg, theme.accent.base, theme.text.primary)
@@ -420,6 +420,7 @@ fn goes_field(
             &[("name", state.scope.song.unwrap_or_default().to_owned())],
         ),
         Goes::Choosing => tr.t("bg-goes-choosing"),
+        Goes::ChoosingSong => tr.t("bg-goes-choosing-song"),
     };
     let font = metrics.font(TextRole::Small);
     let shown = patmos_kit::ellipsize(ui, &text, font.clone(), inside.width());

@@ -55,8 +55,11 @@ pub(crate) enum Goes {
     RunOrder,
     /// The open song has a background of its own.
     Song,
-    /// "Fundo desta música…": the next tile clicked is the open song's own.
+    /// "Fundo desta música…" of the run order: the next tile clicked is the open song's own,
+    /// in this run order only.
     Choosing,
+    /// The same from the library: the next tile clicked is the song's, in every run order.
+    ChoosingSong,
 }
 
 /// The run order's background, and the open song's own.

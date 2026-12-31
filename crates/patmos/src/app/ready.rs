@@ -365,7 +365,7 @@ impl PatmosApp {
                         version: song.version,
                         arrangement: song.arrangement.clone(),
                     });
-                    let own = self.item_backgrounds.get(&song.id).copied();
+                    let (own, _) = self.own_background_of(song.id);
                     (own.into_iter().collect(), false)
                 }
                 RunItem::Section(_) | RunItem::Announcement(_) => continue,

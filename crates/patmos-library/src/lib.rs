@@ -34,7 +34,9 @@ pub use fixed::FixedSection;
 pub use generated::{
     Recipe, STILL_HEIGHT, STILL_WIDTH, paint_png, paint_rgb, recipe_by_id, recipes, shown_name,
 };
-pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, sha256_hex, thumbnail_in};
+pub use media::{
+    Media, MediaId, MediaKind, SongBackground, THUMB_BOX, make_thumbnail, sha256_hex, thumbnail_in,
+};
 pub use normalise::normalise;
 pub use patmos_core::Encaixe;
 pub use playlist::{Playlist, PlaylistCapture, PlaylistId};
@@ -816,6 +818,15 @@ const MIGRATIONS: &[Migration] = &[
       event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
       service_id TEXT NOT NULL,
       songs TEXT NOT NULL DEFAULT '');
+    ",
+    },
+    // A song's own background, a file or a saved fundo animado, at most one of the two. It is
+    // part of the song: `forget_backgrounds` leaves it.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    ALTER TABLE songs ADD COLUMN background_media INTEGER REFERENCES media(id) ON DELETE SET NULL;
+    ALTER TABLE songs ADD COLUMN background_look INTEGER;
     ",
     },
 ];

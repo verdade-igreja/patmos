@@ -796,12 +796,31 @@ impl super::PatmosApp {
     }
 
     pub(in crate::app) fn wear_item_looks(&mut self) {
-        self.backdrop
-            .wear(self.item_looks.values().copied().collect());
+        let songs = self
+            .song_backgrounds
+            .values()
+            .filter_map(|background| match background {
+                patmos_library::SongBackground::Look(look) => Some(*look),
+                patmos_library::SongBackground::Media(_) => None,
+            });
+        let worn = self.item_looks.values().copied().chain(songs).collect();
+        self.backdrop.wear(worn);
     }
 
     /// A deleted look leaves the songs that wore it with the run order's background.
     pub(in crate::app) fn drop_deleted_looks(&mut self, ctx: &eframe::egui::Context) {
+        let gone: Vec<_> = self
+            .song_backgrounds
+            .iter()
+            .filter(|(_, background)| {
+                matches!(background, patmos_library::SongBackground::Look(look)
+                    if !self.backdrop.has_look(*look))
+            })
+            .map(|(song, _)| *song)
+            .collect();
+        for song in &gone {
+            self.set_library_song_background(*song, None, ctx);
+        }
         let before = self.item_looks.len();
         let backdrop = &self.backdrop;
         self.item_looks.retain(|_, look| backdrop.has_look(*look));

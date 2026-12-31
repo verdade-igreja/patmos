@@ -1,5 +1,6 @@
 //! Images and videos moved into the media folder next to the database.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -16,6 +17,14 @@ use super::Library;
 /// Row id of a media file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MediaId(pub i64);
+
+/// A song's own background: a file or a saved fundo animado. Unlike a run order's, it is kept
+/// when Patmos closes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SongBackground {
+    Media(MediaId),
+    Look(u64),
+}
 
 /// Whether a media file is an image or a video.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -388,6 +397,53 @@ impl Library {
         )
     }
 
+    /// Gives a song a background of its own, or none. Every run order shows the song on it.
+    ///
+    /// A missing song or file is [`LibraryError::NotFound`].
+    pub fn set_song_background(
+        &mut self,
+        song: super::SongId,
+        background: Option<SongBackground>,
+    ) -> Result<(), LibraryError> {
+        let (media, look) = match background {
+            Some(SongBackground::Media(media)) => {
+                self.get_media(media)?;
+                (Some(media.0), None)
+            }
+            Some(SongBackground::Look(look)) => (None, Some(look.cast_signed())),
+            None => (None, None),
+        };
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE songs SET background_media = ?1, background_look = ?2 WHERE id = ?3",
+                rusqlite::params![media, look, song.0],
+            )
+            .map_err(sqlite)?;
+        crate::ensure_changed(changed)
+    }
+
+    /// Every song that has a background of its own.
+    pub fn song_backgrounds(&self) -> Result<HashMap<super::SongId, SongBackground>, LibraryError> {
+        let mut statement = self
+            .conn
+            .prepare(
+                "SELECT id, background_media, background_look FROM songs
+                 WHERE background_media IS NOT NULL OR background_look IS NOT NULL",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([], |row| {
+                let background = match row.get::<_, Option<i64>>(1)? {
+                    Some(media) => SongBackground::Media(MediaId(media)),
+                    None => SongBackground::Look(row.get::<_, i64>(2)?.cast_unsigned()),
+                };
+                Ok((super::SongId(row.get(0)?), background))
+            })
+            .map_err(sqlite)?;
+        rows.collect::<Result<_, _>>().map_err(sqlite)
+    }
+
     /// Drops every saved background: the override, each event's and item's, and each look's.
     ///
     /// A background lives only while Patmos is open, so this runs when the session is loaded.
@@ -401,7 +457,7 @@ impl Library {
                  UPDATE state SET background_override = NULL;
                  COMMIT;",
             )
-            .map_err(super::sqlite)?;
+            .map_err(sqlite)?;
         for (id, mut template) in self.templates()? {
             if template.background.take().is_some() {
                 self.update_template(id, &template)?;

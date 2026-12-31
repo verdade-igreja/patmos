@@ -75,6 +75,7 @@ pub(in crate::app) enum UndoStep {
     Collection(patmos_library::PlaylistCapture),
     Look(Box<LookCapture>),
     Made(patmos_library::MediaId),
+    MadeDeck(patmos_library::DeckId),
 }
 
 /// A deleted fundo animado, and what wore it.
@@ -275,7 +276,7 @@ impl PatmosApp {
             Some(UndoStep::DeletedRun(..)) => self.undo_deleted_run(ctx),
             Some(UndoStep::Collection(_)) => self.undo_collection(),
             Some(UndoStep::Look(_)) => self.undo_deleted_look(ctx),
-            Some(UndoStep::Made(_)) => self.undo_made(ctx),
+            Some(UndoStep::Made(_) | UndoStep::MadeDeck(_)) => self.undo_made(ctx),
             None => {}
         }
     }
@@ -361,13 +362,34 @@ impl PatmosApp {
         self.offer(notice, UndoOffer::Made);
     }
 
+    pub(in crate::app) fn offer_made_deck_undo(
+        &mut self,
+        made: patmos_library::DeckId,
+        name: String,
+    ) {
+        let notice = self.tr.t_args("lib-slides-made", &[("name", name)]);
+        self.push_undo(UndoStep::MadeDeck(made));
+        self.offer(notice, UndoOffer::Made);
+    }
+
     fn undo_made(&mut self, ctx: &eframe::egui::Context) {
-        let Some(UndoStep::Made(made)) = self.undo.last().cloned() else {
-            return;
-        };
-        self.undo.pop();
-        self.retract_offer();
-        self.confirm_delete_media(made, ctx);
+        match self.undo.last().cloned() {
+            Some(UndoStep::Made(made)) => {
+                self.undo.pop();
+                self.retract_offer();
+                self.confirm_delete_media(made, ctx);
+            }
+            Some(UndoStep::MadeDeck(made)) => {
+                self.undo.pop();
+                self.retract_offer();
+                let deleted = lock_library(&self.library).delete_deck(made);
+                if let Err(err) = deleted {
+                    self.notice.problem(library_notice(&self.tr, &err));
+                }
+                self.library_panel.picked.clear();
+            }
+            _ => return,
+        }
         self.refresh_library_lists();
     }
 

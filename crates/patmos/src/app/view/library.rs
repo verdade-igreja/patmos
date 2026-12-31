@@ -236,6 +236,10 @@ pub(crate) enum Intent {
     MakeImage(i64),
     /// "Vídeo" on the chosen fundo animado.
     MakeVideo(i64),
+    /// "Slides" on the chosen picture.
+    MakeSlides(i64),
+    /// "Cópia" of the chosen slides, by their index.
+    CopyDeck(i64),
     /// "Variação": a new fundo animado that starts as this one.
     Vary(i64),
     /// Slides: duplicate the deck at this list index.
@@ -329,6 +333,8 @@ pub(crate) enum Control {
     PlayingLook,
     MakeImage,
     MakeVideo,
+    MakeSlides,
+    CopyDeck,
     Vary,
     /// "Mostrar tudo" in the order menu.
     ShowEverything,

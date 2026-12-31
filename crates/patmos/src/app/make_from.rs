@@ -6,8 +6,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use eframe::egui;
+use patmos_library::{MediaId, MediaKind};
 
 use super::imports::{After, Batch};
+use super::{library_notice, lock_library};
 
 /// The picture being made: the path of its file, or why there is none.
 pub(in crate::app) type Making = Receiver<Result<PathBuf, String>>;
@@ -119,6 +121,48 @@ impl super::PatmosApp {
                 };
                 self.notice.problem(why);
             }
+        }
+    }
+
+    /// "Slides" on a picture: slides of that one picture, under its name.
+    pub(in crate::app) fn make_slides_from(&mut self, picture: MediaId) {
+        let Some(media) = self.media.iter().find(|media| media.id == picture) else {
+            return;
+        };
+        if media.kind != MediaKind::Image {
+            return;
+        }
+        let name = media
+            .name
+            .rsplit_once('.')
+            .map_or(&*media.name, |(name, _)| name);
+        let name = name.to_owned();
+        self.make_deck(&name, &[picture]);
+    }
+
+    /// "Cópia" of the slides at `index` of the library's list.
+    pub(in crate::app) fn copy_library_deck(&mut self, index: usize) {
+        let Some(deck) = self.library_panel.decks.get(index).cloned() else {
+            return;
+        };
+        let taken = |name: &str| self.library_panel.decks.iter().any(|d| d.name == name);
+        let mut name = self
+            .tr
+            .t_args("lib-copy-name", &[("name", deck.name.clone())]);
+        let first = name.clone();
+        let mut at = 1;
+        while taken(&name) {
+            at += 1;
+            name = format!("{first} {at}");
+        }
+        self.make_deck(&name, &deck.images);
+    }
+
+    fn make_deck(&mut self, name: &str, images: &[MediaId]) {
+        let made = lock_library(&self.library).create_deck(name, images);
+        match made {
+            Ok(deck) => self.finish_made_deck(deck),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 

@@ -124,6 +124,52 @@ pub(super) fn pane(
     }
 }
 
+/// The heading "Criar a partir deste" under `top` and its buttons, as many as fit.
+fn make_buttons(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    top: f32,
+    m: Metrics,
+    tr: &Tr,
+    makes: Vec<(String, &'static str, Control, Intent)>,
+    out: &mut Out,
+) {
+    let gap = m.space(space::SM);
+    let side = Vec2::new((rect.width() - gap) / 2.0, m.px(size::CONTROL));
+    let heading = Rect::from_min_size(
+        Pos2::new(rect.left(), top + m.space(space::LG)),
+        Vec2::new(rect.width(), m.px(size::HELP_H)),
+    );
+    let first = Pos2::new(rect.left(), heading.bottom() + m.space(space::XS));
+    if first.y + side.y > rect.bottom() {
+        return;
+    }
+    let font = m.font(TextRole::Small);
+    let words = tr.t("lib-make-from-this");
+    let shown = patmos_kit::ellipsize(ui, &words, font.clone(), heading.width());
+    let ink = ui.theme().text.soft;
+    patmos_kit::paint_text(ui, heading, &shown, font, ink, Align2::LEFT_CENTER);
+    for (place_of, (label, id, control, asked)) in makes.into_iter().enumerate() {
+        let (line, column) = (place_of / 2, place_of % 2);
+        let step = Vec2::new(column as f32 * (side.x + gap), line as f32 * (side.y + gap));
+        let at = Rect::from_min_size(first + step, side);
+        if at.bottom() > rect.bottom() {
+            return;
+        }
+        let mut child = place(ui, at, id);
+        if Button::new(&label)
+            .variant(Variant::Outline)
+            .width(Width::Fixed(side.x / m.scale))
+            .show(&mut child, m, id)
+            .intent
+            .is_some()
+        {
+            out.intents.push(asked);
+        }
+        out.controls.push((control, at));
+    }
+}
+
 /// The background action of the chosen item, without the kind "Tudo" wraps it in.
 fn chosen_intent(state: &State<'_>) -> Intent {
     match background_action(state) {
@@ -314,67 +360,53 @@ fn item(
             Align2::LEFT_CENTER,
         );
     }
-    if kind == Library::Looks {
-        let top = under.bottom() + m.space(space::LG);
-        let heading = Rect::from_min_size(
-            Pos2::new(rect.left(), top),
-            Vec2::new(rect.width(), m.px(size::HELP_H)),
-        );
-        let gap = m.space(space::SM);
-        let side = Vec2::new((rect.width() - gap) / 2.0, m.px(size::CONTROL));
-        let button = Rect::from_min_size(
-            Pos2::new(rect.left(), heading.bottom() + m.space(space::XS)),
-            side,
-        );
-        if button.bottom() <= rect.bottom() {
-            let font = m.font(TextRole::Small);
-            let words = tr.t("lib-make-from-this");
-            let shown = patmos_kit::ellipsize(ui, &words, font.clone(), heading.width());
-            let ink = theme.text.soft;
-            patmos_kit::paint_text(ui, heading, &shown, font, ink, Align2::LEFT_CENTER);
-            let other = button.translate(Vec2::new(side.x + gap, 0.0));
-            let under = button.translate(Vec2::new(0.0, side.y + gap));
-            // While it is being made the button says how far.
+    // "Criar a partir deste": two to a line.
+    let wrap = |asked| {
+        if all { wall::of(kind, asked) } else { asked }
+    };
+    let makes: Vec<(String, &'static str, Control, Intent)> = match kind {
+        Library::Looks => {
+            // While it is being made the video's button says how far.
             let video = video_percent
                 .map_or_else(|| tr.t("lib-make-video"), |percent| format!("{percent} %"));
-            let makes = [
+            vec![
                 (
-                    button,
                     tr.t("lib-make-image"),
                     "library-make-image",
                     Control::MakeImage,
-                    Intent::MakeImage(row.key),
+                    wrap(Intent::MakeImage(row.key)),
                 ),
                 (
-                    other,
                     video,
                     "library-make-video",
                     Control::MakeVideo,
-                    Intent::MakeVideo(row.key),
+                    wrap(Intent::MakeVideo(row.key)),
                 ),
                 (
-                    under,
                     tr.t("lib-make-variation"),
                     "library-vary",
                     Control::Vary,
-                    Intent::Vary(row.key),
+                    wrap(Intent::Vary(row.key)),
                 ),
-            ];
-            for (at, label, id, control, asked) in makes {
-                let mut child = place(ui, at, id);
-                if at.bottom() <= rect.bottom()
-                    && Button::new(&label)
-                        .variant(Variant::Outline)
-                        .width(Width::Fixed(side.x / m.scale))
-                        .show(&mut child, m, id)
-                        .intent
-                        .is_some()
-                {
-                    out.intents.push(asked);
-                }
-                out.controls.push((control, at));
-            }
+            ]
         }
+        // A video has its length for a detail; only a picture becomes slides.
+        Library::Media if row.detail.is_empty() => vec![(
+            tr.t("lib-from-slides"),
+            "library-make-slides",
+            Control::MakeSlides,
+            wrap(Intent::MakeSlides(row.key)),
+        )],
+        Library::Slides => vec![(
+            tr.t("lib-make-copy"),
+            "library-make-copy",
+            Control::CopyDeck,
+            wrap(Intent::CopyDeck(row.key)),
+        )],
+        _ => Vec::new(),
+    };
+    if !makes.is_empty() {
+        make_buttons(ui, rect, under.bottom(), m, tr, makes, out);
         return;
     }
     // How a song or an announcement begins. A song with no words has its title there.

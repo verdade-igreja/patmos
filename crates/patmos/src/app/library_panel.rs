@@ -901,6 +901,12 @@ impl PatmosApp {
                         self.make_video_from_look(id);
                     }
                 }
+                Intent::MakeSlides(key) => self.make_slides_from(MediaId(key)),
+                Intent::CopyDeck(key) => {
+                    if let Ok(index) = usize::try_from(key) {
+                        self.copy_library_deck(index);
+                    }
+                }
                 Intent::MakeImage(key) => {
                     if let Ok(id) = u64::try_from(key) {
                         self.make_image_from_look(id);
@@ -1773,6 +1779,23 @@ impl PatmosApp {
         self.offer_made_undo(made);
     }
 
+    /// The same for slides just made. A deck of that name and those pictures that was there
+    /// already is chosen, with nothing to take back.
+    pub(in crate::app) fn finish_made_deck(&mut self, made: patmos_library::DeckId) {
+        let had = self.library_panel.decks.iter().any(|deck| deck.id == made);
+        self.refresh_library_lists();
+        let decks = &self.library_panel.decks;
+        let Some(deck) = decks.iter().find(|deck| deck.id == made).cloned() else {
+            return;
+        };
+        self.library_panel.looks_only = false;
+        let name = deck.name.clone();
+        self.show_brought(vec![Pick::Deck(deck)]);
+        if !had {
+            self.offer_made_deck_undo(made, name);
+        }
+    }
+
     pub(in crate::app) fn show_brought(&mut self, mut picks: Vec<Pick>) {
         let Some(kind @ (RunLibrary::All | RunLibrary::Media | RunLibrary::Slides)) =
             library_topic(self.floating.topic())
@@ -2537,6 +2560,29 @@ mod tests {
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
         app.offer_finished_export();
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    }
+
+    #[test]
+    fn slides_and_a_copy_are_made_and_desfazer_takes_the_copy_away() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        app.floating.open_topic(view::Topic::Library);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Ceia.png");
+        image::save_buffer(&path, &[7; 16], 2, 2, image::ExtendedColorType::Rgba8).unwrap();
+        app.import_files(vec![Batch::files(vec![path])], None, After::Stay);
+        app.finish_imports();
+        let picture = app.media.iter().find(|m| m.name == "Ceia.png").unwrap().id;
+        app.make_slides_from(picture);
+        let names = |app: &PatmosApp| -> Vec<String> {
+            let decks = lock_library(&app.library).decks().unwrap();
+            decks.into_iter().map(|deck| deck.name).collect()
+        };
+        assert_eq!(names(&app), ["Ceia"]);
+        app.copy_library_deck(0);
+        assert_eq!(names(&app), ["Ceia (cópia)", "Ceia"]);
+        app.apply_notice_action(&ctx);
+        assert_eq!(names(&app), ["Ceia"]);
     }
 
     #[test]

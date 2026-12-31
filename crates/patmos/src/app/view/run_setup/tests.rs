@@ -201,12 +201,14 @@ fn runs() -> Vec<RunEntry> {
             name: "Domingo, 29/11".into(),
             when: "29/11/2026".into(),
             current: true,
+            can_delete: false,
         },
         RunEntry {
             id: 11,
             name: "Domingo, 22/11".into(),
             when: "22/11/2026".into(),
             current: false,
+            can_delete: true,
         },
     ]
 }
@@ -217,7 +219,10 @@ fn orders() -> OrdersIn {
         past: runs()[1..].to_vec(),
         templates: templates(),
         start: Start::Template(1),
+        last: None,
         copy_of: None,
+        editing: None,
+        focus_name: false,
         day: "hoje · dom 29 nov".into(),
         times: vec!["09:00".into(), "18:00".into()],
         time: Some(0),
@@ -274,10 +279,16 @@ fn each_card_starts_from_its_template_or_blank_and_a_copy_shows_once_chosen() {
         click_page(&page, Control::Card(3)),
         [Intent::Start(Start::Blank)]
     );
-    let drawn = render_page(&fresh(), WINDOW, &page, Vec::new());
-    assert!(
-        !drawn.controls.iter().any(|(c, _)| *c == Control::Card(4)),
-        "no copy card until a run order is chosen by its right-click menu"
+    assert_eq!(
+        click_page(&page, Control::Card(4)),
+        Vec::<Intent>::new(),
+        "nothing to copy on this weekday"
+    );
+    let mut last = orders();
+    last.last = Some(runs()[1].clone());
+    assert_eq!(
+        click_page(&Page::Orders(Box::new(last)), Control::Card(4)),
+        [Intent::Start(Start::Copy(11))]
     );
     let mut copy = orders();
     copy.start = Start::Copy(11);
@@ -286,6 +297,17 @@ fn each_card_starts_from_its_template_or_blank_and_a_copy_shows_once_chosen() {
         click_page(&Page::Orders(Box::new(copy)), Control::Card(4)),
         [Intent::Start(Start::Copy(11))]
     );
+}
+
+#[test]
+fn the_dots_of_a_run_order_do_not_open_it_and_editing_saves_or_cancels() {
+    let page = Page::Orders(Box::new(orders()));
+    assert_eq!(click_page(&page, Control::Menu(1)), Vec::<Intent>::new());
+    let mut state = orders();
+    state.editing = Some(11);
+    let page = Page::Orders(Box::new(state));
+    assert_eq!(click_page(&page, Control::Create), [Intent::SaveRun]);
+    assert_eq!(click_page(&page, Control::Cancel), [Intent::CancelRun]);
 }
 
 #[test]

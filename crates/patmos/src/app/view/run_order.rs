@@ -277,6 +277,8 @@ pub(crate) enum Intent {
     Close,
     /// The "⋯" option "Manter só uma seção aberta". The app stores it.
     OneOpen,
+    /// The run order's name, typed over its title.
+    RenameEvent(String),
     /// The section header's name, committed when its editor loses focus.
     RenameSection {
         id: i64,
@@ -1842,6 +1844,73 @@ fn naming(ui: &egui::Ui, rows: &[Row<'_>]) -> bool {
     })
 }
 
+/// The run order's name. A double click turns it into a field; Enter or leaving it renames,
+/// Escape keeps the old name.
+fn event_title(
+    ui: &mut egui::Ui,
+    title: Rect,
+    metrics: Metrics,
+    editable: bool,
+    tr: &Tr,
+    state: &State<'_>,
+    intents: &mut Vec<Intent>,
+) {
+    let key = Id::unique("run-event-title");
+    let mut draft: Option<String> = ui.data(|data| data.get_temp(key));
+    let response = ui.interact(title, key.with("click"), Sense::click());
+    let opening = editable && draft.is_none() && response.double_clicked();
+    if opening {
+        draft = Some(state.heading.to_owned());
+    }
+    let Some(mut text) = draft.filter(|_| editable) else {
+        ui.data_mut(|data| data.remove::<String>(key));
+        patmos_kit::paint_text(
+            ui,
+            title,
+            state.heading,
+            metrics.strong(patmos_kit::TextRole::Title),
+            ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+        return;
+    };
+    let height = metrics.px(patmos_kit::size::CONTROL);
+    let rect = Rect::from_min_size(
+        Pos2::new(title.left(), title.center().y - height * 0.5),
+        Vec2::new(title.width(), height),
+    );
+    let mut child = patmos_kit::place(ui, rect, "run-event-title-edit");
+    let (_, edit) = patmos_kit::edit_raw(
+        &mut child,
+        metrics,
+        rect,
+        patmos_kit::TextInput {
+            text: &mut text,
+            hint: &tr.t("run-heading-name"),
+            enabled: true,
+            on: true,
+            width: rect.width() / metrics.scale,
+            password: false,
+            number: false,
+            focus: opening,
+            select_all: opening,
+            invalid: false,
+        },
+    );
+    if ui.input(|input| input.key_pressed(Key::Escape)) && (edit.has_focus() || edit.lost_focus()) {
+        edit.surrender_focus();
+        ui.data_mut(|data| data.remove::<String>(key));
+    } else if edit.lost_focus() {
+        let name = text.trim();
+        if !name.is_empty() && name != state.heading {
+            intents.push(Intent::RenameEvent(name.to_owned()));
+        }
+        ui.data_mut(|data| data.remove::<String>(key));
+    } else {
+        ui.data_mut(|data| data.insert_temp(key, text));
+    }
+}
+
 /// The event header: the event's name and a "⋯" menu with the run order's actions. Returns the
 /// rectangles of the menu's entries while it is open (read by the tests).
 fn toolbar(
@@ -1869,13 +1938,14 @@ fn toolbar(
         dots,
         minimize,
     } = header_parts(bar, metrics);
-    patmos_kit::paint_text(
+    event_title(
         ui,
         title,
-        state.heading,
-        metrics.strong(patmos_kit::TextRole::Title),
-        theme.text.primary,
-        Align2::LEFT_CENTER,
+        metrics,
+        !state.locked && enabled,
+        tr,
+        state,
+        intents,
     );
 
     // The lock says the mode: open is Montar, shut and lit is Rodar.

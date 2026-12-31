@@ -1,6 +1,6 @@
 # 23 Rename, delete and copy run orders in plain sight
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 04, 53
@@ -25,3 +25,12 @@ A run order cannot be renamed or deleted: the library has no function for either
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- Each run order in Roteiros has a "⋯" (a right click opens the same menu): Abrir, Copiar, Renomear, Mudar dia e horário, Excluir.
+- "Renomear" and "Mudar dia e horário" open one form, in the place of "Novo roteiro": Dia, Horário, Nome, "Cancelar" and "Salvar". "Renomear" puts the keyboard in the name.
+- "Copiar o último" is always a card. It takes the newest run order held on the weekday of the chosen day, and says when there is none. A run order chosen with "Copiar" takes the same card.
+- "Excluir" hides the run order at once and offers "Desfazer" (Ctrl/Cmd+Z too). The library removes it at the next start. With something on air the open one cannot be deleted; otherwise the free run order takes its place, and undo reopens it.
+- A double click on the title of the left column renames the open run order (not while it is locked).
+- No approved draft existed; the screens were compared with today's page (`today-panels-run-*`).

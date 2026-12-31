@@ -683,3 +683,95 @@ fn closing_goes_to_the_newest_free_run_order_and_makes_one_when_there_is_none() 
     assert_eq!(app.event.id, free);
     assert_eq!(event_count(&app), before + 2);
 }
+
+#[test]
+fn a_run_order_is_renamed_and_moved_in_the_form() {
+    let (mut app, ctx, _) = fixture();
+    let old = lock_library(&app.library)
+        .create_event("2026-01-04", "Janeiro")
+        .expect("old");
+    app.floating.open_topic(Topic::Event(EventTab::Open));
+    apply(
+        &mut app,
+        &ctx,
+        vec![
+            SetupIntent::EditRun {
+                id: old.0,
+                name: true,
+            },
+            SetupIntent::Name("Vigília".into()),
+            SetupIntent::Day(1),
+            SetupIntent::Other("20:00".into()),
+            SetupIntent::SaveRun,
+        ],
+    );
+    let saved = lock_library(&app.library).event(old).expect("saved");
+    assert_eq!(
+        (&*saved.name, &*saved.date, &*saved.time),
+        ("Vigília", "2026-01-05", "20:00")
+    );
+    app.rename_open_run("Domingo de manhã");
+    assert_eq!(app.event.name, "Domingo de manhã");
+}
+
+#[test]
+fn a_deleted_run_order_comes_back_with_its_rows_and_the_song_stays() {
+    let (mut app, ctx, item) = fixture();
+    let open = app.event.id;
+    let before = lock_library(&app.library)
+        .capture_run(open)
+        .expect("before");
+    let events = event_count(&app);
+    apply(&mut app, &ctx, vec![SetupIntent::DeleteRun(open.0)]);
+    assert_ne!(app.event.id, open, "the free run order takes its place");
+    assert!(
+        lock_library(&app.library)
+            .events()
+            .expect("events")
+            .iter()
+            .all(|event| event.id != open)
+    );
+    assert_eq!(
+        lock_library(&app.library).summaries().expect("songs").len(),
+        1
+    );
+    app.undo_latest(&ctx);
+    assert_eq!(app.event.id, open);
+    assert_eq!(event_count(&app), events + 1, "and the free one stays");
+    assert_eq!(
+        lock_library(&app.library).capture_run(open).expect("after"),
+        before
+    );
+    assert_eq!(app.items[0].id(), item);
+}
+
+#[test]
+fn the_open_run_order_cannot_be_deleted_while_live() {
+    let (mut app, ctx, item) = fixture();
+    let open = app.event.id;
+    app.live = Some(item);
+    apply(&mut app, &ctx, vec![SetupIntent::DeleteRun(open.0)]);
+    assert_eq!(app.event.id, open);
+    assert!(
+        lock_library(&app.library)
+            .events()
+            .expect("events")
+            .iter()
+            .any(|event| event.id == open)
+    );
+}
+
+#[test]
+fn copy_the_last_one_takes_the_newest_of_the_weekday() {
+    let held = [
+        event(1, "2026-11-22", "Domingo velho"),
+        event(2, "2026-11-29", "Domingo"),
+        event(3, "2026-12-02", "Quarta"),
+        event(4, "2026-12-13", "Domingo que vem"),
+    ];
+    let of = |date: &str| last_of_weekday(&held, day(date)).map(|event| event.id.0);
+    assert_eq!(of("2026-12-06"), Some(2), "not the one still to come");
+    assert_eq!(of("2026-12-09"), Some(3));
+    assert_eq!(of("2026-11-15"), Some(4), "else the newest of that weekday");
+    assert_eq!(of("2026-12-11"), None);
+}

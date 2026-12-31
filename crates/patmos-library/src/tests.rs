@@ -5438,6 +5438,11 @@ fn restore_deck_skips_a_deleted_image_and_a_deleted_run_order() {
     assert!(library.event(two).is_err());
 }
 
+/// The name of the copy made before migrating to the newest version.
+fn newest_copy() -> String {
+    format!("patmos.db.before-{}", super::MIGRATIONS.len())
+}
+
 #[test]
 fn opening_an_old_file_library_keeps_a_copy_from_before_the_migration() {
     let root = tempfile::tempdir().unwrap();
@@ -5448,7 +5453,7 @@ fn opening_an_old_file_library_keeps_a_copy_from_before_the_migration() {
     }
     let library = Library::open(&path).unwrap();
     drop(library);
-    let copy = root.path().join("patmos.db.before-22");
+    let copy = root.path().join(newest_copy());
     assert!(copy.is_file(), "the copy sits beside the library");
     let conn = rusqlite::Connection::open(&copy).unwrap();
     let version: i64 = conn.pragma_query_one(None, "user_version").unwrap();
@@ -5464,7 +5469,7 @@ fn a_new_file_library_and_an_up_to_date_one_keep_no_migration_copy() {
     let path = root.path().join("patmos.db");
     let library = Library::open(&path).unwrap();
     drop(library);
-    assert!(!root.path().join("patmos.db.before-22").exists());
+    assert!(!root.path().join(newest_copy()).exists());
     let library = Library::open(&path).unwrap();
     drop(library);
     let copies: Vec<_> = std::fs::read_dir(root.path())
@@ -5486,7 +5491,7 @@ fn only_the_newest_migration_copy_is_kept() {
     std::fs::write(root.path().join("patmos.db.before-20"), b"old").unwrap();
     let library = Library::open(&path).unwrap();
     drop(library);
-    assert!(root.path().join("patmos.db.before-22").is_file());
+    assert!(root.path().join(newest_copy()).is_file());
     assert!(!root.path().join("patmos.db.before-20").exists());
 }
 
@@ -6145,4 +6150,23 @@ fn a_chosen_file_repairs_everything_that_used_the_lost_one() {
     assert!(video.is_file());
     library = shared.into_inner().unwrap();
     assert!(library.get_media(other).unwrap().path.is_file());
+}
+
+#[test]
+fn a_deleted_run_order_is_gone_after_the_next_start_and_not_before() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("patmos.db");
+    let mut library = Library::open(&path).expect("open");
+    let kept = library.create_event("2026-01-04", "Fica").expect("kept");
+    let gone = library.create_event("2026-01-11", "Sai").expect("gone");
+    library.add_section(gone, "Louvor", None).expect("section");
+    library.delete_event(gone).expect("delete");
+    assert_eq!(library.events().expect("events").len(), 1);
+    library.undelete_event(gone).expect("back");
+    assert_eq!(library.run_order(gone).expect("rows").len(), 1);
+    library.delete_event(gone).expect("delete again");
+    drop(library);
+    let library = Library::open(&path).expect("again");
+    assert!(matches!(library.event(gone), Err(LibraryError::NotFound)));
+    assert_eq!(library.events().expect("events")[0].id, kept);
 }

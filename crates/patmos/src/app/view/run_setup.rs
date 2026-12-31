@@ -55,6 +55,8 @@ pub(crate) struct RunEntry {
     pub when: String,
     /// It is the run order open now.
     pub current: bool,
+    /// "Excluir" is on: not the open run order while something is live.
+    pub can_delete: bool,
 }
 
 /// What the operator is asked before something that ends what is live.
@@ -73,8 +75,14 @@ pub(crate) struct OrdersIn {
     pub past: Vec<RunEntry>,
     pub templates: Vec<TemplateEntry>,
     pub start: Start,
-    /// The copied run order, when the start is a copy: its name and day.
+    /// What "Copiar o último" copies: the latest run order of the day's weekday.
+    pub last: Option<RunEntry>,
+    /// The copied run order, when it is not [`Self::last`]: its name and day.
     pub copy_of: Option<(String, String)>,
+    /// The form changes this run order's name, day and time instead of making one.
+    pub editing: Option<i64>,
+    /// The name field takes the keyboard this frame.
+    pub focus_name: bool,
     /// The new run order's day as written: "dom 29 dez".
     pub day: String,
     /// The times offered before "Outro".
@@ -120,6 +128,15 @@ pub(crate) enum Intent {
     ConfirmYes,
     ConfirmNo,
     Edit(i64),
+    /// "Renomear" (`name`) or "Mudar dia e horário" of a run order: the form shows it.
+    EditRun {
+        id: i64,
+        name: bool,
+    },
+    SaveRun,
+    CancelRun,
+    /// "Excluir": at once, with "Desfazer".
+    DeleteRun(i64),
 }
 
 /// What the template editor shows: the draft.
@@ -163,6 +180,10 @@ pub(crate) enum Direction {
 pub(crate) enum Control {
     /// A run order of the list: the upcoming ones, then the past ones.
     Run(usize),
+    /// The "⋯" of that run order.
+    Menu(usize),
+    /// "Cancelar" of the form that changes a run order.
+    Cancel,
     /// A start card: the templates, "Em branco", then the copy.
     Card(usize),
     EditTemplates,

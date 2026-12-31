@@ -29,6 +29,7 @@ const STATES: &[&str] = &[
     "text-models",
     "run-new",
     "run-open",
+    "run-edit",
     "run-types",
     "run-template",
     "phone",
@@ -79,6 +80,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "text-models" => text_models(ui, &tr, base),
         "run-new" => run_new(ui, &tr, base),
         "run-open" => run_open(ui, &tr, base),
+        "run-edit" => run_edit(ui, &tr, base),
         "run-types" => run_types(ui, &tr, base),
         "run-template" => run_template(ui, &tr, base),
         "phone" => phone(ui, &tr, base),
@@ -699,6 +701,7 @@ fn orders_page(
     let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap_or_default();
     let en = english(tr);
     let (upcoming, past) = runs(tr, today);
+    let last = past.first().cloned();
     let copy_of = match start {
         view::SetupStart::Copy(id) => past
             .iter()
@@ -717,7 +720,10 @@ fn orders_page(
         past,
         templates: templates(en),
         start,
+        last,
         copy_of,
+        editing: None,
+        focus_name: false,
         day: crate::session::run_day_long(tr, today, today),
         times: vec!["09:00".to_owned(), "18:00".to_owned()],
         time,
@@ -746,6 +752,24 @@ fn run_new(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
 
 fn run_open(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let page = orders_page(tr, view::SetupStart::Copy(4), None, "19:30");
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Event(view::EventTab::Open)),
+        Over {
+            setup: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
+fn run_edit(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let mut page = orders_page(tr, view::SetupStart::Blank, Some(0), "");
+    if let view::SetupPage::Orders(orders) = &mut page {
+        orders.editing = Some(1);
+    }
     paint(
         ui,
         tr,
@@ -1489,6 +1513,7 @@ fn runs(tr: &Tr, today: chrono::NaiveDate) -> (Vec<view::SetupRun>, Vec<view::Se
                     name: (*name).to_owned(),
                     when,
                     current: index == 0,
+                    can_delete: index != 0,
                 },
             )
         })

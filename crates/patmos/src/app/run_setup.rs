@@ -12,7 +12,7 @@
 
 use std::time::{Duration, Instant};
 
-use chrono::{Days, Local, NaiveDate, NaiveDateTime};
+use chrono::{Datelike, Days, Local, NaiveDate, NaiveDateTime};
 use patmos_library::{Event, EventId, LibraryError, RunItem, RunTemplate, RunTemplateId};
 
 use super::view::{
@@ -93,7 +93,60 @@ pub(in crate::app) struct RunSetup {
     time: TimeChoice,
     name: Option<String>,
     pending: Option<Pending>,
+    /// The run order whose name, day and time the form is changing.
+    edit: Option<EditRun>,
     pub(in crate::app) draft: Option<Draft>,
+}
+
+/// A run order being renamed or moved.
+#[derive(Clone, Debug)]
+struct EditRun {
+    id: EventId,
+    day: NaiveDate,
+    time: TimeChoice,
+    name: String,
+    /// "Renomear" chose it: the name field takes the keyboard once.
+    focus_name: bool,
+}
+
+impl EditRun {
+    /// The form as the page draws it.
+    fn shown(&self, templates: &[RunTemplate]) -> NewRun {
+        let times = all_times(templates);
+        let (chosen, other) = match &self.time {
+            TimeChoice::Offered(time) => match times.iter().position(|held| held == time) {
+                Some(index) => (Some(index), String::new()),
+                None => (None, time.clone()),
+            },
+            TimeChoice::Other(text) => (None, text.clone()),
+            TimeChoice::Default => (None, String::new()),
+        };
+        NewRun {
+            start: SetupStart::Blank,
+            day: self.day,
+            times,
+            chosen,
+            other,
+            name: self.name.clone(),
+        }
+    }
+}
+
+/// What "Copiar o último" copies: the newest run order held on `day`'s weekday, at or before
+/// it, else the newest of that weekday.
+fn last_of_weekday(events: &[Event], day: NaiveDate) -> Option<&Event> {
+    let same: Vec<&Event> = history(events)
+        .into_iter()
+        .filter(|event| {
+            NaiveDate::parse_from_str(&event.date, "%Y-%m-%d")
+                .is_ok_and(|date| date.weekday() == day.weekday())
+        })
+        .collect();
+    let until = session::iso_date(day);
+    same.iter()
+        .find(|event| event.date <= until)
+        .or_else(|| same.first())
+        .copied()
 }
 
 /// "Novo roteiro" worked out: what the form shows and what "Criar roteiro" makes.
@@ -240,7 +293,10 @@ impl RunSetup {
     fn choose_start(&mut self, start: SetupStart) {
         self.start = start;
         self.time = TimeChoice::Default;
-        self.day = None;
+        // A copy keeps the day: it decided which run order "Copiar o último" offers.
+        if !matches!(start, SetupStart::Copy(_)) {
+            self.day = None;
+        }
     }
 
     /// Back to nothing chosen, after a run order is made.
@@ -320,26 +376,39 @@ impl RunSetup {
     /// Sets what the page's intents choose. The ones that make or open something are the
     /// application's.
     pub(in crate::app) fn choose(&mut self, intent: &SetupIntent, shown: &NewRun) {
+        if let Some(edit) = self.edit.as_mut() {
+            match intent {
+                SetupIntent::Day(step) => edit.day = stepped(edit.day, *step),
+                SetupIntent::Time(time) => edit.time = TimeChoice::Offered(time.clone()),
+                SetupIntent::Other(text) => edit.time = TimeChoice::Other(text.clone()),
+                SetupIntent::Name(name) => edit.name = name.clone(),
+                SetupIntent::Start(_) => self.edit = None,
+                _ => {}
+            }
+            if !matches!(intent, SetupIntent::Start(_)) {
+                return;
+            }
+        }
         match intent {
             SetupIntent::Start(start) => self.choose_start(*start),
-            SetupIntent::Day(step) => {
-                let day = if *step >= 0 {
-                    shown
-                        .day
-                        .checked_add_days(Days::new(u64::from(step.unsigned_abs())))
-                } else {
-                    shown
-                        .day
-                        .checked_sub_days(Days::new(u64::from(step.unsigned_abs())))
-                };
-                self.day = Some(day.unwrap_or(shown.day));
-            }
+            SetupIntent::Day(step) => self.day = Some(stepped(shown.day, *step)),
             SetupIntent::Time(time) => self.time = TimeChoice::Offered(time.clone()),
             SetupIntent::Other(text) => self.time = TimeChoice::Other(text.clone()),
             SetupIntent::Name(name) => self.name = Some(name.clone()),
             _ => {}
         }
     }
+}
+
+/// `day` moved by `step` days.
+fn stepped(day: NaiveDate, step: i32) -> NaiveDate {
+    let days = Days::new(u64::from(step.unsigned_abs()));
+    let moved = if step >= 0 {
+        day.checked_add_days(days)
+    } else {
+        day.checked_sub_days(days)
+    };
+    moved.unwrap_or(day)
 }
 
 /// Applies an editor intent to the draft.
@@ -443,6 +512,7 @@ impl PatmosApp {
                 format!("{day} · {}", event.time)
             },
             current: event.id == self.event.id,
+            can_delete: event.id != self.event.id || !self.output_on_air(),
         }
     }
 
@@ -477,21 +547,36 @@ impl PatmosApp {
         let events = self.all_events();
         let now = Local::now().naive_local();
         let today = now.date();
-        let new = self.run_setup.resolve(&self.tr, &templates, &events, now);
+        let edit = self.run_setup.edit.as_ref();
+        let new = match edit {
+            Some(edit) => edit.shown(&templates),
+            None => self.run_setup.resolve(&self.tr, &templates, &events, now),
+        };
+        let editing = edit.map(|edit| edit.id.0);
+        let focus_name = edit.is_some_and(|edit| edit.focus_name);
         let (upcoming, past) = split_runs(&events, today);
+        let last = last_of_weekday(&events, self.run_setup.day.unwrap_or(today));
         let copy_of = match new.start {
+            SetupStart::Copy(id) if last.is_some_and(|last| last.id.0 == id) => None,
             SetupStart::Copy(id) => events.iter().find(|event| event.id.0 == id).map(|event| {
                 let shown = self.setup_run(event, today);
                 (shown.name, shown.when)
             }),
             _ => None,
         };
+        let last = last.map(|event| self.setup_run(event, today));
+        if let Some(edit) = self.run_setup.edit.as_mut() {
+            edit.focus_name = false;
+        }
         Some(SetupPage::Orders(Box::new(SetupOrders {
             upcoming: upcoming.iter().map(|e| self.setup_run(e, today)).collect(),
             past: past.iter().map(|e| self.setup_run(e, today)).collect(),
             templates: templates.iter().map(Self::setup_entry).collect(),
             start: new.start,
+            last,
             copy_of,
+            editing,
+            focus_name,
             day: session::run_day_long(&self.tr, new.day, today),
             ready: new.ready(),
             other_bad: new.other_bad(),
@@ -544,6 +629,7 @@ impl PatmosApp {
         );
         if !asking {
             self.run_setup.pending = None;
+            self.run_setup.edit = None;
         }
     }
 
@@ -607,7 +693,130 @@ impl PatmosApp {
                     None => {}
                 },
                 SetupIntent::ConfirmNo => self.run_setup.pending = None,
+                SetupIntent::EditRun { id, name } => self.edit_run(EventId(id), name),
+                SetupIntent::SaveRun => self.save_run(),
+                SetupIntent::CancelRun => self.run_setup.edit = None,
+                SetupIntent::DeleteRun(id) => self.delete_run(EventId(id), ctx),
             }
+        }
+    }
+
+    fn edit_run(&mut self, id: EventId, focus_name: bool) {
+        let found = lock_library(&self.library).event(id);
+        match found {
+            Ok(event) => {
+                self.run_setup.edit = Some(EditRun {
+                    id,
+                    day: NaiveDate::parse_from_str(&event.date, "%Y-%m-%d")
+                        .unwrap_or_else(|_| Local::now().date_naive()),
+                    time: TimeChoice::Offered(event.time),
+                    name: event.name,
+                    focus_name,
+                });
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    /// "Salvar" of the form that changes a run order.
+    fn save_run(&mut self) {
+        let templates = self.run_templates_now();
+        let Some(edit) = self.run_setup.edit.as_ref() else {
+            return;
+        };
+        let shown = edit.shown(&templates);
+        if !shown.ready() {
+            return;
+        }
+        let id = edit.id;
+        let saved = {
+            let mut library = lock_library(&self.library);
+            library
+                .rename_event(id, &shown.name)
+                .and_then(|()| library.set_event_date(id, &session::iso_date(shown.day)))
+                .and_then(|()| library.set_event_time(id, shown.time()))
+        };
+        match saved {
+            Ok(()) => self.run_setup.edit = None,
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+        self.reread_event();
+    }
+
+    /// The double click on the run order's title.
+    pub(in crate::app) fn rename_open_run(&mut self, name: &str) {
+        let renamed = lock_library(&self.library).rename_event(self.event.id, name);
+        if let Err(err) = renamed {
+            self.notice = Some(library_notice(&self.tr, &err));
+        }
+        self.reread_event();
+    }
+
+    /// The open run order's name, day or time changed in the library.
+    fn reread_event(&mut self) {
+        let read = lock_library(&self.library).event(self.event.id);
+        match read.and_then(|event| {
+            self.event = event;
+            self.reload_events()
+        }) {
+            Ok(()) => {}
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    /// "Excluir": at once, with "Desfazer". The open one goes only with nothing on air, and
+    /// the free run order takes its place.
+    fn delete_run(&mut self, id: EventId, ctx: &eframe::egui::Context) {
+        let was_open = id == self.event.id;
+        if was_open {
+            if self.output_on_air() {
+                return;
+            }
+            self.go_free(ctx);
+            if id == self.event.id {
+                return;
+            }
+        }
+        let deleted = {
+            let mut library = lock_library(&self.library);
+            library
+                .event(id)
+                .and_then(|event| library.delete_event(id).map(|()| event))
+        };
+        match deleted {
+            Ok(event) => {
+                if self
+                    .run_setup
+                    .edit
+                    .as_ref()
+                    .is_some_and(|edit| edit.id == id)
+                {
+                    self.run_setup.edit = None;
+                }
+                if let Err(err) = self.reload_events() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+                self.offer_deleted_run(id, was_open, &event.name);
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    /// Brings a deleted run order back, and opens it again when it was the open one and
+    /// nothing is on air.
+    pub(in crate::app) fn restore_deleted_run(
+        &mut self,
+        id: EventId,
+        was_open: bool,
+        ctx: &eframe::egui::Context,
+    ) {
+        let restored = lock_library(&self.library).undelete_event(id);
+        if let Err(err) = restored.and_then(|()| self.reload_events()) {
+            self.notice = Some(library_notice(&self.tr, &err));
+            return;
+        }
+        if was_open && !self.output_on_air() {
+            self.switch_event(id, ctx);
         }
     }
 

@@ -460,6 +460,7 @@ fn applies_to_live_video(command: &RemoteCommand) -> bool {
             | RemoteCommand::PlayPause
             | RemoteCommand::GoLive { .. }
             | RemoteCommand::AddSong { .. }
+            | RemoteCommand::StopAnnouncements
     )
 }
 
@@ -476,6 +477,7 @@ fn remote_command_name(command: &RemoteCommand) -> &'static str {
         RemoteCommand::AddSong { .. } => "add_song",
         RemoteCommand::GoLive { .. } => "go_live",
         RemoteCommand::PlayPause => "play_pause",
+        RemoteCommand::StopAnnouncements => "stop_announcements",
     }
 }
 
@@ -949,6 +951,7 @@ impl PatmosApp {
                 ctx.request_repaint();
                 ctx.request_repaint_of(self.output_id);
             }
+            RemoteCommand::StopAnnouncements => self.stop_announcements(ctx),
             RemoteCommand::GoLive { item, row } => {
                 let id = ItemId(item);
                 if self.video_item(id).is_some() {

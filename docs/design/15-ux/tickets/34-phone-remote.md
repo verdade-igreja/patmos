@@ -26,3 +26,16 @@ The phone's page sleeps with the phone (no wake lock in `patmos-remote/web`), so
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Code and web tests are in; the ticket stays open until it is tried on a real Android phone and an iPhone.
+
+## Built
+
+- Nothing was tried on a real phone, so whether the wake lock is refused over http is not confirmed. There was no draft and no approved reference; screenshots are from a headless browser at 390 x 844.
+- The page asks for the wake lock where the browser has it. Otherwise a line under the header says to make the phone's auto-lock longer, until "Entendi" is tapped.
+- The row on air is amber with a "No ar" mark; the next one has the grey "Próximo →" mark; the last row of a song says "No ar · Fim da música". Section chips and the live run order item are amber too.
+- No next mark while off the arrangement: only the computer knows where Próximo goes there. A deck has no mark on its last image.
+- "Mais" sits between Preto and Auto and opens a card with "Esconder texto" (songs only) and "Tirar anúncios" (new command `stop_announcements`, refused only while timing is recorded). Hidden text is said under the title and outlines "Mais".
+- "Roteiro" comes first in the sheet, then "Biblioteca" with the search box under its heading.
+- The phone says "Anúncio" (ticket 15).
+

@@ -28,6 +28,8 @@ pub enum RemoteCommand {
     },
     /// Toggle play and pause on the live video.
     PlayPause,
+    /// Take every announcement off the screen, as F6 does.
+    StopAnnouncements,
 }
 
 /// Why a command body was refused.
@@ -58,6 +60,7 @@ const COMMANDS: &[&str] = &[
     "add_song",
     "go_live",
     "play_pause",
+    "stop_announcements",
 ];
 
 /// Why a parsed command is refused before it is queued.
@@ -221,6 +224,10 @@ mod tests {
         assert_eq!(
             parse(r#"{"command":"clear_background"}"#),
             Ok(RemoteCommand::ClearBackground)
+        );
+        assert_eq!(
+            parse(r#"{"command":"stop_announcements"}"#),
+            Ok(RemoteCommand::StopAnnouncements)
         );
         assert_eq!(
             parse(r#"{"command":"auto_toggle"}"#),

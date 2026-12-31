@@ -7,6 +7,7 @@ var BACKOFF_START = 1000;
 var BACKOFF_MAX = 15000;
 var TIMING_SLACK_MS = 500;
 var REFUSAL_MS = 5000;
+var AWAKE_KEY = "patmos.awake";
 var REFUSALS = {
   editing: "refused_editing",
   recording: "refused_recording",
@@ -43,7 +44,8 @@ var app = {
   videoPositionMs: 0,
   videoDurationMs: 0,
   videoArrivedAt: 0,
-  videoFrame: 0
+  videoFrame: 0,
+  wakeLock: null
 };
 
 function t(key, vars) {
@@ -178,6 +180,7 @@ function showPair(code) {
   document.getElementById("pair").hidden = false;
   document.getElementById("remote").hidden = true;
   closeMenu();
+  closeMore();
   closeSheet();
   var form = document.getElementById("pair-form");
   var need = document.getElementById("pair-need");
@@ -195,6 +198,31 @@ function showPair(code) {
 function showRemote() {
   document.getElementById("pair").hidden = true;
   document.getElementById("remote").hidden = false;
+  keepAwake();
+}
+
+// Holds the screen on where the browser allows it, which it does not over plain http. Where it
+// does not, a line says which setting of the phone does the same, until it is read.
+function keepAwake() {
+  var hint = document.getElementById("awake");
+  var unread = readStorage(AWAKE_KEY) !== "read";
+  if (!navigator.wakeLock || !navigator.wakeLock.request) {
+    hint.hidden = !unread;
+    return;
+  }
+  if (app.wakeLock) return;
+  navigator.wakeLock.request("screen").then(function (lock) {
+    app.wakeLock = lock;
+    hint.hidden = true;
+    lock.addEventListener("release", function () { app.wakeLock = null; });
+  }).catch(function () {
+    hint.hidden = !unread;
+  });
+}
+
+function readAwakeHint() {
+  writeStorage(AWAKE_KEY, "read");
+  document.getElementById("awake").hidden = true;
 }
 
 function forgetToken() {
@@ -369,6 +397,9 @@ function refreshEnabled() {
   for (i = 0; i < nodes.length; i += 1) {
     nodes[i].disabled = !app.connected;
   }
+  // Only a song has words to hide.
+  var live = app.snapshot && app.snapshot.live;
+  document.getElementById("clear-text").disabled = !app.connected || !live || live.kind !== "song";
 }
 
 function haptic() {
@@ -573,7 +604,10 @@ function renderHeader() {
   var eventName = snapshot && snapshot.event_name ? snapshot.event_name : t("title");
   document.getElementById("event-name").textContent = eventName;
   document.getElementById("live-title").textContent = live && live.title ? live.title : t("nothing_live");
-  document.getElementById("live-status").textContent = live && live.detour ? t("detour") : "";
+  var status = [];
+  if (live && live.clear_text) status.push(t("text_hidden"));
+  if (live && live.detour) status.push(t("detour"));
+  document.getElementById("live-status").textContent = status.join(" · ");
 }
 
 function stepTitle(label, sections) {
@@ -585,7 +619,7 @@ function stepTitle(label, sections) {
   return label;
 }
 
-function buildRows(scroller, rows, sections, current) {
+function buildRows(scroller, rows, sections) {
   var groups = [];
   var i;
   for (i = 0; i < rows.length; i += 1) {
@@ -624,12 +658,35 @@ function buildRows(scroller, rows, sections, current) {
       button.type = "button";
       button.setAttribute("data-command", "goto");
       button.setAttribute("data-row", String(item.index));
-      var on = current === item.index;
-      if (on) button.classList.add("is-live");
-      button.setAttribute("aria-current", on ? "true" : "false");
       block.appendChild(button);
     }
     scroller.appendChild(block);
+  }
+}
+
+// Where Próximo goes from the row on air, and whether a song ends there. Nothing is marked off
+// the arrangement, where the computer alone knows the way.
+function nextRow(live) {
+  if (!live || live.row == null) return { index: null, end: false };
+  if (live.row + 1 < live.rows.length) return { index: live.row + 1, end: false };
+  return { index: null, end: live.kind === "song" };
+}
+
+function markRows(scroller, live) {
+  var current = live.row == null ? null : live.row;
+  var next = nextRow(live);
+  var buttons = scroller.querySelectorAll(".row");
+  var i;
+  for (i = 0; i < buttons.length; i += 1) {
+    var index = Number(buttons[i].getAttribute("data-row"));
+    var on = current === index;
+    buttons[i].classList.toggle("is-live", on);
+    buttons[i].setAttribute("aria-current", on ? "true" : "false");
+    var mark = "";
+    if (on) mark = next.end ? t("live_badge") + " · " + t("song_end") : t("live_badge");
+    else if (next.index === index) mark = t("next_tag");
+    buttons[i].classList.toggle("is-next", next.index === index);
+    buttons[i].setAttribute("data-mark", mark);
   }
 }
 
@@ -682,16 +739,9 @@ function renderRows() {
     app.rowsKey = key;
     app.liveRow = null;
     scroller.textContent = "";
-    buildRows(scroller, rows, sections, current);
-  } else {
-    var buttons = scroller.querySelectorAll(".row");
-    var i;
-    for (i = 0; i < buttons.length; i += 1) {
-      var on = String(current) === buttons[i].getAttribute("data-row");
-      buttons[i].classList.toggle("is-live", on);
-      buttons[i].setAttribute("aria-current", on ? "true" : "false");
-    }
+    buildRows(scroller, rows, sections);
   }
+  markRows(scroller, live);
   revealLiveRow(current);
 }
 
@@ -772,6 +822,11 @@ function renderTransport() {
   var onBlack = !!(live && live.black);
   black.classList.toggle("is-on", onBlack);
   black.setAttribute("aria-pressed", onBlack ? "true" : "false");
+  var hidden = !!(live && live.clear_text);
+  document.getElementById("more-btn").classList.toggle("is-on", hidden);
+  var clear = document.getElementById("clear-text");
+  clear.classList.toggle("is-on", hidden);
+  clear.setAttribute("aria-pressed", hidden ? "true" : "false");
   var running = !!(live && live.auto_running);
   auto.classList.toggle("is-on", running);
   auto.setAttribute("aria-pressed", running ? "true" : "false");
@@ -896,7 +951,21 @@ function isWhole(value) {
   return typeof value === "number" && isFinite(value) && Math.floor(value) === value;
 }
 
+function openMore() {
+  closeSheet();
+  closeMenu();
+  document.getElementById("more").hidden = false;
+  document.getElementById("more-btn").setAttribute("aria-expanded", "true");
+}
+
+function closeMore() {
+  document.getElementById("more").hidden = true;
+  var button = document.getElementById("more-btn");
+  if (button) button.setAttribute("aria-expanded", "false");
+}
+
 function openMenu() {
+  closeMore();
   closeSheet();
   document.getElementById("menu").hidden = false;
   document.getElementById("menu-btn").setAttribute("aria-expanded", "true");
@@ -911,6 +980,7 @@ function closeMenu() {
 
 function openSheet() {
   closeMenu();
+  closeMore();
   document.getElementById("sheet").hidden = false;
   document.getElementById("songs-btn").setAttribute("aria-expanded", "true");
   renderOrder();
@@ -1002,6 +1072,21 @@ document.getElementById("next").addEventListener("click", function () {
 document.getElementById("black").addEventListener("click", function () {
   send({ command: "black" }, false);
 });
+document.getElementById("more-btn").addEventListener("click", openMore);
+document.getElementById("more-close").addEventListener("click", closeMore);
+document.getElementById("more-backdrop").addEventListener("click", closeMore);
+document.getElementById("clear-text").addEventListener("click", function () {
+  closeMore();
+  send({ command: "clear_text" }, false);
+});
+document.getElementById("stop-announcements").addEventListener("click", function () {
+  closeMore();
+  send({ command: "stop_announcements" }, false);
+});
+document.getElementById("awake-ok").addEventListener("click", readAwakeHint);
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState === "visible" && !document.getElementById("remote").hidden) keepAwake();
+});
 document.getElementById("play-pause").addEventListener("click", function () {
   send({ command: "play_pause" }, true);
 });
@@ -1038,6 +1123,7 @@ document.getElementById("sheet").addEventListener("click", function (event) {
 document.addEventListener("keydown", function (event) {
   if (event.key !== "Escape") return;
   if (!document.getElementById("menu").hidden) closeMenu();
+  else if (!document.getElementById("more").hidden) closeMore();
   else if (!document.getElementById("sheet").hidden) closeSheet();
 });
 

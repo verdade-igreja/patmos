@@ -28,6 +28,8 @@
   --black-text: #ffb37a;
   --black-border: #5a3a22;
   --emphasis: #e2b340;
+  --live: #ffc43d;
+  --live-bg: #3d2a00;
   --warm-fill: #3a2c22;
   --live-dot: #3ddc97;
   --font: Inter, sans-serif;
@@ -234,9 +236,32 @@ button:focus-visible, input:focus-visible {
 }
 
 .row.is-live {
-  background: var(--accent-bg);
+  background: var(--live-bg);
   color: var(--text);
-  border-left-color: var(--accent);
+  border-color: var(--live);
+}
+
+/* The mark sits on the top edge, so a row is as tall with it as without. */
+.row { position: relative; }
+
+.row[data-mark]:not([data-mark=""])::after {
+  content: attr(data-mark);
+  position: absolute;
+  top: -8px;
+  right: 8px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--card);
+  border: 1px solid var(--control-border);
+  color: var(--text);
+}
+
+.row.is-live[data-mark]::after {
+  background: var(--live);
+  border-color: var(--live);
+  color: var(--on-accent);
 }
 
 .empty {
@@ -301,9 +326,9 @@ footer {
 }
 
 .chip.is-current {
-  background: var(--accent-bg);
-  border-color: var(--accent);
-  color: var(--accent-light);
+  background: var(--live-bg);
+  border-color: var(--live);
+  color: var(--live);
 }
 
 .tool-row, .primary-row {
@@ -327,6 +352,24 @@ footer {
   border-color: var(--accent);
   color: var(--on-accent);
 }
+
+#more-btn.is-on, #clear-text.is-on {
+  border-color: var(--accent);
+  color: var(--accent-light);
+}
+
+#awake {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+#awake p { margin: 0; flex: 1; }
 
 #black.is-on {
   background: var(--warm-fill);
@@ -431,7 +474,7 @@ footer {
   font-size: 16px;
 }
 
-#menu, #sheet {
+#menu, #more, #sheet {
   position: fixed;
   inset: 0;
   z-index: 5;
@@ -496,7 +539,8 @@ footer {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-.sheet-head, .sheet-search { padding: 8px 12px 0; }
+.sheet-head { padding: 8px 12px 0; }
+.sheet-search { margin: 0 0 8px; }
 .sheet-head { min-height: var(--hit); display: flex; align-items: center; }
 
 .sheet-scroll {
@@ -535,8 +579,8 @@ footer {
 .order-item.is-static { opacity: 0.7; }
 
 .order-item.is-live {
-  background: var(--accent-bg);
-  border-left-color: var(--accent);
+  background: var(--live-bg);
+  border-color: var(--live);
 }
 
 .song-title, .song-meta { display: block; }

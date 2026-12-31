@@ -20,7 +20,7 @@ use patmos_library::{
 
 use super::fundo_search::colours_of_recipe;
 use super::imports::{After, Batch};
-use super::library_items::{Entry, Kind, Query, find};
+use super::library_items::{Entry, Kind, Order, Query, find};
 use super::song_detail::EditorRequest;
 use super::view::{self, RunLibrary, Topic};
 use super::{PatmosApp, Swatch, library_notice, lock_library};
@@ -86,6 +86,8 @@ pub(in crate::app) struct LibraryPanel {
     naming: Option<String>,
     /// Mídia: Tudo (0), Imagens (1) or Vídeos (2).
     filter: usize,
+    /// "Tudo" stands by name.
+    by_name: bool,
     /// Mídia: the collection shown, by its index in `playlists`; `None` is all the media.
     collection: Option<usize>,
     /// The library topic on screen, so opening another one starts clean.
@@ -151,6 +153,7 @@ pub(in crate::app) struct LibraryData {
     total: usize,
     collection: Option<usize>,
     filter: usize,
+    by_name: bool,
     naming: Option<String>,
     search: String,
     marked: usize,
@@ -253,6 +256,7 @@ impl LibraryData {
             total: self.total,
             collection: self.collection,
             filter: self.filter,
+            by_name: self.by_name,
             naming: self.naming.as_deref(),
             marked: self.marked,
             locked: self.locked,
@@ -469,6 +473,7 @@ impl PatmosApp {
             .collect();
         let total = self.media.len();
         let (collection, filter, naming) = (panel.collection, panel.filter, panel.naming.clone());
+        let by_name = panel.by_name;
         let picked_len = panel.picked.len();
         let one_pick = matches!(
             panel.picked.as_slice(),
@@ -537,6 +542,7 @@ impl PatmosApp {
             total,
             collection,
             filter,
+            by_name,
             naming,
             search: self.search.clone(),
             marked,
@@ -665,6 +671,7 @@ impl PatmosApp {
                     self.floating.open_topic(topic_of(kind));
                 }
                 Intent::Plain => self.library_plain(ctx),
+                Intent::ByName(by_name) => self.library_panel.by_name = by_name,
                 Intent::Filter(filter) => {
                     self.library_panel.filter = filter.min(2);
                     self.library_panel.picked.clear();
@@ -867,7 +874,7 @@ impl PatmosApp {
         let key = ListKey {
             kind: RunLibrary::All,
             search: self.search.clone(),
-            filter: 0,
+            filter: usize::from(self.library_panel.by_name),
             collection: None,
             data: (
                 self.song_search.serial(),
@@ -913,6 +920,11 @@ impl PatmosApp {
         let decks = &self.library_panel.decks;
         let query = Query {
             text: self.search.clone(),
+            order: if self.library_panel.by_name {
+                Order::Name
+            } else {
+                Order::Recent
+            },
             ..Query::default()
         };
         find(&entries, &query, &found_songs)
@@ -2987,6 +2999,15 @@ mod tests {
         send(&mut app, of(RunLibrary::Songs, Gesture::Click(song)));
         send(&mut app, of(RunLibrary::Media, Gesture::Range(a.0)));
         assert_eq!(on(&mut app).len(), 3, "{:?}", on(&mut app));
+
+        send(&mut app, view::LibraryIntent::ByName(true));
+        let data = app.library_data(&ctx).unwrap();
+        assert_eq!(
+            data.listed[1].kind,
+            RunLibrary::Announcements,
+            "by name alone: a.png, then Almoço, and not the two files first"
+        );
+        send(&mut app, view::LibraryIntent::ByName(false));
 
         // Typing filters every tab, chooses the first, and a tab keeps the text.
         send(&mut app, view::LibraryIntent::Search("almoco".into()));

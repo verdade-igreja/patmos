@@ -88,6 +88,8 @@ pub(crate) struct BarState<'a> {
     pub auto_running: bool,
     pub auto_mark: AutoMark,
     pub recording: bool,
+    /// Ctrl/Cmd + → has an item to open. Próximo shows that key when it has nowhere to go.
+    pub next_item: bool,
     pub black: bool,
     pub hide_text: bool,
     pub hide_background: bool,
@@ -1000,6 +1002,9 @@ pub(super) fn show_steps(
     } else {
         (STEP_KEY_PREVIOUS, STEP_KEY_NEXT)
     };
+    // On the last slide Próximo stops; its cap says how to go on.
+    let on = state.next_item && !flags.next && !state.recording && state.kind != Kind::Nothing;
+    let next_key = if on { NEXT_ITEM_KEY } else { next_key };
     for (at, width, label, key, enabled, intent) in [
         (
             previous,
@@ -1019,7 +1024,12 @@ pub(super) fn show_steps(
         ),
     ] {
         let mut child = patmos_kit::place(ui, at, label);
-        let tip = step_tip(tr, state, intent == Intent::NextSlide, enabled);
+        let next = intent == Intent::NextSlide;
+        let tip = if next && on {
+            tr.t_args("why-last-slide-next", &[("key", NEXT_ITEM_KEY.to_owned())])
+        } else {
+            step_tip(tr, state, next, enabled)
+        };
         let pressed = patmos_kit::Button::new(&tr.t(label))
             .tip(&tip)
             .why(&tip)
@@ -1034,6 +1044,13 @@ pub(super) fn show_steps(
         out.placed.push(pressed.rect);
     }
 }
+
+/// The key that opens the next run-order item, as the bar and the live rows write it.
+pub(crate) const NEXT_ITEM_KEY: &str = if cfg!(target_os = "macos") {
+    "⌘ →"
+} else {
+    "Ctrl →"
+};
 
 /// The tip of the bottom command at `index`: what it does, or why it is dimmed.
 fn key_tip(tr: &Tr, state: &BarState<'_>, index: usize, enabled: bool) -> String {
@@ -1698,6 +1715,7 @@ mod tests {
             auto_running: false,
             auto_mark: AutoMark::Off,
             recording: false,
+            next_item: false,
             black: false,
             hide_text: false,
             hide_background: false,

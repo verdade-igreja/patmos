@@ -1107,6 +1107,11 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::ToggleProjection if !blocked && !recording_open => {
                         self.toggle_projection();
                     }
+                    keys::KeyAction::OpenItem { forward }
+                        if !blocked && self.recording.is_none() =>
+                    {
+                        self.open_step(forward, ui.ctx());
+                    }
                     keys::KeyAction::SelectAll if !blocked && !recording_open => {
                         self.select_all_media();
                     }
@@ -1379,6 +1384,7 @@ impl PatmosApp {
                 auto_running,
                 auto_mark,
                 recording: self.recording.is_some(),
+                next_item: self.item_step(true).is_some(),
                 black: with_shared(&self.shared, |shared| shared::output_blacked(shared)),
                 hide_text: clear.text,
                 hide_background: clear.background,
@@ -1802,7 +1808,12 @@ impl PatmosApp {
                         Some(Position::Row(index)) => Some((index, self.tr.t("song-next-tag"))),
                         _ => None,
                     },
-                    end: next.is_none().then(|| self.tr.t("song-end")),
+                    end: next.is_none().then(|| match self.item_step(true) {
+                        Some(_) => self
+                            .tr
+                            .t_args("song-end-next", &[("key", view::NEXT_ITEM_KEY.to_owned())]),
+                        None => self.tr.t("song-end"),
+                    }),
                     clickable: true,
                 })
             }
@@ -2976,6 +2987,41 @@ impl PatmosApp {
         }
     }
     /// The selected run-order item, when the selection is one.
+    /// The item Ctrl/Cmd + → (or ←) opens: the nearest one after (or before) the open item,
+    /// or the live one with nothing open. Section headers and announcements are passed over.
+    fn item_step(&self, forward: bool) -> Option<ItemId> {
+        let from = self
+            .selection_item()
+            .or(self.live)
+            .and_then(|id| self.items.iter().position(|item| item.id() == id));
+        let wanted =
+            |item: &&RunItem| !matches!(item, RunItem::Section(_) | RunItem::Announcement(_));
+        match (from, forward) {
+            (Some(at), true) => self.items.iter().skip(at + 1).find(wanted),
+            (Some(at), false) => self.items.iter().take(at).rev().find(wanted),
+            (None, true) => self.items.iter().find(wanted),
+            (None, false) => None,
+        }
+        .map(RunItem::id)
+    }
+
+    /// Opens that item with its first slide chosen. Nothing changes on the wall: Enter does.
+    fn open_step(&mut self, forward: bool, ctx: &egui::Context) {
+        let Some(id) = self.item_step(forward) else {
+            return;
+        };
+        if !self.settle_slide_edit(ctx) {
+            return;
+        }
+        self.select_item(id);
+        if self.selected_deck().is_some() {
+            self.pick_deck_slide(0, patmos_core::Gesture::Click(0));
+        }
+        self.preview_row(0);
+        view::reveal_run_row(ctx, id.0);
+        ctx.request_repaint();
+    }
+
     pub(in crate::app) fn selection_item(&self) -> Option<ItemId> {
         match self.selection {
             Some(Selection::Item(id)) => Some(id),

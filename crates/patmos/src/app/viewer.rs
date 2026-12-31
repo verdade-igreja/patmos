@@ -618,7 +618,11 @@ impl super::PatmosApp {
         })
     }
 
-    fn pick_deck_slide(&mut self, index: usize, gesture: patmos_core::Gesture<usize>) {
+    pub(in crate::app) fn pick_deck_slide(
+        &mut self,
+        index: usize,
+        gesture: patmos_core::Gesture<usize>,
+    ) {
         let Some(item_id) = self.selection_item() else {
             return;
         };

@@ -167,7 +167,7 @@ pub(crate) use text_models::{
 #[cfg(target_os = "macos")]
 pub(crate) use top_bar::menu_defs;
 pub(crate) use top_bar::{
-    AutoMark, BarState, Intent, Kind, LIGHTS_W, Motion, Tick, Wired, tick_on,
+    AutoMark, BarState, Intent, Kind, LIGHTS_W, Motion, NEXT_ITEM_KEY, Tick, Wired, tick_on,
 };
 pub(crate) use transport::{
     Intent as VideoIntent, Selected as VideoSelected, State as VideoState, Target as VideoTarget,

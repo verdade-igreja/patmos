@@ -473,6 +473,7 @@ pub(super) fn draw_with(
             auto_running: !matches!(extra.auto, AutoMark::Off),
             auto_mark: extra.auto,
             recording: false,
+            next_item: false,
             black: extra.black,
             hide_text: extra.hide_text,
             hide_background: extra.hide_background,

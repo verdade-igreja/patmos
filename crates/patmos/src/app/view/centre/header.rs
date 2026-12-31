@@ -1309,6 +1309,7 @@ mod tests {
                 auto_running: false,
                 auto_mark: super::super::super::top_bar::AutoMark::Off,
                 recording: false,
+                next_item: false,
                 black: false,
                 hide_text: false,
                 hide_background: false,

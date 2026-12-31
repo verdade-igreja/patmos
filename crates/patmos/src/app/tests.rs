@@ -6576,3 +6576,93 @@ fn the_arrows_in_the_slides_change_nothing_on_air_and_enter_does() {
         assert!(after.is_some() && after != before, "one click {one_click}");
     }
 }
+
+/// 15-ux/12: Ctrl/Cmd + → opens the next item from a song, a deck and a video, passes over a
+/// section header, stops at the end, and changes nothing on the wall.
+#[test]
+fn the_next_item_opens_from_the_keyboard_and_never_goes_on_air_by_itself() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let picture = dir.path().join("a.png");
+    image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
+        .save(&picture)
+        .expect("png");
+    let clip = dir.path().join("clip.mp4");
+    std::fs::write(&clip, b"not-a-real-video").expect("video");
+    let mut library = patmos_library::Library::open_in_memory().expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let event = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = event.library;
+    let event = event.event.id;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let picture = library.import_media(&picture).expect("picture");
+    let clip = library.import_media(&clip).expect("clip");
+    let first = library.add_item(event, song).expect("song item");
+    library
+        .add_section(event, "Palavra", None)
+        .expect("section");
+    let deck = library
+        .add_deck_item(event, "Fotos", &[picture])
+        .expect("deck");
+    let video = library.add_video_item(event, clip).expect("video item");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    app.select_item(first);
+    app.go_live(first, 0, &ctx);
+    let wall = |app: &super::PatmosApp| {
+        super::shared::with_shared(&app.shared, |shared| (app.live, shared.fade.to.clone()))
+    };
+    let before = wall(&app);
+    for (forward, open) in [
+        (true, deck),
+        (true, video),
+        (true, video),
+        (false, deck),
+        (false, first),
+        (false, first),
+    ] {
+        let key = if forward {
+            egui::Key::ArrowRight
+        } else {
+            egui::Key::ArrowLeft
+        };
+        let mut actions = Vec::new();
+        ctx.run_ui(
+            egui::RawInput {
+                events: vec![
+                    egui::Event::ModifiersChanged(egui::Modifiers::COMMAND),
+                    egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::COMMAND,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ui| actions.extend(super::keys::take_commands(ui, true, false)),
+        )
+        .drop_without_applying_deltas();
+        // Let go, or egui reads the next press of the same arrow as a repeat.
+        ctx.run_ui(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: false,
+                    repeat: false,
+                    modifiers: egui::Modifiers::COMMAND,
+                }],
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .drop_without_applying_deltas();
+        assert_eq!(actions, vec![super::keys::KeyAction::OpenItem { forward }]);
+        app.open_step(forward, &ctx);
+        assert_eq!(app.selection_item(), Some(open), "forward {forward}");
+        assert_eq!(wall(&app), before, "the wall changed");
+    }
+}

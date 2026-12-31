@@ -1082,6 +1082,8 @@ song-live-tag = NO AR
 # The slide that the next step shows: a word and the key.
 song-next-tag = Próximo →
 song-end = Fim da música
+song-end-next = Fim da música · { $key } próximo item
+why-last-slide-next = Este é o último slide. { $key } abre o próximo item.
 song-slides-empty = Esta música não tem slides.
 song-slide-edit-tip = Corrigir o texto deste slide
 song-slide-edit = Editar texto

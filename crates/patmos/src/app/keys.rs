@@ -36,6 +36,10 @@ pub(in crate::app) enum KeyAction {
     /// F7: shows the output window, or hides it. It needs no live item. A song and a video
     /// both take it. Hiding leaves the roteiro and the live picture where they are.
     ToggleProjection,
+    /// Ctrl/Cmd + → and ←: opens the next or the previous run-order item, not on air.
+    OpenItem {
+        forward: bool,
+    },
     /// Ctrl/Cmd+A on the open media list. Left to a text field when one is focused.
     SelectAll,
     /// Enter on a centre card: select it, or put it on air (`view::on_air`).
@@ -307,6 +311,23 @@ pub(in crate::app) fn take_commands(
         && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A))
     {
         actions.push(KeyAction::SelectAll);
+    }
+    // Before the slide keys, which would otherwise read these arrows as their own.
+    if enabled && !text_focused {
+        for (key, forward) in [(egui::Key::ArrowRight, true), (egui::Key::ArrowLeft, false)] {
+            let pressed = ui.input(|input| {
+                input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Key { key: pressed, pressed: true, repeat: false, modifiers, .. }
+                            if *pressed == key && modifiers.command && !modifiers.alt && !modifiers.shift
+                    )
+                })
+            });
+            if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, key)) && pressed {
+                actions.push(KeyAction::OpenItem { forward });
+            }
+        }
     }
     // egui would move the focus with an arrow that changes the slide.
     let across = [egui::Key::ArrowLeft, egui::Key::ArrowRight];

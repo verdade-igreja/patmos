@@ -1077,6 +1077,8 @@ song-live-tag = ON AIR
 # The slide that the next step shows: a word and the key.
 song-next-tag = Next →
 song-end = End of the song
+song-end-next = End of song · { $key } next item
+why-last-slide-next = This is the last slide. { $key } opens the next item.
 song-slides-empty = This song has no slides.
 song-slide-edit-tip = Correct this slide's text
 song-slide-edit = Edit text

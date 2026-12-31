@@ -349,6 +349,7 @@ fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
         auto_running: false,
         auto_mark: AutoMark::Off,
         recording: false,
+        next_item: false,
         black: false,
         hide_text: false,
         hide_background: false,

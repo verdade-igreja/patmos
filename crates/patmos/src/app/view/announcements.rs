@@ -38,6 +38,10 @@ pub(crate) struct Edit<'a> {
     pub motion: AnnounceMotion,
     /// `None`: until stopped. A value that is not 10, 30 or 60 paints no duration cell.
     pub secs: Option<u32>,
+    /// This announcement is on air: the foot offers to take it off.
+    pub on_air: bool,
+    /// The text field takes the keyboard this frame.
+    pub focus_text: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -196,6 +200,7 @@ pub(super) fn editor(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, edit: &
         edit.name,
         Control::Name,
         Intent::Name,
+        false,
         &mut out,
     );
     let text_rect =
@@ -212,6 +217,7 @@ pub(super) fn editor(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, edit: &
         edit.text,
         Control::Text,
         Intent::Text,
+        edit.focus_text,
         &mut out,
     );
 
@@ -374,6 +380,7 @@ fn line_field(
     value: &str,
     control: Control,
     intent: fn(String) -> Intent,
+    focus: bool,
     out: &mut Out,
 ) {
     let mut text = value.to_owned();
@@ -402,7 +409,7 @@ fn line_field(
                     width: area.width() / m.scale,
                     password: false,
                     number: false,
-                    focus: false,
+                    focus,
                     select_all: false,
                     invalid,
                 },
@@ -529,6 +536,8 @@ mod tests {
             pos: AnnouncePos::Bottom,
             motion: AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         }
     }
 
@@ -664,6 +673,8 @@ mod tests {
             pos: AnnouncePos::Top,
             motion: AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         let _ = render(&ctx, &tr(), &state, Vec::new());
         let out = render(&ctx, &tr(), &state, Vec::new());

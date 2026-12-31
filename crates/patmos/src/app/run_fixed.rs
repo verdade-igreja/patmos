@@ -74,12 +74,12 @@ impl PatmosApp {
         match added {
             Ok(id) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 Some(id)
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 None
             }
         }
@@ -105,12 +105,12 @@ impl PatmosApp {
                 // The notice for it is written here, not found by comparing.
                 self.fixed_check = false;
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 true
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -159,13 +159,13 @@ impl PatmosApp {
         match placed {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.run_reveal = Some(id);
             }
             Err(err) => {
                 self.forget_run();
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }
@@ -221,11 +221,13 @@ impl PatmosApp {
         }
         // The step's own notice keeps its "Desfazer".
         let offered = self.undo_offer.is_some() && self.notice == self.undo_notice;
-        let notice = self.notice.clone().unwrap_or_default();
-        self.notice = Some(self.with_locked(notice, &locked));
-        if offered {
-            self.undo_notice = self.notice.clone();
+        let offer = offered.then(|| self.undo_notice.clone()).flatten();
+        let said = self.with_locked(offer.clone().unwrap_or_default(), &locked);
+        if let Some(old) = offer {
+            self.notice.retract(&old);
+            self.undo_notice = Some(said.clone());
         }
+        self.notice.info(said);
     }
 }
 

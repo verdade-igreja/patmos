@@ -1,6 +1,6 @@
 # 36 Plain words in the fundo editor
 
-Status: open
+Status: built
 Priority: P3
 Size: S
 Blocked by: none
@@ -22,3 +22,11 @@ Design: none needed; words, behaviour or an existing widget
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- The renames as asked. In English: Intensity, Pattern, Tap the beat, Beats per loop, Smooth gradient, "loops in 16 s".
+- Also: "Matiz" is now "Girar cores" (Shift colours) and "Velocidade ×" is "Rapidez" (Pace).
+- "BPM" stays: it is what musicians say, and its tooltip explains it.
+- Each slider, the movement picker, BPM, beats and "Bater o ritmo" have a one-line tooltip. Buttons with a plain label (Modelos, Sortear, Salvar) have none.
+- Checked on the three tabs at 1920x1080 and 1280x680; tooltips show only on hover and are not in the screenshots.

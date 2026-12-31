@@ -4,13 +4,15 @@
 //! clicks: a tile (it goes live), a colour, "Usar agora". Every rectangle comes from the
 //! panel's size alone: a disabled control keeps its place, and the grid scrolls.
 
-use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+};
 use patmos_kit::{
     Button, Card, ChoiceGrid, ChoiceIntent, ColourPicker, ColourPickerIntent, Confirm,
     ConfirmIntent, Cut, Field, Icon, IconButton, Metrics, Prompt, SegmentIntent, Segmented, Select,
     SelectIntent, Size, SliderRow, SliderRowIntent, SliderScale, SwatchIntent, Swatches, Switch,
-    TextInput, TextIntent, TextRole, ThemeExt, Variant, Width, choice_grid, colour_picker, place,
-    radius, size, slider_row, space,
+    TextInput, TextIntent, TextRole, ThemeExt, TooltipExt, Variant, Width, choice_grid,
+    colour_picker, place, radius, size, slider_row, space,
 };
 
 use super::super::template_editor::{fit_aspect, output_aspect};
@@ -70,16 +72,19 @@ pub(crate) const PILL_W: f32 = 64.0;
 pub(crate) const PILL_H: f32 = 18.0;
 /// The quick panel.
 pub(crate) const EDIT_W: f32 = 380.0;
+/// The place of "Favoritos" among the filters.
+pub(crate) const FAVOURITES: usize = 1;
 /// The editor's right column of tabs and controls.
 pub(crate) const COL_W: f32 = 420.0;
 /// Label of a slider row and of BPM.
-const LABEL_W: f32 = 96.0;
+const BPM_LABEL_W: f32 = 36.0;
+const BEATS_LABEL_W: f32 = 108.0;
 /// Previous / next beside the movement select.
 const ARROW: f32 = size::CONTROL;
 /// BPM and beats fields, and "Tap = 1".
 const BPM_W: f32 = 64.0;
 const BEATS_W: f32 = 56.0;
-const TAP_W: f32 = 96.0;
+const TAP_W: f32 = 104.0;
 /// Modelos… and Sortear.
 const MODELOS_W: f32 = 128.0;
 const SORTEAR_W: f32 = 112.0;
@@ -279,7 +284,8 @@ pub(crate) struct PluginsIn {
     /// The editor picker, when "Outra…" is open there.
     pub picker: Option<PickerIn>,
     /// "Apagar" is asking: the look and its name.
-    pub delete: Option<(u64, String)>,
+    /// The look asked about, its name, and whether a song wears it.
+    pub delete: Option<(u64, String, bool)>,
     /// A tile whose menu is held open (the design screen); the app leaves it to the pointer.
     pub menu: Option<u64>,
 }
@@ -289,6 +295,77 @@ fn compact_quick_h(metrics: Metrics) -> f32 {
     metrics.px(size::ROW + 2.0 * (size::CAPTION_H + patmos_kit::SWATCH) + size::CONTROL + STATUS_H)
         + metrics.space(space::LG)
         + metrics.space(space::XL)
+}
+
+/// The column beside expanded Fundos: "Só favoritos" and the quick panel of the chosen look.
+pub(super) fn side_band_h(metrics: Metrics) -> f32 {
+    metrics.px(size::CONTROL) + compact_quick_h(metrics) + metrics.space(space::XL) * 2.0
+}
+
+pub(super) fn side(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    page: &PluginsIn,
+    out: &mut Out,
+) {
+    let theme = ui.theme();
+    ui.painter()
+        .rect_filled(rect, CornerRadius::ZERO, theme.surface.bg);
+    ui.painter().rect_filled(
+        Rect::from_min_size(rect.min, Vec2::new(1.0, rect.height())),
+        CornerRadius::ZERO,
+        theme.border.subtle,
+    );
+    let mut cut = Cut::new(rect.shrink(metrics.space(space::LG)));
+    let head = cut.top(metrics.px(size::CONTROL));
+    let favourites = page.filter == FAVOURITES;
+    let label = tr.t("fundo-only-favorites");
+    let mut at = place(ui, head, "fundo-favorites");
+    let switched = patmos_kit::switch(
+        &mut at,
+        metrics,
+        "fundo-favorites",
+        Switch {
+            label: &label,
+            on: favourites,
+            enabled: true,
+            width: head.width() / metrics.scale,
+        },
+    )
+    .intent
+    .is_some();
+    out.controls.push((Control::BackdropFilter, head));
+    if switched {
+        let filter = if favourites { 0 } else { FAVOURITES };
+        out.intents.push(Intent::BackdropFilter(filter));
+    }
+    let status = match &page.export {
+        ExportNote::Idle | ExportNote::Unavailable => None,
+        ExportNote::Running(percent) => Some(tr.t_args(
+            "plugins-export-running",
+            &[("percent", percent.to_string())],
+        )),
+        ExportNote::Done => Some(tr.t("plugins-export-done")),
+        ExportNote::Failed(id) => Some(tr.t(id)),
+    };
+    if let Some(line) = status {
+        let row = cut.top(metrics.px(STATUS_H));
+        let font = metrics.font(TextRole::Small);
+        let line = patmos_kit::ellipsize(ui, &line, font.clone(), row.width());
+        patmos_kit::paint_text(ui, row, &line, font, theme.text.muted, Align2::LEFT_CENTER);
+    }
+    let _ = cut.top(metrics.space(space::MD));
+    let rest = cut.rest();
+    let tall = rest.height() >= compact_quick_h(metrics) + rest.width() * 9.0 / 16.0;
+    let mut page_ui = Page {
+        metrics,
+        tr,
+        page,
+        out,
+    };
+    page_ui.quick(ui, rest, !tall);
 }
 
 pub(super) fn body(
@@ -1958,7 +2035,9 @@ impl Page<'_> {
             Intent::BackdropBrightness,
         );
         let _ = col.top(metrics.space(space::SM));
-        let speed_text = seconds_text(editor.loop_seconds);
+        let loops =
+            |seconds: f32| tr.t_args("fundo-speed-value", &[("time", seconds_text(seconds))]);
+        let speed_text = loops(editor.loop_seconds);
         let speed_label = tr.t("fundo-speed");
         self.slider(
             ui,
@@ -1974,7 +2053,7 @@ impl Page<'_> {
                 default: SPEED_DEFAULT,
                 scale: SliderScale::Logarithmic,
                 text: &speed_text,
-                widest: "120 s",
+                widest: &loops(120.0),
                 enabled: true,
                 width: column_w,
             },
@@ -2115,6 +2194,7 @@ impl Page<'_> {
                 .selected(Some(scene))
                 .width(Width::Fixed(select_w)),
         );
+        self.tip(ui, picked.rect, scene_control);
         self.out.controls.push((scene_control, picked.rect));
         if let Some(SelectIntent::Pick(scene)) = picked.intent {
             self.out
@@ -2141,7 +2221,7 @@ impl Page<'_> {
         let metrics = self.metrics;
         let tr = self.tr;
         let theme = ui.theme();
-        let label = Rect::from_min_size(row.min, Vec2::new(metrics.px(LABEL_W), row.height()));
+        let label = Rect::from_min_size(row.min, Vec2::new(metrics.px(BPM_LABEL_W), row.height()));
         patmos_kit::paint_text(
             ui,
             label,
@@ -2173,6 +2253,7 @@ impl Page<'_> {
                 invalid: false,
             },
         );
+        self.tip(ui, label.union(bpm), Control::BackdropBpm);
         self.out.controls.push((Control::BackdropBpm, bpm));
         match bpm_shown.intent {
             Some(TextIntent::Changed) => self.out.intents.push(Intent::BackdropBpm(bpm_text)),
@@ -2181,7 +2262,7 @@ impl Page<'_> {
         }
         let beats_label = Rect::from_min_size(
             Pos2::new(bpm.right() + metrics.space(space::SM), row.top()),
-            Vec2::new(metrics.px(LABEL_W), row.height()),
+            Vec2::new(metrics.px(BEATS_LABEL_W), row.height()),
         );
         patmos_kit::paint_text(
             ui,
@@ -2214,6 +2295,7 @@ impl Page<'_> {
                 invalid: false,
             },
         );
+        self.tip(ui, beats_label.union(beats), Control::BackdropBeats);
         self.out.controls.push((Control::BackdropBeats, beats));
         match beats_shown.intent {
             Some(TextIntent::Changed) => self.out.intents.push(Intent::BackdropBeats(beats_text)),
@@ -2233,6 +2315,7 @@ impl Page<'_> {
             TAP_W,
             Intent::BackdropTap,
         );
+        self.tip(ui, tap, Control::BackdropTap);
     }
 
     fn slider(
@@ -2245,10 +2328,38 @@ impl Page<'_> {
     ) {
         let mut at = place(ui, row, control);
         let shown = slider_row(&mut at, self.metrics, control, slider);
+        self.tip(ui, shown.rect, control);
         self.out.controls.push((control, shown.rect));
         if let Some(SliderRowIntent::Set(value)) = shown.intent {
             self.out.intents.push(intent(value));
         }
+    }
+
+    /// One line about what the eye will see, over the whole control.
+    fn tip(&self, ui: &mut egui::Ui, rect: Rect, control: Control) {
+        let id = match control {
+            Control::BackdropMovement(0) | Control::BackdropLayerScene => "fundo-tip-movement",
+            Control::BackdropBrightness => "fundo-tip-brightness",
+            Control::BackdropSpeed => "fundo-tip-speed",
+            Control::BackdropBpm => "fundo-tip-bpm",
+            Control::BackdropBeats => "fundo-tip-beats",
+            Control::BackdropTap => "fundo-tip-tap",
+            Control::BackdropVignette => "fundo-tip-vignette",
+            Control::BackdropGrain => "fundo-tip-dither",
+            Control::BackdropLayerAmount => "fundo-tip-strength",
+            Control::BackdropLayerZoom => "fundo-tip-zoom",
+            Control::BackdropLayerSeed => "fundo-tip-variation",
+            Control::BackdropLayerHue => "fundo-tip-hue",
+            Control::BackdropLayerSat => "fundo-tip-saturation",
+            Control::BackdropLayerSpeed => "fundo-tip-layer-speed",
+            _ => return,
+        };
+        ui.interact(
+            rect,
+            egui::Id::unique(("fundo-tip", control)),
+            Sense::hover(),
+        )
+        .tooltip(self.tr.t(id));
     }
 
     fn bottom_row(&mut self, ui: &mut egui::Ui, actions: Rect, editor: &EditorIn) {
@@ -2519,9 +2630,14 @@ impl Page<'_> {
                 None => {}
             }
         }
-        if let Some((_, name)) = &page.delete {
+        if let Some((_, name, worn)) = &page.delete {
             let title = tr.t("fundo-delete-title");
-            let body = tr.t_args("fundo-delete-body", &[("name", name.clone())]);
+            let key = if *worn {
+                "fundo-delete-used"
+            } else {
+                "fundo-delete-body"
+            };
+            let body = tr.t_args(key, &[("name", name.clone())]);
             let yes = tr.t("fundo-menu-delete");
             let no = tr.t("fundo-cancel");
             let response = patmos_kit::confirm(

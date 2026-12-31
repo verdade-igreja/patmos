@@ -59,7 +59,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
 pub(super) fn emet_page(state: &str, en: bool) -> view::EmetIn {
     let draft = emet(state, en);
     view::EmetIn {
-        compare: Vec::new(),
         connection: match draft.connection {
             Connection::Not { address, key, busy } => view::EmetConnection::Not {
                 address,
@@ -72,16 +71,6 @@ pub(super) fn emet_page(state: &str, en: bool) -> view::EmetIn {
             },
             Connection::Yes { church, host } => view::EmetConnection::Yes { church, host },
         },
-        services: draft
-            .services
-            .into_iter()
-            .map(|service| view::EmetService {
-                name: service.name,
-                when: service.when,
-                next: service.next,
-            })
-            .collect(),
-        chosen: draft.chosen,
         status: match draft.status {
             Status::None => view::EmetLine::None,
             Status::Quiet(text) => view::EmetLine::Quiet(text),

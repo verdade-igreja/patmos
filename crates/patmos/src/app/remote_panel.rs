@@ -758,7 +758,7 @@ impl PatmosApp {
                 self.remote.obs_token = Some(token);
                 self.remote.obs_id = Some(id);
             }
-            Err(err) => self.notice = Some(super::library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(super::library_notice(&self.tr, &err)),
         }
     }
 
@@ -782,7 +782,7 @@ impl PatmosApp {
             self.remote.enabled = false;
             self.write_setting(SETTING_ENABLED, "0");
             log::error!("remote failed to start: {err}");
-            self.notice = Some({
+            self.notice.problem({
                 log::warn!("remote: {err}");
                 self.tr.t("remote-bind-failed")
             });
@@ -855,7 +855,7 @@ impl PatmosApp {
 
     pub(super) fn write_setting(&mut self, key: &str, value: &str) {
         if let Err(err) = lock_library(&self.library).set_setting(key, value) {
-            self.notice = Some(super::library_notice(&self.tr, &err));
+            self.notice.problem(super::library_notice(&self.tr, &err));
         }
     }
 
@@ -877,7 +877,7 @@ impl PatmosApp {
 
     fn revoke_paired(&mut self, id: RemoteId) {
         if let Err(err) = lock_library(&self.library).revoke_remote(id) {
-            self.notice = Some(super::library_notice(&self.tr, &err));
+            self.notice.problem(super::library_notice(&self.tr, &err));
             return;
         }
         self.remote.paired.retain(|remote| remote.id != id);
@@ -963,7 +963,7 @@ impl PatmosApp {
                     }
                     // A video has no row. `go_live` opens it from the start.
                     self.go_live(id, 0, ctx);
-                } else if self.items.iter().any(|item| item.id() == id)
+                } else if self.row_of(id).is_some()
                     && let Ok(row) = usize::try_from(row)
                 {
                     // A song uses the row. A deck uses it as the image index.
@@ -1023,7 +1023,7 @@ impl PatmosApp {
             })
             .unwrap_or_default();
         let video_media = self.live.and_then(|id| {
-            self.items.iter().find_map(|row| match row {
+            self.rows().find_map(|row| match row {
                 RunItem::Video(video) if video.id == id => self.remote_media(video.media),
                 _ => None,
             })
@@ -1221,7 +1221,7 @@ impl PatmosApp {
             Some(super::live::Live::Video { item, .. }) => Some(*item),
             _ => None,
         })?;
-        let row = self.items.iter().find(|row| row.id() == item).cloned();
+        let row = self.row_of(item).cloned();
         let title = row
             .and_then(|row| self.item_summary(&row))
             .map(|summary| summary.title)

@@ -268,7 +268,8 @@ impl super::PatmosApp {
                 RunItem::Deck(deck) => Some((deck.interval_ms, deck.looping)),
                 _ => None,
             });
-            data.own_background.push(own.is_some());
+            data.own_background
+                .push(own.is_some() || self.item_looks.contains_key(&id));
             data.encaixes.push(self.item_encaixe(item));
             data.video_ends.push(match item {
                 RunItem::Video(video) => Some(video.end),
@@ -355,7 +356,7 @@ impl super::PatmosApp {
         match result {
             // An empty label is ignored: Enter on a blank field does nothing.
             Ok(()) | Err(LibraryError::EmptyLabel) => {}
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
         self.reload_run_meta();
     }
@@ -433,7 +434,7 @@ impl super::PatmosApp {
                 RunIntent::RemoveMany(ids) => {
                     self.run_pick.ids = ids;
                     if self.run_locked {
-                        self.notice = Some(self.tr.t("run-locked-notice"));
+                        self.notice.info(self.tr.t("run-locked-notice"));
                     } else if self
                         .live
                         .is_some_and(|live| self.run_pick.ids.contains(&live.0))
@@ -448,7 +449,7 @@ impl super::PatmosApp {
                     if self.live == Some(id) {
                         self.run_pending = Some(RunPending::RemoveLive(id));
                     } else if self.run_locked {
-                        self.notice = Some(self.tr.t("run-locked-notice"));
+                        self.notice.info(self.tr.t("run-locked-notice"));
                     } else if super::run_fixed::fixed_of(&self.items, id) == Some(id) {
                         self.run_pending = Some(RunPending::RemoveFixed(id));
                     } else if !self.section_items(id).is_empty() {
@@ -552,14 +553,14 @@ impl super::PatmosApp {
                 },
                 RunIntent::Pin(id) => {
                     if self.run_locked {
-                        self.notice = Some(self.tr.t("run-locked-notice"));
+                        self.notice.info(self.tr.t("run-locked-notice"));
                     } else {
                         self.pin_section(ItemId(id));
                     }
                 }
                 RunIntent::Unpin(id) => {
                     if self.run_locked {
-                        self.notice = Some(self.tr.t("run-locked-notice"));
+                        self.notice.info(self.tr.t("run-locked-notice"));
                     } else {
                         self.unpin_section(ItemId(id));
                     }
@@ -596,7 +597,7 @@ impl super::PatmosApp {
             }
         };
         if let Err(err) = shown {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
     }
 
@@ -668,7 +669,7 @@ impl super::PatmosApp {
             return;
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
-            self.notice = Some({
+            self.notice.problem({
                 log::warn!("show in folder: {err}");
                 self.tr.t("show-in-folder-failed")
             });
@@ -680,7 +681,7 @@ impl super::PatmosApp {
         let set = lock_library(&self.library).set_event_locked(self.event.id, locked);
         match set {
             Ok(()) => self.run_locked = locked,
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -737,7 +738,7 @@ impl super::PatmosApp {
     fn overwrite_run_template(&mut self) {
         let done = lock_library(&self.library).overwrite_run_template(self.event.id);
         if let Err(err) = done {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
     }
 
@@ -749,14 +750,21 @@ impl super::PatmosApp {
         media: Option<patmos_library::MediaId>,
         ctx: &eframe::egui::Context,
     ) {
+        let had_look = self.item_looks.remove(&item).is_some();
+        if had_look {
+            self.wear_item_looks();
+        }
         if self.item_backgrounds.get(&item).copied() == media {
+            if had_look && self.live == Some(item) {
+                self.sync_background(ctx);
+            }
             return;
         }
         self.remember_run();
         let written = lock_library(&self.library).set_item_background(item, media);
         if let Err(err) = written {
             self.forget_run();
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         match media {
@@ -768,14 +776,49 @@ impl super::PatmosApp {
         }
     }
 
+    /// Gives an item a fundo animado look of its own. The wall changes only when that item is
+    /// on air.
+    pub(in crate::app) fn set_song_look(
+        &mut self,
+        item: ItemId,
+        look: u64,
+        ctx: &eframe::egui::Context,
+    ) {
+        if self.item_looks.get(&item) == Some(&look) || !self.backdrop.has_look(look) {
+            return;
+        }
+        self.set_song_background(item, None, ctx);
+        self.item_looks.insert(item, look);
+        self.wear_item_looks();
+        if self.live == Some(item) {
+            self.sync_background(ctx);
+        }
+    }
+
+    pub(in crate::app) fn wear_item_looks(&mut self) {
+        self.backdrop
+            .wear(self.item_looks.values().copied().collect());
+    }
+
+    /// A deleted look leaves the songs that wore it with the run order's background.
+    pub(in crate::app) fn drop_deleted_looks(&mut self, ctx: &eframe::egui::Context) {
+        let before = self.item_looks.len();
+        let backdrop = &self.backdrop;
+        self.item_looks.retain(|_, look| backdrop.has_look(*look));
+        if self.item_looks.len() != before {
+            self.wear_item_looks();
+            self.sync_background(ctx);
+        }
+    }
+
     fn after_run_change(&mut self, result: Result<(), LibraryError>) {
         match result {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 

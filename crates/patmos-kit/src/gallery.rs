@@ -1115,6 +1115,7 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
                 NoticeTone::Info
             },
             action: None,
+            count: None,
         };
         let text = NOTICE_TEXT.get(language);
         let warning = NOTICE_WARNING.get(language);
@@ -1150,6 +1151,7 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
                     close_label: DISMISS_LABEL.get(language),
                     tone: NoticeTone::Success,
                     action: Some(NOTICE_ACTION.get(language)),
+                    count: None,
                 },
             );
         });

@@ -26,8 +26,11 @@ const OUTLINE_OFFSETS: [(f32, f32); 8] = [
 
 /// The live lyrics background, when the Plugins page has it on.
 ///
-/// The painter, the destination, and an opacity that fades the picture toward black.
-pub(crate) type Generated<'a> = Option<&'a dyn Fn(&egui::Painter, egui::Rect, f32)>;
+/// The painter, the destination, the background's key, and an opacity that fades the picture
+/// toward black. It answers whether it painted: an item's own still is not covered, and an
+/// item's own look is painted from its key.
+pub(crate) type Generated<'a> =
+    Option<&'a dyn Fn(&egui::Painter, egui::Rect, BackgroundKey, f32) -> bool>;
 
 /// How a running crossfade is painted.
 ///
@@ -176,14 +179,12 @@ pub fn paint_fade<'tex>(
         return;
     }
     // The generated picture does not change with the still, so two lyric slides share it
-    // and only the line moves, whichever keys the stills had.
-    if generated.is_some()
-        && crate::backdrop::shows_lyrics(&fade.from)
-        && crate::backdrop::shows_lyrics(&fade.to)
+    // and only the line moves, whichever keys the stills had. An item's own picture is not
+    // covered by it, and dissolves like any other below.
+    if let Some(paint) = generated
+        && let Some(key) = covered_key(&fade.from).and(covered_key(&fade.to))
+        && paint(painter, rect, key, 1.0)
     {
-        if let Some(paint) = generated {
-            paint(painter, rect, 1.0);
-        }
         paint_text_legs(painter, rect, fade, progress, template_of);
         return;
     }
@@ -243,8 +244,19 @@ pub fn paint_fade<'tex>(
     );
 }
 
-/// The still, or the generated lyrics background when that plugin is on. A song's own still is
-/// never covered by it.
+/// The background's key of a lyric state whose picture the run order's generated layer
+/// would cover.
+fn covered_key(state: &OutputState) -> Option<BackgroundKey> {
+    match state {
+        OutputState::Show {
+            background: Some(key),
+            ..
+        } if !key.is_own() && crate::backdrop::shows_lyrics(state) => Some(*key),
+        _ => None,
+    }
+}
+
+/// The still, or the generated lyrics background when `generated` paints it instead.
 fn paint_show_background<'tex>(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -255,9 +267,8 @@ fn paint_show_background<'tex>(
     opacity: f32,
 ) {
     if let Some(paint) = generated
-        && !key.is_own()
+        && paint(painter, rect, key, opacity)
     {
-        paint(painter, rect, opacity);
         return;
     }
     if let Some(texture) = resolve(key) {
@@ -535,10 +546,24 @@ pub fn paint_slide(
     }
 
     let galley = layout_slide(painter, text, template, font_size, wrap);
+    paint_block(painter, rect, output, &galley, template, font_size, opacity);
+}
+
+/// The dim, the shadow, the outline and the letters of a laid out slide in `rect`, whose
+/// rounded size is `output`.
+fn paint_block(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    output: [u32; 2],
+    galley: &Arc<egui::text::Galley>,
+    template: &Template,
+    font_size: f32,
+    opacity: f32,
+) {
     if galley.is_empty() {
         return;
     }
-    let pos = place_text(rect, template, output, &galley);
+    let pos = place_text(rect, template, output, galley);
     if template.dim > 0.0 {
         painter.rect_filled(
             rect,
@@ -547,7 +572,7 @@ pub fn paint_slide(
         );
     }
     if let Some(shadow) = template.shadow {
-        paint_shadow(painter, pos, &galley, font_size, shadow, opacity);
+        paint_shadow(painter, pos, galley, font_size, shadow, opacity);
     }
     if let Some((width, color)) = template.outline
         && width > 0.0
@@ -558,13 +583,82 @@ pub fn paint_slide(
             paint_galley(
                 painter,
                 pos + egui::vec2(x * px, y * px),
-                &galley,
+                galley,
                 opacity,
                 Some(outline),
             );
         }
     }
-    paint_galley(painter, pos, &galley, opacity, None);
+    paint_galley(painter, pos, galley, opacity, None);
+}
+
+/// A small picture, in `rect`, of `text` on an output of `frame` pixels: the output's own
+/// lines and size, scaled. `rect` has the proportions of `frame`. Returns whether the text is
+/// too much for the look, so the output draws it smaller than the look says.
+pub(crate) fn paint_slide_scaled(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    text: &str,
+    template: &Template,
+    frame: [u32; 2],
+) -> bool {
+    if text.is_empty() || rect.width() <= 0.0 || rect.height() <= 0.0 || frame[1] == 0 {
+        return false;
+    }
+    let font_size = fitted_font_size(painter, text, template, frame);
+    let wrap = wrap_width(template, frame, font_size);
+    let Some(output) = rect_size(rect) else {
+        return false;
+    };
+    if font_size <= 0.0 || !font_size.is_finite() || wrap <= 0.0 {
+        return false;
+    }
+    // The layout the output window asks for: egui keeps it until the slide or the look change.
+    let full = layout_slide(painter, text, template, font_size, wrap);
+    let scale = rect.height() / frame[1] as f32;
+    let mut job = slide_job(text, template, font_size * scale, f32::INFINITY);
+    break_like(&mut job, &full);
+    let galley = painter.layout_job(job);
+    paint_block(
+        painter,
+        rect,
+        output,
+        &galley,
+        template,
+        font_size * scale,
+        1.0,
+    );
+    font_size < base_font_size(template, frame) - 0.01
+}
+
+/// Puts a line break in `job` wherever `full` wrapped, so it needs no wrapping of its own.
+fn break_like(job: &mut egui::text::LayoutJob, full: &egui::text::Galley) {
+    let mut chars = 0;
+    let mut wraps = Vec::new();
+    for (index, row) in full.rows.iter().enumerate() {
+        chars += row.glyphs.len();
+        if row.ends_with_newline {
+            chars += 1;
+        } else if index + 1 < full.rows.len() {
+            wraps.push(chars);
+        }
+    }
+    // From the last one, so the places before it stay where they were.
+    for at in wraps.into_iter().rev() {
+        let Some((byte, _)) = job.text.char_indices().nth(at) else {
+            continue;
+        };
+        job.text.insert(byte, '\n');
+        for section in &mut job.sections {
+            let range = &mut section.byte_range;
+            if range.start.0 >= byte {
+                range.start.0 += 1;
+            }
+            if range.end.0 >= byte {
+                range.end.0 += 1;
+            }
+        }
+    }
 }
 
 /// Font size [`paint_slide`] uses for `text` on an output of `output` pixels.
@@ -663,6 +757,10 @@ fn layout_slide(
     font_size: f32,
     wrap: f32,
 ) -> Arc<egui::text::Galley> {
+    painter.layout_job(slide_job(text, template, font_size, wrap))
+}
+
+fn slide_job(text: &str, template: &Template, font_size: f32, wrap: f32) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = wrap;
     job.halign = match template.align {
@@ -705,7 +803,7 @@ fn layout_slide(
             },
         );
     }
-    painter.layout_job(job)
+    job
 }
 
 /// Galley origin so the block sits in the text box. The galley's top is 0; a centred galley's
@@ -918,6 +1016,66 @@ mod tests {
     }
 
     #[test]
+    fn a_small_picture_breaks_its_lines_where_the_output_does() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let frame = [1920, 1080];
+        let rows = |galley: &egui::text::Galley| -> Vec<String> {
+            galley
+                .rows
+                .iter()
+                .map(|row| {
+                    let text: String = row.glyphs.iter().map(|glyph| glyph.chr).collect();
+                    text.trim().to_owned()
+                })
+                .collect()
+        };
+        let standard = patmos_core::Template::standard();
+        let mut wide = standard.clone();
+        wide.uppercase = true;
+        wide.align = patmos_core::Align::Left;
+        let mut narrow = standard.clone();
+        narrow.font = patmos_core::FontFamily::Serif;
+        narrow.wrap_chars = 14.0;
+        let long = "O vento abre a porta e a casa inteira fica em paz\n\
+                    Uma luz na mesa espera quem ainda vai chegar";
+        let mut seen_wrap = false;
+        let mut seen_shrunk = false;
+        for template in [&standard, &wide, &narrow] {
+            for text in ["Canta", long, &format!("{long}\n{long}\n{long}")] {
+                let real = painted_layouts(&ctx, egui::vec2(1920.0, 1080.0), text, template, 1.0);
+                for width in [110.0, 176.0, 400.0] {
+                    let rect = egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, width * 9.0 / 16.0),
+                    );
+                    let mut shrunk = false;
+                    let output = ctx.run_ui(Default::default(), |ui| {
+                        shrunk =
+                            super::paint_slide_scaled(ui.painter(), rect, text, template, frame);
+                    });
+                    let small = output
+                        .shapes
+                        .iter()
+                        .rev()
+                        .find_map(|clipped| match &clipped.shape {
+                            egui::Shape::Text(text) => Some(Arc::clone(&text.galley)),
+                            _ => None,
+                        })
+                        .expect("text");
+                    output.drop_without_applying_deltas();
+                    let real = real.last().expect("text");
+                    assert_eq!(rows(&small), rows(real), "{text} at {width}");
+                    assert!(small.rect.width() <= width + 1.0, "{text} at {width}");
+                    seen_wrap |= real.rows.len() > text.lines().count();
+                    seen_shrunk |= shrunk;
+                }
+            }
+        }
+        assert!(seen_wrap && seen_shrunk, "the cases wrap and overflow");
+    }
+
+    #[test]
     fn an_unchanged_slide_is_not_laid_out_again() {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
@@ -1033,10 +1191,15 @@ mod tests {
     fn the_generated_layer_replaces_the_still_and_stays_up_across_a_line_change() {
         let draws = Cell::new(0u32);
         let full = Cell::new(true);
-        let layer = |_painter: &egui::Painter, _rect: egui::Rect, opacity: f32| {
-            draws.set(draws.get() + 1);
-            full.set(full.get() && opacity > 0.99);
-        };
+        let layer =
+            |_painter: &egui::Painter, _rect: egui::Rect, key: BackgroundKey, opacity: f32| {
+                if key.is_own() {
+                    return false;
+                }
+                draws.set(draws.get() + 1);
+                full.set(full.get() && opacity > 0.99);
+                true
+            };
         let start = Instant::now();
         let mid = start + Duration::from_millis(200);
         let different_stills = running(
@@ -1095,6 +1258,28 @@ mod tests {
         );
         paint_layer(&video, mid, Some(&layer));
         assert_eq!(draws.get(), 0, "a video keeps its own picture");
+    }
+
+    #[test]
+    fn two_looks_of_songs_dissolve_with_the_old_one_full_under_the_new() {
+        let drawn = std::cell::RefCell::new(Vec::new());
+        let layer =
+            |_painter: &egui::Painter, _rect: egui::Rect, key: BackgroundKey, opacity: f32| {
+                drawn.borrow_mut().push((key.look_id(), opacity));
+                key.look_id().is_some()
+            };
+        let start = Instant::now();
+        let fade = running(
+            show("from", Some(BackgroundKey::look(1))),
+            show("to", Some(BackgroundKey::look(2))),
+            start,
+            Duration::from_millis(400),
+        );
+        paint_layer(&fade, start + Duration::from_millis(100), Some(&layer));
+        let drawn = drawn.into_inner();
+        assert_eq!(drawn[0], (Some(1), 1.0), "no dip to black");
+        assert_eq!(drawn[1].0, Some(2));
+        assert!(drawn[1].1 > 0.0 && drawn[1].1 < 1.0);
     }
 
     #[test]

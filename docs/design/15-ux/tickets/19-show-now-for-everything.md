@@ -1,6 +1,6 @@
 # 19 "Mostrar agora" for media and decks too
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 59
@@ -23,3 +23,10 @@ A song can be opened without joining the run order. An image, a video or a deck 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- "Mostrar agora" is the foot's plain action in Músicas, Mídia, Slides and Tudo (Ctrl/Cmd+Enter too). "Usar como fundo" is only on the tile's menu.
+- What opens this way is a row that exists only in memory (`app/outside.rs`): it is never stored, is not offered again after a crash, and is gone at the next start. Its video end, volume, deck time, loop and fit can be changed while it is open. Changing a deck's images or name asks to add it to the run order first.
+- The viewer's title says "Fora do roteiro · <name>", and so does Programa once it is on air.
+- "Adicionar em <seção>" is a button on the centre header, for files, decks and songs opened outside the run order. It is off while the run order is locked. It uses the section chosen in the library. If what was opened is on air, the air is left as it is and the centre stays on it.

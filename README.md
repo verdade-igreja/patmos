@@ -76,6 +76,10 @@ it.
 A section of the run order can be kept in every run order ("Keep in every run order" in its menu):
 a change to it shows in all of them.
 
+With Emet connected (Configurações → Emet), Roteiros shows its coming services under "Do Emet".
+"Criar roteiro" makes a service's run order; on one already there, "Atualizar" says what will
+change first. What you took out or reordered in Patmos stays as you left it.
+
 Keys do nothing while a text field has focus, or while a dialog or a floating panel is open.
 Holding a key moves one slide. The operator window lists the slides; a click puts that slide on the
 output.

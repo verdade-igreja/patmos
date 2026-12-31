@@ -8,6 +8,7 @@
 //! and writes it. A draft that cannot be written (a name in use, a value out of range) says why
 //! in the foot, and leaving it asks before it is dropped.
 
+use crate::app::with_shared;
 use eframe::egui;
 use patmos_core::{Rgba, Template};
 use patmos_library::TemplateId;
@@ -42,6 +43,8 @@ pub(in crate::app) struct TextModelsData {
     group: Option<ModelGroup>,
     status: String,
     status_problem: bool,
+    on_air: bool,
+    hold: bool,
     problem: Option<(ModelField, String)>,
     long_sample: bool,
     picture: Option<egui::TextureHandle>,
@@ -66,6 +69,8 @@ impl TextModelsData {
             group: self.group,
             status: &self.status,
             status_problem: self.status_problem,
+            on_air: self.on_air,
+            hold: self.hold,
             problem: self.problem.clone(),
             media: &self.media,
             long_sample: self.long_sample,
@@ -191,10 +196,13 @@ impl crate::app::PatmosApp {
     /// and the state is dropped. Writes what waits once the operator pauses. Called once a frame.
     pub(in crate::app) fn sync_text_models(&mut self, ctx: &egui::Context) {
         if self.page != Some(view::Page::TextLook) {
-            if let Some(mut editor) = self.text_models.take()
-                && editor.dirty_since.is_some()
-            {
-                self.save_editor(&mut editor);
+            if let Some(mut editor) = self.text_models.take() {
+                if editor.dirty_since.is_some() {
+                    self.save_editor(&mut editor);
+                }
+                if editor.hold {
+                    self.hold_looks(false);
+                }
             }
             return;
         }
@@ -216,7 +224,7 @@ impl crate::app::PatmosApp {
         let rows = match self.editor_rows() {
             Ok(rows) => rows,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.close_page();
                 return;
             }
@@ -231,6 +239,25 @@ impl crate::app::PatmosApp {
             editor.focus_name = false;
         }
         self.text_models = Some(editor);
+    }
+
+    /// Keeps the output on the looks it has, or lets every saved change reach it.
+    fn hold_looks(&mut self, on: bool) {
+        self.templates.hold(on);
+        if !on && let Err(err) = self.reload_templates() {
+            self.notice.problem(library_notice(&self.tr, &err));
+        }
+    }
+
+    /// The song on air is drawn with the saved look `id`.
+    fn look_on_air(&self, id: TemplateId) -> bool {
+        let text = with_shared(&self.shared, |shared| {
+            shared
+                .live
+                .as_ref()
+                .is_some_and(|live| live.song().is_some())
+        });
+        text && self.live.is_some() && self.look_of(self.live).id == Some(id)
     }
 
     /// What the page shows, when it is open.
@@ -268,7 +295,13 @@ impl crate::app::PatmosApp {
         let picture = self
             .preview_texture(self.resolved_preview(&editor.draft))
             .cloned();
+        let on_air = match editor.selection {
+            Selection::Saved(id) => self.look_on_air(id),
+            Selection::New => false,
+        };
         Some(TextModelsData {
+            on_air,
+            hold: editor.hold,
             models: editor
                 .rows
                 .iter()
@@ -467,6 +500,14 @@ impl crate::app::PatmosApp {
                 ModelIntent::LongSample(long) => editor.long_sample = long,
                 ModelIntent::NameFocused => editor.focus_name = false,
                 ModelIntent::Group(group) => editor.group = group,
+                ModelIntent::Hold(on) => {
+                    // What was typed before the switch is already on the output.
+                    if on && editor.dirty_since.take().is_some() {
+                        self.save_editor(&mut editor);
+                    }
+                    editor.hold = on;
+                    self.hold_looks(on);
+                }
                 ModelIntent::Done => {
                     self.text_models = Some(editor);
                     self.leave_page();
@@ -959,5 +1000,79 @@ mod tests {
         let centre = app.song_centre_data(None).expect("song");
         assert_eq!(centre.state().model, None);
         assert_eq!(centre.state().models.len(), 1);
+    }
+
+    /// The look the output is painting the text with.
+    fn wall(app: &PatmosApp) -> Template {
+        let output = crate::app::with_shared(&app.shared, |shared| {
+            shared.live.as_ref().map(crate::app::Live::output)
+        });
+        let Some(patmos_core::OutputState::Show { template, .. }) = output else {
+            panic!("a slide on air, not {output:?}");
+        };
+        app.templates.lookup(template).into_owned()
+    }
+
+    #[test]
+    fn a_held_look_reaches_the_wall_once_on_pronto_and_the_tag_follows_the_item() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        app.open_page(view::Page::TextLook);
+        app.sync_text_models(&ctx);
+        save_copy(&mut app, "Rodapé");
+        let id = data(&app).state().chosen.expect("saved");
+        assert!(!data(&app).state().on_air, "nothing on air");
+        let item = app.selection_item().expect("a song");
+        app.go_live(item, 0, &ctx);
+        app.sync_templates(&ctx);
+        assert!(!data(&app).state().on_air, "the song uses Padrão");
+        // Through the run order.
+        lock_library(&app.library)
+            .set_event_template(app.event.id, Some(TemplateId(id)))
+            .expect("run order look");
+        app.reload_templates().expect("reload");
+        app.sync_templates(&ctx);
+        assert!(data(&app).state().on_air);
+        // Directly on the item.
+        lock_library(&app.library)
+            .set_event_template(app.event.id, None)
+            .expect("run order look");
+        lock_library(&app.library)
+            .set_item_template(item, Some(TemplateId(id)))
+            .expect("item look");
+        app.reload_templates().expect("reload");
+        app.sync_templates(&ctx);
+        assert!(data(&app).state().on_air);
+
+        let before = wall(&app);
+        send(&mut app, ModelIntent::Hold(true));
+        edit(&mut app, vec![ModelEdit::Size(0.11)]);
+        send(&mut app, ModelIntent::Save);
+        app.sync_templates(&ctx);
+        edit(&mut app, vec![ModelEdit::Size(0.12)]);
+        send(&mut app, ModelIntent::Save);
+        app.sync_templates(&ctx);
+        assert_eq!(wall(&app), before, "held");
+        assert!(app.undo_text_look(), "Ctrl+Z works while held");
+        app.sync_templates(&ctx);
+        assert_eq!(wall(&app), before);
+        edit(&mut app, vec![ModelEdit::Size(0.13)]);
+        app.leave_page();
+        app.sync_text_models(&ctx);
+        app.sync_templates(&ctx);
+        assert_eq!(wall(&app).size, 0.13, "all at once");
+
+        // The switch is forgotten with the page, and without it an edit is on the wall at once.
+        app.open_page(view::Page::TextLook);
+        app.sync_text_models(&ctx);
+        send(&mut app, ModelIntent::Choose(id));
+        assert!(!data(&app).state().hold);
+        edit(&mut app, vec![ModelEdit::Size(0.09)]);
+        send(&mut app, ModelIntent::Save);
+        app.sync_templates(&ctx);
+        assert_eq!(wall(&app).size, 0.09);
+        assert!(app.undo_text_look());
+        app.sync_templates(&ctx);
+        assert_eq!(wall(&app).size, 0.13);
     }
 }

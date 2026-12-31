@@ -519,15 +519,15 @@ impl PatmosApp {
         let new = match result {
             Ok(new) => new,
             Err(patmos_library::LibraryError::UnsupportedMedia) => {
-                self.notice = Some(self.tr.t("ready-wrong-kind"));
+                self.notice.problem(self.tr.t("ready-wrong-kind"));
                 return;
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return;
             }
         };
-        self.notice = None;
+        self.notice.retract(&self.tr.t("ready-wrong-kind"));
         // The steps before this one name a file that is gone.
         self.clear_run_undo();
         for id in [old, new] {
@@ -541,7 +541,7 @@ impl PatmosApp {
             self.background_override = Some(new);
         }
         if let Err(err) = self.reload_items().and_then(|()| self.refresh_media()) {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         self.refresh_library_lists();
         self.sync_live_deck(ctx);
@@ -587,7 +587,7 @@ impl PatmosApp {
             Err(mpsc::TryRecvError::Empty) => return,
             Ok(Err(err)) => {
                 log::warn!("sound test: {err}");
-                self.notice = Some(self.tr.t("sound-test-failed"));
+                self.notice.problem(self.tr.t("sound-test-failed"));
             }
             Ok(Ok(())) | Err(mpsc::TryRecvError::Disconnected) => {}
         }

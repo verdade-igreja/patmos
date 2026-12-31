@@ -49,14 +49,14 @@ impl super::PatmosApp {
                 match added {
                     Ok(item) => {
                         if let Err(err) = self.reload_items() {
-                            self.notice = Some(library_notice(&self.tr, &err));
+                            self.notice.problem(library_notice(&self.tr, &err));
                             return;
                         }
                         self.go_live(item, row, ctx);
                     }
                     Err(err) => {
                         self.forget_run();
-                        self.notice = Some(library_notice(&self.tr, &err));
+                        self.notice.problem(library_notice(&self.tr, &err));
                     }
                 }
             }
@@ -193,11 +193,11 @@ impl super::PatmosApp {
             return;
         };
         let Some(song_id) = self.selected_song_id() else {
-            self.notice = Some(self.tr.t("notice-song"));
+            self.notice.problem(self.tr.t("notice-song"));
             return;
         };
         let Some(song) = self.shown.as_ref().map(|shown| shown.song.clone()) else {
-            self.notice = Some(self.tr.t("notice-song"));
+            self.notice.problem(self.tr.t("notice-song"));
             return;
         };
         let max_lines = self.selection_max_lines();
@@ -217,11 +217,11 @@ impl super::PatmosApp {
             text
         };
         let Some(song) = edited_song(&song, section, slide, &text, max_lines) else {
-            self.notice = Some(self.tr.t("notice-slide-edit"));
+            self.notice.problem(self.tr.t("notice-slide-edit"));
             return;
         };
         if let Err(err) = song.validate() {
-            self.notice = Some(song_problem_text(&self.tr, &err));
+            self.notice.problem(song_problem_text(&self.tr, &err));
             if let Some(edit) = self.slide_edit.as_mut() {
                 edit.focus = true;
             }
@@ -236,7 +236,7 @@ impl super::PatmosApp {
                 self.reload_after_library_write(ctx, song_id);
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 if let Some(edit) = self.slide_edit.as_mut() {
                     edit.focus = true;
                 }

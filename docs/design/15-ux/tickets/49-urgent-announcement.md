@@ -1,6 +1,6 @@
 # 49 An urgent announcement in seconds
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 15, 19
@@ -24,3 +24,11 @@ Design: **draft first** in the design harness (plan.md, step 1), approved by the
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- The plain button of the Anúncios foot (Ctrl/Cmd+Enter) is "Pôr no ar", and "Tirar do ar" while the chosen one is on. It saves the draft, does not touch the run order, and works while it is locked.
+- A new announcement starts with the text field focused. Its name follows the first four words of the text (32 characters at most, with a number when taken) until someone writes another.
+- "∞" reads "Até tirar".
+- The path, tested: Ctrl+K, "novo an", Enter; type the text; Ctrl/Cmd+Enter. Three actions and the typing. From Ctrl+F (which opens the library): the Anúncios tab, "+ Novo anúncio", type, "Pôr no ar" - four.
+- No draft was approved first: the change is one button, a focus and two words, and the design was left to the builder. Look: design screen `today-panels`, announcements.

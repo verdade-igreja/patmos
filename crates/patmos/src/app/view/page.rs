@@ -65,6 +65,35 @@ impl Page {
     }
 }
 
+/// The amber tag of an edit that shows on the church screen, at the left of `area`.
+pub(super) fn air_tag(ui: &egui::Ui, area: Rect, metrics: Metrics, label: &str) {
+    let theme = ui.theme();
+    let font = metrics.strong(TextRole::Caption);
+    let pad = metrics.space(patmos_kit::space::MD);
+    let text = patmos_kit::ellipsize(ui, label, font.clone(), area.width() - pad * 2.0);
+    let width = ui
+        .painter()
+        .layout_no_wrap(text.clone(), font.clone(), theme.surface.bg)
+        .size()
+        .x
+        + pad * 2.0;
+    let height = metrics.px(patmos_kit::size::CONTROL_SM);
+    let rect = Rect::from_min_size(
+        Pos2::new(area.left(), area.center().y - height / 2.0),
+        Vec2::new(width.min(area.width()), height),
+    );
+    ui.painter()
+        .rect_filled(rect, metrics.radius(patmos_kit::radius::SM), theme.emphasis);
+    patmos_kit::paint_text(
+        ui,
+        rect,
+        &text,
+        font,
+        theme.surface.bg,
+        Align2::CENTER_CENTER,
+    );
+}
+
 /// The page's three bands. A page without a foot has a zero foot at the bottom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Parts {

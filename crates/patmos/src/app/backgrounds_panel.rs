@@ -99,6 +99,9 @@ pub(in crate::app) struct BackgroundsData {
     own: Option<i64>,
     run: Option<i64>,
     own_on_air: bool,
+    own_look: Option<u64>,
+    look_on_air: Option<u64>,
+    can_export: bool,
     encaixe: Option<patmos_core::Encaixe>,
     hidden: bool,
     selected: Vec<i64>,
@@ -203,6 +206,9 @@ impl BackgroundsData {
                 own: self.own,
                 run: self.run,
                 own_on_air: self.own_on_air,
+                own_look: self.own_look,
+                look_on_air: self.look_on_air,
+                can_export: self.can_export,
             },
             hidden: self.hidden,
             selected: &self.selected,
@@ -283,7 +289,15 @@ impl PatmosApp {
         files
     }
 
+    /// "Só favoritos" is a switch of expanded Fundos, and only looks can be favourites.
+    fn only_favourites(&self) -> bool {
+        self.bg_expanded && self.backdrop.filter() == view::FAVOURITES_FILTER
+    }
+
     fn passes_filter(&self, media: &Media) -> bool {
+        if self.only_favourites() {
+            return false;
+        }
         let made = media.recipe.is_some() || self.made_videos.contains(&media.sha256);
         match self.ui.state.bg_filter {
             None => true,
@@ -310,9 +324,11 @@ impl PatmosApp {
             .into_iter()
             .map(|tile| (tile.id, tile.recipe.colors))
             .collect();
+        let only_favourites = self.only_favourites();
         let mut looks: Vec<(SortKey, FundoTile)> = self
             .strip_looks(ctx)
             .into_iter()
+            .filter(|look| look.favorite || !only_favourites)
             .filter_map(|look| {
                 let colours = recipes.get(&look.id).map(colours_of_recipe);
                 let colours = colours.as_deref();
@@ -376,6 +392,12 @@ impl PatmosApp {
         let on_air = self
             .live
             .and_then(|item| self.item_backgrounds.get(&item).copied());
+        let own_look = song
+            .as_ref()
+            .and_then(|(item, _)| self.item_looks.get(item).copied());
+        let look_on_air = self
+            .live
+            .and_then(|item| self.item_looks.get(&item).copied());
         BackgroundsData {
             playlists: self
                 .bg_lists
@@ -392,7 +414,7 @@ impl PatmosApp {
             chosen: on_air.or(self.background_override).map(|id| id.0),
             goes: if self.bg_choosing.is_some() {
                 view::BackgroundGoes::Choosing
-            } else if own.is_some() {
+            } else if own.is_some() || own_look.is_some() {
                 view::BackgroundGoes::Song
             } else {
                 view::BackgroundGoes::RunOrder
@@ -400,7 +422,10 @@ impl PatmosApp {
             song: song.map(|(_, name)| name),
             own: own.map(|id| id.0),
             run: self.background_override.map(|id| id.0),
-            own_on_air: on_air.is_some(),
+            own_on_air: on_air.is_some() || look_on_air.is_some(),
+            own_look,
+            look_on_air,
+            can_export: self.backdrop.can_export && !self.backdrop.exporting(),
             encaixe: shared_encaixe(self),
             hidden: super::with_shared(&self.shared, |shared| {
                 shared.live.as_ref().is_some_and(|live| {
@@ -512,6 +537,9 @@ impl PatmosApp {
                 view::BackgroundsIntent::FavoriteLook(id) => {
                     self.apply_settings(ctx, vec![SettingsIntent::BackdropFavorite(id)]);
                 }
+                view::BackgroundsIntent::ExportLook(id) => {
+                    self.apply_settings(ctx, vec![SettingsIntent::BackdropExport(Some(id))]);
+                }
                 view::BackgroundsIntent::DeleteLook(id) => {
                     self.apply_settings(ctx, vec![SettingsIntent::BackdropDelete(id)]);
                 }
@@ -525,6 +553,14 @@ impl PatmosApp {
                     {
                         self.bg_choosing = None;
                         self.set_song_background(item, Some(MediaId(key)), ctx);
+                    }
+                }
+                view::BackgroundsIntent::UseLookForSong(id) => {
+                    if self.recording.is_none()
+                        && let Some((item, _)) = self.open_run_song()
+                    {
+                        self.bg_choosing = None;
+                        self.set_song_look(item, id, ctx);
                     }
                 }
                 view::BackgroundsIntent::UseRunOrder => {
@@ -574,7 +610,7 @@ impl PatmosApp {
             return;
         }
         let deck = self.selection_item().and_then(|id| {
-            self.items.iter().find_map(|item| match item {
+            self.rows().find_map(|item| match item {
                 patmos_library::RunItem::Deck(deck) if item.id() == id => {
                     Some((id.0, deck.images.clone()))
                 }
@@ -695,15 +731,16 @@ impl PatmosApp {
         let Some((item, _)) = self.open_run_song() else {
             return false;
         };
-        let Some(own) = self.item_backgrounds.get(&item).copied() else {
+        let own = self.item_backgrounds.get(&item).copied();
+        if own.is_none() && !self.item_looks.contains_key(&item) {
             return false;
-        };
+        }
         let gesture = if double {
             view::Gesture::DoubleClick
         } else {
             view::Gesture::Click
         };
-        let Some(act) = view::on_air(gesture, !self.preview_mode, own == media) else {
+        let Some(act) = view::on_air(gesture, !self.preview_mode, own == Some(media)) else {
             return true;
         };
         let go_live = act == view::Act::GoLive;
@@ -760,10 +797,49 @@ impl PatmosApp {
         }
     }
 
+    /// [`Self::press_own_background`] for a look.
+    fn press_own_look(&mut self, id: u64, double: bool, ctx: &egui::Context) -> bool {
+        if let Some(item) = self.bg_choosing {
+            if self.recording.is_none() {
+                self.bg_choosing = None;
+                self.backdrop.select_look(id);
+                self.set_song_look(item, id, ctx);
+            }
+            return true;
+        }
+        let Some((item, _)) = self.open_run_song() else {
+            return false;
+        };
+        let own = self.item_looks.get(&item).copied();
+        if own.is_none() && !self.item_backgrounds.contains_key(&item) {
+            return false;
+        }
+        let gesture = if double {
+            view::Gesture::DoubleClick
+        } else {
+            view::Gesture::Click
+        };
+        let Some(act) = view::on_air(gesture, !self.preview_mode, own == Some(id)) else {
+            return true;
+        };
+        let go_live = act == view::Act::GoLive;
+        if !super::recording::pointer_allowed(self.recording.is_some(), self.preview_mode, go_live)
+        {
+            return true;
+        }
+        self.backdrop.select_look(id);
+        if go_live {
+            self.set_song_look(item, id, ctx);
+            if self.live == Some(item) {
+                self.asked_background_on_air(ctx);
+            }
+        }
+        true
+    }
+
     /// A click or double click on a fundo animado look, through the same on-air rule as a file.
     pub(in crate::app) fn press_look(&mut self, id: u64, double: bool, ctx: &egui::Context) {
-        if self.bg_choosing.is_some() {
-            self.notice = Some(self.tr.t("bg-own-animated"));
+        if self.press_own_look(id, double, ctx) {
             return;
         }
         let gesture = if double {
@@ -938,7 +1014,8 @@ impl PatmosApp {
             }
             Err(err) => {
                 log::warn!("could not open the background preview: {err}");
-                self.notice = Some(self.tr.t_args("bg-preview-failed", &[("name", name)]));
+                self.notice
+                    .problem(self.tr.t_args("bg-preview-failed", &[("name", name)]));
             }
         }
     }
@@ -1006,7 +1083,8 @@ impl PatmosApp {
                     log::warn!("background preview {name}: {err}");
                     let name = name.clone();
                     self.bg_preview = None;
-                    self.notice = Some(self.tr.t_args("bg-preview-failed", &[("name", name)]));
+                    self.notice
+                        .problem(self.tr.t_args("bg-preview-failed", &[("name", name)]));
                     return;
                 }
                 Err(TryRecvError::Empty) => {
@@ -1015,7 +1093,8 @@ impl PatmosApp {
                 Err(TryRecvError::Disconnected) => {
                     let name = name.clone();
                     self.bg_preview = None;
-                    self.notice = Some(self.tr.t_args("bg-preview-failed", &[("name", name)]));
+                    self.notice
+                        .problem(self.tr.t_args("bg-preview-failed", &[("name", name)]));
                     return;
                 }
             }
@@ -1104,6 +1183,10 @@ impl PatmosApp {
             )
         });
         let key = self.current_resolution().key;
+        if look_shows && let Some(id) = key.look_id() {
+            let stored = self.backdrop.look_stored_name(id)?;
+            return Some(look_shown_name(&self.tr, &stored));
+        }
         if self.backdrop.on
             && look_shows
             && !key.is_own()
@@ -2122,7 +2205,7 @@ mod tests {
             &ctx,
         );
         let page = app.fundo_sheet(&ctx, false).expect("the dialog's data");
-        assert_eq!(page.delete.as_ref().map(|(id, _)| *id), Some(saved));
+        assert_eq!(page.delete.as_ref().map(|(id, ..)| *id), Some(saved));
         assert!(
             app.fundo_sheet(&ctx, true).is_none(),
             "the Plugins page asks itself"
@@ -2696,9 +2779,6 @@ mod tests {
         let look = first_look(app);
         app.set_song_background(one, Some(first), &ctx);
         app.go_live(one, 0, &ctx);
-        ask_look(app, look, &ctx);
-        assert!(app.backdrop.on);
-        assert!(!crate::backdrop::shows_lyrics(&fade_to(app)));
         assert_eq!(wall(app), Some(first));
         let named = app
             .media
@@ -2708,17 +2788,114 @@ mod tests {
         assert_eq!(app.live_background_name(), named);
         assert!(app.backgrounds_data(&ctx).own_on_air);
 
+        // The open song has its own, so a look asked now is its own too.
+        ask_look(app, look, &ctx);
+        assert!(!app.backdrop.on, "the run order's layer stays off");
+        assert_eq!(look_on_wall(app), Some(look));
+
+        // Without one, the click is the run order's.
+        app.set_song_background(one, None, &ctx);
+        ask_look(app, look, &ctx);
+        assert!(app.backdrop.on);
         app.go_live(two, 0, &ctx);
         assert!(crate::backdrop::shows_lyrics(&fade_to(app)));
+        assert_eq!(look_on_wall(app), None);
 
-        // One song cannot have an animated one yet. The click says so and goes nowhere.
+        // And while one is chosen for a song, it is that song's.
         choose(app, two, &ctx);
-        app.ui.state.bg_filter = Some(BackgroundsFilter::Made);
         app.backdrop.set_on(false);
         ask_look(app, look, &ctx);
         assert!(!app.backdrop.on);
-        assert_eq!(app.notice, Some(app.tr.t("bg-own-animated")));
-        assert_eq!(app.bg_choosing, Some(two));
+        assert_eq!(app.bg_choosing, None);
+        assert_eq!(look_on_wall(app), Some(look));
+    }
+
+    fn look_on_wall(app: &PatmosApp) -> Option<u64> {
+        show_key(&fade_to(app)).and_then(patmos_core::BackgroundKey::look_id)
+    }
+
+    #[test]
+    fn songs_with_looks_of_their_own_each_wear_their_own_until_it_is_deleted() {
+        let mut fixture = fixture();
+        let [first, _] = fixture.images;
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        let [one, two] = two_songs(app);
+        let looks: Vec<u64> = app
+            .backdrop
+            .all_tiles()
+            .iter()
+            .map(|tile| tile.id)
+            .collect();
+        let [a, b] = [looks[1], looks[2]];
+        app.set_song_look(one, a, &ctx);
+        app.set_song_look(two, b, &ctx);
+        app.go_live(one, 0, &ctx);
+        assert_eq!(look_on_wall(app), Some(a));
+        assert!(app.live_background_name().is_some(), "Programa names it");
+        app.go_live(two, 0, &ctx);
+        assert_eq!(look_on_wall(app), Some(b));
+
+        // A look, then a still, then none.
+        app.set_song_background(two, Some(first), &ctx);
+        assert_eq!(wall(app), Some(first));
+        assert_eq!(look_on_wall(app), None);
+        app.set_song_background(two, None, &ctx);
+        assert_eq!(wall(app), None);
+        assert_eq!(look_on_wall(app), None);
+
+        // The one deleted leaves its song with the run order's.
+        app.go_live(one, 0, &ctx);
+        app.apply_settings(&ctx, vec![SettingsIntent::BackdropDelete(a)]);
+        app.apply_settings(&ctx, vec![SettingsIntent::BackdropDeleteAnswer(true)]);
+        assert_eq!(look_on_wall(app), None);
+        assert!(app.item_looks.is_empty());
+    }
+
+    #[test]
+    fn a_songs_look_does_not_survive_a_restart() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("patmos.db");
+        let ctx = egui::Context::default();
+        {
+            let (mut app, _) = crate::app::tests::app_on(Library::open(&path).expect("library"));
+            let [one, _] = two_songs(&mut app);
+            let look = app.backdrop.all_tiles()[0].id;
+            app.set_song_look(one, look, &ctx);
+            app.go_live(one, 0, &ctx);
+            assert_eq!(look_on_wall(&app), Some(look));
+        }
+        let (mut app, _) = crate::app::tests::app_on(Library::open(&path).expect("library"));
+        assert!(app.item_looks.is_empty());
+        let one = app.items[0].id();
+        app.go_live(one, 0, &ctx);
+        assert_eq!(look_on_wall(&app), None);
+    }
+
+    #[test]
+    fn only_favourites_is_a_filter_of_expanded_fundos() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        app.ui.state.visibility.fundos = true;
+        let look = first_look(app);
+        app.apply_settings(&ctx, vec![SettingsIntent::BackdropFavorite(look)]);
+        app.apply_settings(&ctx, vec![SettingsIntent::BackdropFilter(1)]);
+        app.bg_expanded = true;
+        let data = app.backgrounds_data(&ctx);
+        assert_eq!(data.tiles().len(), 0, "files are no favourites");
+        assert_eq!(
+            data.looks.iter().map(|look| look.id).collect::<Vec<_>>(),
+            [look]
+        );
+        app.bg_expanded = false;
+        let docked = app.backgrounds_data(&ctx);
+        assert!(
+            !docked.tiles().is_empty() && docked.looks.len() > 1,
+            "the strip shows all"
+        );
     }
 
     fn fade_to(app: &PatmosApp) -> patmos_core::OutputState {

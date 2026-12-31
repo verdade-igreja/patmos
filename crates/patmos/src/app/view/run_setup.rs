@@ -9,6 +9,7 @@
 
 use eframe::egui::Rect;
 
+use super::emet::Line as EmetLine;
 use super::run_templates;
 
 mod orders;
@@ -85,6 +86,55 @@ pub(crate) struct OrdersIn {
     /// "Criar roteiro" has what it needs.
     pub ready: bool,
     pub confirm: Option<Confirm>,
+    /// The services of Emet; `None` when it is not connected.
+    pub emet: Option<EmetRow>,
+}
+
+/// "Do Emet": the coming services as start cards, and what is being done with one.
+#[derive(Clone)]
+pub(crate) struct EmetRow {
+    /// Soonest first.
+    pub cards: Vec<EmetCard>,
+    /// The card "Criar roteiro" or "Atualizar" is about. The day, time and name are its own.
+    pub chosen: Option<usize>,
+    /// Why the list is not fresh. The cards are dimmed.
+    pub offline: Option<String>,
+    /// The list was asked for and none is kept from before.
+    pub loading: bool,
+    /// A download runs.
+    pub busy: bool,
+    /// What runs or what it brought, for the foot.
+    pub line: EmetLine,
+    /// What "Atualizar" will change, waiting for "Atualizar agora".
+    pub plan: Option<Vec<String>>,
+    /// The songs of the report whose lyrics changed on both sides.
+    pub compare: Vec<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct EmetCard {
+    pub name: String,
+    /// "dom 20 dez · 19:00".
+    pub when: String,
+    /// A run order was made from it.
+    pub brought: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EmetIntent {
+    Pick(usize),
+    /// "Criar roteiro" of a service.
+    Create,
+    /// "Atualizar": asks what will change.
+    Update,
+    /// "Atualizar agora".
+    Apply,
+    Cancel,
+    /// "Trazer todas as letras".
+    Lyrics,
+    /// "Tentar de novo".
+    Retry,
+    Compare(usize),
 }
 
 /// The page of the open "Roteiro" topic.
@@ -120,6 +170,7 @@ pub(crate) enum Intent {
     CancelRun,
     /// "Excluir": at once, with "Desfazer".
     DeleteRun(i64),
+    Emet(EmetIntent),
 }
 
 /// A control the view drew, for the headless tests.
@@ -142,6 +193,12 @@ pub(crate) enum Control {
     Create,
     Yes,
     No,
+    /// A service of "Do Emet".
+    Service(usize),
+    /// "Trazer todas as letras", or "Tentar de novo" when offline.
+    EmetLink,
+    /// "Comparar letras".
+    Compare,
 }
 
 pub(crate) struct Out<I> {

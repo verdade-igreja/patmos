@@ -361,7 +361,7 @@ impl Drop for SlowFrame {
     fn drop(&mut self) {
         let took = self.0.elapsed();
         if took >= SLOW_OPERATOR_FRAME {
-            log::warn!("operator frame took {} ms", took.as_millis());
+            log::debug!("operator frame took {} ms", took.as_millis());
         }
     }
 }

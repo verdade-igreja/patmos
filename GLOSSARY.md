@@ -19,6 +19,11 @@ their order and its autoplay are the same in all of them; its place is each rote
 what is on air is only the open one's. It is a section of a roteiro, not a song's **Seção**.
 _Avoid_: Global section, pinned section
 
+**Culto do Emet** (Emet service; `Service` in code):
+An event as Emet holds it, with its songs and media. Roteiros shows the coming ones under "Do Emet";
+a roteiro remembers which one it was made from, so "Atualizar" can bring what Emet added since.
+_Avoid_: using "culto" for an event made in Patmos
+
 **Modelo de roteiro** (run template; `RunTemplate` in code):
 A saved set of section names that a new roteiro starts from, so they are not typed again each time.
 _Avoid_: Event template, template
@@ -48,6 +53,11 @@ _Avoid_: Stage, live screen
 A phone or tablet on the local network that controls the output, so someone else, such as a band
 member, can choose a song and move through its slides.
 _Avoid_: Controller, companion app
+
+**Programa**:
+The picture in the operator's window of what the output shows now. It sits in the right panel,
+floats in a mini window, or goes under the run order.
+_Avoid_: Live monitor, live view
 
 **Preview**:
 A small monitor in the operator's window that shows a slide without putting it on the output.

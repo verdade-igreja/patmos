@@ -71,6 +71,12 @@ pub(crate) struct Scope<'a> {
     pub run: Option<i64>,
     /// The song on air shows its own background, so no fundo animado is on the wall.
     pub own_on_air: bool,
+    /// The fundo animado look the open song has of its own.
+    pub own_look: Option<u64>,
+    /// The look of its own that the song on air wears.
+    pub look_on_air: Option<u64>,
+    /// A video can be exported now.
+    pub can_export: bool,
 }
 
 /// One thumbnail with its name.
@@ -175,11 +181,15 @@ pub(crate) enum Intent {
     },
     /// "Usar como fundo" on a look.
     UseLook(u64),
+    /// "Usar só em <música>" on a look.
+    UseLookForSong(u64),
     /// "Tirar fundo" on a look: the generated layer goes off.
     LookOff,
     /// "Editar…": the editor opens on that look.
     EditLook(u64),
     FavoriteLook(u64),
+    /// "Exportar vídeo…".
+    ExportLook(u64),
     /// "Apagar": the application asks first.
     DeleteLook(u64),
     /// "Importar…" in an empty playlist: the files join it.
@@ -256,6 +266,8 @@ pub(crate) enum MenuEntry {
     Favorite,
     /// A look's "Apagar".
     Delete,
+    /// A look's "Exportar vídeo…".
+    Export,
     Rename,
 }
 
@@ -887,7 +899,11 @@ fn paint_look(
     let theme = ui.theme();
     super::fundo::paint_picture(ui, picture, metrics, &look.picture);
     // The song on air shows its own background: the look waits, it is not on the wall.
-    let live = look.live && !state.scope.own_on_air;
+    let live = if state.scope.own_on_air {
+        state.scope.look_on_air == Some(look.id)
+    } else {
+        look.live
+    };
     let (width, color) = if live {
         (super::monitors::LIVE_STROKE, theme.emphasis)
     } else if look.selected {
@@ -901,6 +917,9 @@ fn paint_look(
         Stroke::new(width, color),
         StrokeKind::Inside,
     );
+    if !live && state.scope.own_look == Some(look.id) {
+        tile_tag(ui, picture, metrics, &tr.t("bg-tile-own"));
+    }
     let mut text = name;
     if look.favorite {
         let side = metrics.px(patmos_kit::size::ICON_SM);
@@ -980,7 +999,13 @@ fn look_menu(
     .open_memory(open)
     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let use_label = tr.t("bg-menu-use");
-    let remove = tr.t("bg-menu-remove");
+    let own = state.scope.goes == Goes::Song;
+    let remove = tr.t(if own { "bg-use-run" } else { "bg-menu-remove" });
+    let only = state.scope.song.map(|name| {
+        let label = tr.t_args("bg-menu-use-song", &[("name", name.to_owned())]);
+        let room = metrics.px(ITEM_MENU_W) - metrics.space(patmos_kit::space::LG) * 2.0;
+        patmos_kit::ellipsize(ui, &label, metrics.font(TextRole::Body), room)
+    });
     let edit = tr.t("fundo-menu-edit");
     let favorite = tr.t(if look.favorite {
         "fundo-menu-unfavorite"
@@ -992,10 +1017,16 @@ fn look_menu(
     let mut picked = None;
     let mut placed = Vec::new();
     let _ = patmos_kit::Menu::new(ITEM_MENU_W).show(popup, metrics, &ui.theme(), |body| {
-        let entries = [
-            (MenuEntry::Use, &use_label, Intent::UseLook(id), true),
-            (MenuEntry::Remove, &remove, Intent::LookOff, look.live),
-        ];
+        let mut entries = vec![(MenuEntry::Use, &use_label, Intent::UseLook(id), true)];
+        if let Some(only) = &only {
+            let intent = Intent::UseLookForSong(id);
+            entries.push((MenuEntry::UseForSong, only, intent, true));
+        }
+        entries.push(if own {
+            (MenuEntry::Remove, &remove, Intent::UseRunOrder, true)
+        } else {
+            (MenuEntry::Remove, &remove, Intent::LookOff, look.live)
+        });
         for (entry, label, intent, enabled) in entries {
             let shown = body.item(label).enabled(enabled).show();
             placed.push((entry, shown.rect));
@@ -1022,6 +1053,13 @@ fn look_menu(
         placed.push((MenuEntry::Favorite, shown.rect));
         if shown.intent.is_some() {
             picked = Some(Intent::FavoriteLook(id));
+            body.close();
+        }
+        let export = tr.t("fundo-menu-export");
+        let shown = body.item(&export).enabled(state.scope.can_export).show();
+        placed.push((MenuEntry::Export, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::ExportLook(id));
             body.close();
         }
         body.separator();
@@ -1926,6 +1964,9 @@ mod tests {
                             own: Some(12),
                             run: Some(11),
                             own_on_air: false,
+                            own_look: None,
+                            look_on_air: None,
+                            can_export: true,
                         };
                         settle(&fresh(), &tr, &state, rect, screen)
                     };

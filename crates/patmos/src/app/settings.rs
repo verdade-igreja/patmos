@@ -233,12 +233,21 @@ impl PatmosApp {
     ) {
         use view::SettingsIntent as Intent;
         for intent in intents {
+            if intent == Intent::SettingsUndo {
+                self.undo_setting(ctx);
+                continue;
+            }
+            let before = self.settings_now(&intent);
+            let asked = before.is_some().then(|| intent.clone());
             if self.remote_intent(ctx, &intent)
                 || self.obs_intent(ctx, &intent)
                 || self.sound_intent(&intent, ctx)
                 || self.updates_intent(ctx, &intent)
                 || self.emet_intent(ctx, &intent)
             {
+                if let (Some(asked), Some(before)) = (asked, before) {
+                    self.keep_setting(&asked, before);
+                }
                 continue;
             }
             let kept = (self.backdrop.editing() && intent != Intent::BackdropUndo).then(|| {
@@ -512,9 +521,13 @@ impl PatmosApp {
             {
                 self.backdrop.keep_change(before, group);
             }
+            if let (Some(asked), Some(before)) = (asked, before) {
+                self.keep_setting(&asked, before);
+            }
         }
         if !ctx.input(|input| input.pointer.any_down()) && !ctx.text_edit_focused() {
             self.backdrop.end_change_group();
+            self.end_setting_drag();
         }
         // A field edited in the OBS page is saved when the page closes, too.
         if self.floating.topic() != Some(Topic::Obs) {

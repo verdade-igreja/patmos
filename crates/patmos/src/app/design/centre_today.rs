@@ -529,6 +529,7 @@ pub(super) fn draw_with(
         floating: Floating::default(),
         settings: None,
         settings_nav: None,
+        settings_can_undo: false,
         size_choice: super::super::view::SizeChoice::Auto,
         setup: None,
         fundo: None,

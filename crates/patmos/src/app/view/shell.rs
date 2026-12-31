@@ -740,6 +740,8 @@ pub(crate) struct FrameIn<'a> {
     pub settings: Option<settings::Page>,
     /// The grouped list beside that page. Drawn whenever a settings topic is open.
     pub settings_nav: Option<settings::Nav>,
+    /// "Desfazer" of the pages of Configurações has something to give back.
+    pub settings_can_undo: bool,
     /// The stored size choice. The window never draws above scale 1 (`window_metrics`).
     pub size_choice: SizeChoice,
     /// The page of the "Roteiro" topic, when one is open.
@@ -1343,7 +1345,7 @@ fn show_topic(
             || matches!(input.setup, Some(run_setup::Page::Templates(_))),
         match &input.setup {
             Some(run_setup::Page::Templates(state)) => Some(state.can_undo),
-            _ => None,
+            _ => input.settings.is_some().then_some(input.settings_can_undo),
         },
         // The library's four topics are one page, titled "Biblioteca". The settings
         // topics are one page, titled "Configurações".
@@ -1411,6 +1413,9 @@ fn show_topic(
             settings::Nav::quiet(settings::row_of(topic).unwrap_or(settings::Row::Output))
         });
         out.settings = settings::body(&mut child, body, metrics, tr, page, &nav).intents;
+        if framed.undo {
+            out.settings.push(settings::Intent::SettingsUndo);
+        }
         return out;
     }
     out
@@ -3102,6 +3107,7 @@ mod tests {
             floating: FloatingState::default(),
             settings: None,
             settings_nav: None,
+            settings_can_undo: false,
             size_choice: SizeChoice::Auto,
             setup: None,
             fundo: None,

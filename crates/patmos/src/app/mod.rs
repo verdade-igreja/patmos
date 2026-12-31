@@ -55,6 +55,7 @@ mod run_setup;
 mod screen_watch;
 mod section_autoplay;
 mod settings;
+mod settings_undo;
 mod shared;
 mod sidebar;
 mod slide_list;
@@ -566,6 +567,8 @@ pub struct PatmosApp {
     output_watch: output_watch::OutputWatch,
     /// Device, volume and mute for a live video. Background videos do not use this.
     sound: sound::SoundSettings,
+    /// "Desfazer" of the pages of Configurações.
+    settings_undo: settings_undo::SettingsUndo,
     updates: updates::Updates,
     backup: backup::Backup,
     /// Address, token and church for reading Emet. The token stays in the library.
@@ -978,6 +981,7 @@ impl PatmosApp {
             live_videos,
             output_watch: output_watch::OutputWatch::default(),
             sound,
+            settings_undo: Default::default(),
             sound_dirty: false,
             audio_devices,
             parked: None,
@@ -1536,6 +1540,7 @@ impl PatmosApp {
             floating: self.floating,
             settings,
             settings_nav,
+            settings_can_undo: !self.settings_undo.is_empty(),
             size_choice: self.ui.state.size,
             setup,
             fundo: fundo_sheet,
@@ -1722,6 +1727,9 @@ impl PatmosApp {
         self.focus_search = false;
         self.apply_setup_intents(painted.setup, ui.ctx());
         self.sync_run_setup();
+        if !self.floating.topic().is_some_and(view::Topic::is_settings) {
+            self.forget_settings_undo();
+        }
         self.apply_run_intents(painted.run_order, &mut actions, ui.ctx());
         self.apply_settings(ui.ctx(), painted.settings);
         self.sync_fundo_sheet();
@@ -2987,6 +2995,16 @@ impl PatmosApp {
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
         {
             self.undo_template();
+            return;
+        }
+        if self.floating.topic().is_some_and(view::Topic::is_settings)
+            && self.floating.sheet().is_none()
+            && !self.settings_undo.is_empty()
+            && !ui.ctx().text_edit_focused()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            let ctx = ui.ctx().clone();
+            self.undo_setting(&ctx);
             return;
         }
         if self.floating.floats() || ui.ctx().text_edit_focused() || self.field_before.is_some() {

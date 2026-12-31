@@ -158,6 +158,7 @@ pub(super) fn paint(
         floating,
         settings: over.settings,
         settings_nav,
+        settings_can_undo: false,
         size_choice: view::SizeChoice::Auto,
         setup: over.setup,
         fundo: over.fundo,

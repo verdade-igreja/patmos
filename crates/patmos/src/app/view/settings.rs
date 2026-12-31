@@ -283,6 +283,8 @@ pub(crate) use super::emet::EmetIn;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
+    /// "Desfazer" beside "Voltar", or Ctrl/Cmd+Z: the last switch or choice goes back.
+    SettingsUndo,
     UpdatesCheck,
     UpdatesInstall,
     UpdatesConfirm,

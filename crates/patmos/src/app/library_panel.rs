@@ -1516,6 +1516,21 @@ impl PatmosApp {
         })
     }
 
+    /// Goes to the files just brought: they are chosen and in view on the page that asked.
+    pub(in crate::app) fn show_brought(&mut self, picks: Vec<Pick>) {
+        let Some(kind @ (RunLibrary::All | RunLibrary::Media)) =
+            library_topic(self.floating.topic())
+        else {
+            return;
+        };
+        // What was typed may not match the new names.
+        self.search.clear();
+        self.library_panel.anchor = picks.first().and_then(|pick| self.pick_key(kind, pick));
+        self.library_panel.picked = picks;
+        let listed = self.listed(kind);
+        self.library_panel.reveal = self.chosen_row(kind, &listed);
+    }
+
     /// Where the first chosen item stands among `listed`, for the side panel.
     fn chosen_row(&self, shown: RunLibrary, listed: &[Listed]) -> Option<usize> {
         let key = self.pick_key(shown, self.library_panel.picked.first()?)?;
@@ -1997,6 +2012,23 @@ mod tests {
         (0..data.listed.len())
             .filter_map(|index| app.library_row(&data, index))
             .collect()
+    }
+
+    #[test]
+    fn a_file_brought_from_the_library_is_chosen_there() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        app.floating.open_topic(Topic::Library);
+        app.library_data(&ctx).expect("a library is open");
+        app.set_library_search("nada".to_owned());
+        app.apply_media_files(Some(vec![png(dir.path(), "um.png", 1)]));
+        app.finish_imports();
+        let data = app.library_data(&ctx).expect("a library is open");
+        assert!(app.search.is_empty());
+        let chosen = data.chosen.expect("the new image");
+        assert_eq!(data.listed[chosen].kind, RunLibrary::Media);
+        assert_eq!(app.library_panel.picked, [Pick::Media(app.media[0].id)]);
     }
 
     #[test]

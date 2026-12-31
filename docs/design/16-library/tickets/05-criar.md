@@ -42,3 +42,5 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
   bold now. Left different, on purpose: six entries, not five (two for slides, one for a lyrics
   folder, no "Fundo animado" until 04), and some of the lines under the names are worded otherwise.
   No entry is lit when it opens. The menu fits at 510.
+- 2026-12-31: images and videos brought from the library page are chosen there and scrolled to
+  (they still join the roteiro). New slides and announcements do not do this yet.

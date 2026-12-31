@@ -2878,7 +2878,7 @@ mod tests {
                 projector_gone: false,
                 run_order: true,
                 frozen: false,
-                announcing: false,
+                announcements: 0,
                 on_output: false,
                 wired: super::top_bar::Wired {
                     auto: false,

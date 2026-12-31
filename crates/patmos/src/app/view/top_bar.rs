@@ -109,8 +109,8 @@ pub(crate) struct BarState<'a> {
     pub run_order: bool,
     /// The output is frozen: F5 reads "Descongelar".
     pub frozen: bool,
-    /// An announcement is on air: F6 is yellow.
-    pub announcing: bool,
+    /// How many announcements are on air. Above zero F6 is lit, yellow, and counts them.
+    pub announcements: usize,
     /// Something is on the output: a live item, an announcement, or a frozen held picture.
     pub on_output: bool,
     pub wired: Wired,
@@ -534,6 +534,8 @@ const SHORTCUT_TEXT: usize = 1;
 const SHORTCUT_ALL: usize = 2;
 /// F5. The wider of "Congelar" and "Descongelar".
 const SHORTCUT_FREEZE: usize = 4;
+/// F6. Its word counts the announcements on air.
+const SHORTCUT_ANN: usize = 5;
 /// Auto, the weighted button at the end of the row.
 const SHORTCUT_AUTO: usize = 6;
 
@@ -880,6 +882,13 @@ fn commands(
         state.on_output,
     );
     let specs = shortcut_specs(state, flags);
+    let stop = &shortcuts[SHORTCUT_ANN];
+    let counted = match state.announcements {
+        0 => stop.clone(),
+        count => format!("{stop} ({count})"),
+    };
+    // The room of the widest count, so a second announcement moves nothing.
+    let widest_counted = format!("{stop} (99)");
     let shown = if auto { SHORTCUT_COUNT } else { SHORTCUT_AUTO };
     // Each command pads its cap by `space::SM` inside its click target. The row starts that
     // much early, so the first cap sits `space::LG` from the centre column's edge.
@@ -910,6 +919,7 @@ fn commands(
                 },
                 wider(&row, metrics, &shortcuts[index], &unfreeze),
             ),
+            SHORTCUT_ANN => (counted.as_str(), widest_counted.as_str()),
             _ => (shortcuts[index].as_str(), shortcuts[index].as_str()),
         };
         if index == SHORTCUT_ALL {
@@ -1565,13 +1575,14 @@ fn shortcut_specs(state: &BarState<'_>, flags: Enables) -> [Spec; SHORTCUT_COUNT
         },
         Spec {
             on: state.frozen,
-            enabled: state.wired.freeze && !state.recording,
+            // Lit means it works: something to hold, or a freeze to lift.
+            enabled: state.wired.freeze && !state.recording && (state.on_output || state.frozen),
             warm: false,
             intent: Intent::Freeze,
         },
         Spec {
-            on: state.announcing,
-            enabled: state.wired.announce && !state.recording,
+            on: state.announcements > 0,
+            enabled: state.wired.announce && !state.recording && state.announcements > 0,
             warm: true,
             intent: Intent::StopAnnouncements,
         },
@@ -1648,7 +1659,7 @@ mod tests {
             projector_gone: false,
             run_order: true,
             frozen: false,
-            announcing: false,
+            announcements: 0,
             on_output: false,
             wired: Wired {
                 auto: false,
@@ -2773,6 +2784,7 @@ mod tests {
         let mut live = idle();
         live.kind = Kind::Song;
         live.on_output = true;
+        live.announcements = 1;
         live.wired = Wired {
             auto: true,
             freeze: true,
@@ -2843,7 +2855,7 @@ mod tests {
             lit.frozen = true;
             lit.black = true;
             lit.hide_text = true;
-            lit.announcing = true;
+            lit.announcements = 2;
             let mut video = live;
             video.kind = Kind::Video;
             for (name, state) in [("live", live), ("lit", lit), ("video", video)] {
@@ -2854,6 +2866,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn f5_and_f6_are_lit_only_when_they_do_something() {
+        let mut state = idle();
+        state.wired = Wired {
+            auto: true,
+            freeze: true,
+            announce: true,
+        };
+        let lit = |state: &BarState<'_>| {
+            let flags = enables(state.kind, state.motion, false, false, state.on_output);
+            let specs = shortcut_specs(state, flags);
+            (specs[SHORTCUT_FREEZE].enabled, specs[SHORTCUT_ANN].enabled)
+        };
+        assert_eq!(lit(&state), (false, false), "an empty output");
+        state.on_output = true;
+        assert_eq!(lit(&state), (true, false), "something on the output");
+        state.announcements = 2;
+        assert_eq!(lit(&state), (true, true), "announcements on air");
+        state.on_output = false;
+        state.announcements = 0;
+        state.frozen = true;
+        assert_eq!(lit(&state), (true, false), "a freeze can always be lifted");
+
+        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        state.frozen = false;
+        state.on_output = true;
+        let one = harness.settle(&state);
+        state.announcements = 2;
+        let two = harness.settle(&state);
+        assert_eq!(key_rects(&one), key_rects(&two), "the count moved a key");
+        let words = harness.shortcut_labels_drawn(&state);
+        assert!(
+            words.iter().any(|word| word == "Tirar anúncios (2)"),
+            "{words:?}"
+        );
     }
 
     #[test]

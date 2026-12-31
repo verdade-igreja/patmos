@@ -363,7 +363,7 @@ fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
         projector_gone: false,
         run_order: true,
         frozen: false,
-        announcing: false,
+        announcements: 0,
         on_output: live,
         wired: Wired {
             auto: true,

@@ -143,7 +143,7 @@ pub(super) fn paint(
     let bar = view::BarState {
         floating,
         recording: busy == Busy::Recording,
-        announcing: over.announcing,
+        announcements: usize::from(over.announcing),
         on_output: base.bar.on_output || over.announcing,
         marks,
         ..base.bar

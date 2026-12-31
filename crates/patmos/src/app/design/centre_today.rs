@@ -487,7 +487,7 @@ pub(super) fn draw_with(
             projector_gone: false,
             run_order: true,
             frozen: extra.frozen,
-            announcing: extra.announcing,
+            announcements: usize::from(extra.announcing),
             on_output: live_title.is_some() || extra.announcing,
             wired: Wired {
                 auto: true,

@@ -1318,7 +1318,7 @@ impl PatmosApp {
         let editor_data = self.song_editor_data();
         let arrangement_data = self.arrangement_data();
         let library_data = self.library_data(ui.ctx());
-        let announcing = with_shared(&self.shared, |shared| !shared.on_air.is_empty());
+        let announcements = with_shared(&self.shared, |shared| shared.on_air.entries().len());
         let controls = self.video_controls();
         let name_edit = self.run_name_edit.take().map(|id| id.0);
         if let Some(added) = self.run_reveal.take() {
@@ -1394,7 +1394,7 @@ impl PatmosApp {
                 // The core always holds one run order until a run order can be none.
                 run_order: true,
                 frozen,
-                announcing,
+                announcements,
                 on_output: with_shared(&self.shared, |shared| shared::anything_on_output(shared)),
                 wired: view::Wired {
                     auto: true,
@@ -3182,6 +3182,10 @@ pub(in crate::app) fn toggle_freeze_shared(
     output_id: egui::ViewportId,
 ) {
     with_shared(shared, |shared| {
+        // Nothing to hold: F5 is dimmed, and the key does the same as the bar.
+        if !shared.frozen && !shared::anything_on_output(shared) {
+            return;
+        }
         let next = !shared.frozen;
         shared::set_frozen(shared, next);
     });

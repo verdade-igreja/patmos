@@ -59,8 +59,8 @@ pub(super) struct Middle {
     pub inner: Metrics,
 }
 
-/// Draws the real frame, then `page` over the middle column. With `page_open`, the draft keys
-/// for the live song go at the bottom bar's right end.
+/// Draws the real frame, then `page` over the middle column. With `page_open`, the frame is told
+/// a page covers the centre, so the bottom bar shows the keys that work there.
 pub(super) fn in_frame(
     ui: &mut egui::Ui,
     lang: &str,
@@ -90,7 +90,7 @@ pub(super) fn in_frame(
                 OpenItem::Nothing
             },
             busy: Busy::None,
-            page: false,
+            page: page_open,
             fundos_expanded: false,
         };
         let mut child = ui.new_child(
@@ -127,35 +127,7 @@ pub(super) fn in_frame(
             },
             &tr,
         );
-        if page_open {
-            live_keys(ui, bottom, metrics, &tr);
-        }
     });
-}
-
-/// While a page covers the centre, the live song still moves from the keyboard, even while
-/// typing: Alt + ↓ / Alt + ↑ (⌥ on a Mac), at the bottom bar's right end. Alt + ← / → would
-/// clash with the Mac's word jump in the lyrics box. Draft until part 05's ticket 05 builds it.
-fn live_keys(ui: &egui::Ui, bar: Rect, metrics: Metrics, tr: &Tr) {
-    let en = tr.lang() == "en";
-    let live = Command {
-        key: "Alt ↓",
-        word: l(en, "Próximo slide", "Next slide").to_owned(),
-        enabled: true,
-        lit: false,
-    };
-    let back = Command {
-        key: "Alt ↑",
-        word: l(en, "Anterior", "Previous").to_owned(),
-        enabled: true,
-        lit: false,
-    };
-    let w = command_width(ui, metrics, &back)
-        + metrics.space(space::XL)
-        + command_width(ui, metrics, &live);
-    let x = bar.right() - metrics.space(space::LG) - w;
-    let x = paint_command(ui, bar, x, metrics, &back) + metrics.space(space::XL);
-    let _ = paint_command(ui, bar, x, metrics, &live);
 }
 
 /// One command: a key cap and its word. `lit` is a command that is on (F5 while frozen).

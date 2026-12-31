@@ -52,4 +52,17 @@ else
   exit 1
 fi
 
-echo "wrote ${pngs[*]} and $dir/patmos.ico"
+# The installer's pictures: the mark on the icon's night blue. Inno Setup takes the one nearest the
+# screen's scale, so each comes at 100 % and 200 %. BMP, which every Inno Setup 6 reads.
+im=$(command -v magick || command -v convert)
+installer="$root/installer"
+for scale in 1 2; do
+  render "$svg" $((128 * scale)) "$tmp/mark.png"
+  "$im" -size "$((164 * scale))x$((314 * scale))" gradient:'#0b1630-#1d3461' "$tmp/mark.png" \
+    -gravity center -composite -alpha off BMP3:"$installer/wizard-$scale.bmp"
+  render "$svg" $((55 * scale)) "$tmp/small.png"
+  "$im" "$tmp/small.png" -background white -alpha remove -alpha off \
+    BMP3:"$installer/wizard-small-$scale.bmp"
+done
+
+echo "wrote ${pngs[*]}, $dir/patmos.ico and the installer pictures"

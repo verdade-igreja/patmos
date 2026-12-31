@@ -33,6 +33,7 @@ use super::run_order::{
 use patmos_kit::arrows;
 
 mod header;
+pub(crate) use header::colour_key;
 
 use super::super::fundo_search::Colour;
 pub(crate) use super::super::ui_state::{BackgroundFilter as Filter, BackgroundSort as Sort};

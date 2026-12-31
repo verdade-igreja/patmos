@@ -18,6 +18,7 @@ use patmos_library::{
     normalise,
 };
 
+use super::fundo_search::Colour;
 use super::fundo_search::colours_of_recipe;
 use super::imports::{After, Batch};
 use super::library_items::{Entry, Kind, Order, Query, find};
@@ -88,6 +89,8 @@ pub(in crate::app) struct LibraryPanel {
     filter: usize,
     /// "Tudo" stands by name.
     by_name: bool,
+    /// What "Tudo" is kept to.
+    only: Option<Kept>,
     /// Mídia: the collection shown, by its index in `playlists`; `None` is all the media.
     collection: Option<usize>,
     /// The library topic on screen, so opening another one starts clean.
@@ -135,6 +138,13 @@ struct RowData {
     live: bool,
 }
 
+/// What "Tudo" is kept to, by what does not move when the collections are read again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kept {
+    Collection(PlaylistId),
+    Colour(Colour),
+}
+
 /// The bit of `library_list` that says this kind is a list.
 fn view_bit(kind: RunLibrary) -> u8 {
     1 << kind as u8
@@ -160,6 +170,7 @@ pub(in crate::app) struct LibraryData {
     filter: usize,
     by_name: bool,
     as_list: bool,
+    only: Option<view::LibraryOnly>,
     naming: Option<String>,
     search: String,
     marked: usize,
@@ -264,6 +275,7 @@ impl LibraryData {
             filter: self.filter,
             by_name: self.by_name,
             as_list: self.as_list,
+            only: self.only,
             naming: self.naming.as_deref(),
             marked: self.marked,
             locked: self.locked,
@@ -551,6 +563,14 @@ impl PatmosApp {
             filter,
             by_name,
             as_list: self.ui.state.library_list & view_bit(kind) != 0,
+            only: panel.only.and_then(|kept| match kept {
+                Kept::Collection(id) => panel
+                    .playlists
+                    .iter()
+                    .position(|list| list.id == id)
+                    .map(view::LibraryOnly::Collection),
+                Kept::Colour(colour) => Some(view::LibraryOnly::Colour(colour)),
+            }),
             naming,
             search: self.search.clone(),
             marked,
@@ -680,6 +700,17 @@ impl PatmosApp {
                 }
                 Intent::Plain => self.library_plain(ctx),
                 Intent::ByName(by_name) => self.library_panel.by_name = by_name,
+                Intent::Only(only) => {
+                    let panel = &mut self.library_panel;
+                    panel.only = only.and_then(|only| match only {
+                        view::LibraryOnly::Collection(at) => panel
+                            .playlists
+                            .get(at)
+                            .map(|list| Kept::Collection(list.id)),
+                        view::LibraryOnly::Colour(colour) => Some(Kept::Colour(colour)),
+                    });
+                    panel.picked.clear();
+                }
                 Intent::AsList(as_list) => {
                     if let Some(kind) = kind {
                         let bit = view_bit(kind);
@@ -889,8 +920,19 @@ impl PatmosApp {
         let key = ListKey {
             kind: RunLibrary::All,
             search: self.search.clone(),
-            filter: usize::from(self.library_panel.by_name),
-            collection: None,
+            filter: usize::from(self.library_panel.by_name)
+                + match self.library_panel.only {
+                    Some(Kept::Colour(colour)) => 2 * (colour as usize + 1),
+                    _ => 0,
+                },
+            collection: match self.library_panel.only {
+                Some(Kept::Collection(id)) => self
+                    .library_panel
+                    .playlists
+                    .iter()
+                    .position(|list| list.id == id),
+                _ => None,
+            },
             data: (
                 self.song_search.serial(),
                 self.media_serial
@@ -933,8 +975,23 @@ impl PatmosApp {
             .map(|(at, media)| (media.id.0, at))
             .collect();
         let decks = &self.library_panel.decks;
+        let only = self.library_panel.only;
         let query = Query {
             text: self.search.clone(),
+            // A collection that was deleted keeps nothing out.
+            collection: match only {
+                Some(Kept::Collection(id)) => self
+                    .library_panel
+                    .playlists
+                    .iter()
+                    .any(|list| list.id == id)
+                    .then_some(id),
+                _ => None,
+            },
+            colour: match only {
+                Some(Kept::Colour(colour)) => Some(colour),
+                _ => None,
+            },
             order: if self.library_panel.by_name {
                 Order::Name
             } else {
@@ -3021,6 +3078,15 @@ mod tests {
             "by name alone: a.png, then Almoço, and not the two files first"
         );
         send(&mut app, view::LibraryIntent::ByName(false));
+        let everything = app.library_data(&ctx).unwrap().listed.len();
+        send(
+            &mut app,
+            view::LibraryIntent::Only(Some(view::LibraryOnly::Colour(Colour::Purple))),
+        );
+        let data = app.library_data(&ctx).unwrap();
+        assert!(data.listed.len() < everything, "only what has the colour");
+        send(&mut app, view::LibraryIntent::Only(None));
+        assert_eq!(app.library_data(&ctx).unwrap().listed.len(), everything);
 
         // Typing filters every tab, chooses the first, and a tab keeps the text.
         send(&mut app, view::LibraryIntent::Search("almoco".into()));

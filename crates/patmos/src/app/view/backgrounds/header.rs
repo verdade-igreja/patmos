@@ -684,7 +684,7 @@ fn rows_choices(ui: &egui::Ui, metrics: Metrics, tr: &Tr, state: &State<'_>) -> 
     }
 }
 
-fn colour_key(colour: Colour) -> &'static str {
+pub(crate) fn colour_key(colour: Colour) -> &'static str {
     match colour {
         Colour::Blue => "bg-colour-blue",
         Colour::Green => "bg-colour-green",

@@ -94,8 +94,8 @@ pub(crate) use fundo::{
     stand_of as fundo_stand,
 };
 pub(crate) use library::{
-    Intent as LibraryIntent, Row as LibraryRow, Rows as LibraryRowSource, State as LibraryState,
-    TAB_COUNT as LIBRARY_TAB_COUNT,
+    Intent as LibraryIntent, Only as LibraryOnly, Row as LibraryRow, Rows as LibraryRowSource,
+    State as LibraryState, TAB_COUNT as LIBRARY_TAB_COUNT,
 };
 #[cfg(feature = "design")]
 pub(crate) use live_rows::show as live_rows_show;

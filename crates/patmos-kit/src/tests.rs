@@ -8,10 +8,11 @@ use super::Response;
 use super::gallery::{Gallery, Language as GalleryLanguage, Page};
 use super::tokens::{size, space};
 use super::{
-    Accent, BUTTON_W, Borders, ChoiceGrid, ChoiceIntent, Metrics, Notice, NoticeIntent, NoticeTone,
-    SWATCH, SegmentIntent, Segmented, Slider, SliderIntent, Status, Surface, SwatchIntent,
-    Swatches, Switch, SwitchIntent, TextColors, Theme, ToneSlots, Tones, apply_style, apply_theme,
-    choice_grid, color_from_rgba, notice, position_bar, segmented, slider, swatches, switch,
+    Accent, BUTTON_W, Borders, ChoiceGrid, ChoiceIntent, Kinds, KindsIntent, Metrics, Notice,
+    NoticeIntent, NoticeTone, SWATCH, SegmentIntent, Segmented, Slider, SliderIntent, Status,
+    Surface, SwatchIntent, Swatches, Switch, SwitchIntent, TextColors, Theme, ToneSlots, Tones,
+    apply_style, apply_theme, choice_grid, color_from_rgba, kinds, notice, position_bar, segmented,
+    slider, swatches, switch,
 };
 use super::{Field, Icon, IconButton, TextInput, edit_in, text_input};
 use super::{PositionBar, PositionBarIntent};
@@ -518,6 +519,70 @@ fn swatches_rectangle_is_independent_of_the_choice_and_a_click_picks() {
             second,
         );
         assert_eq!(off.intent, None);
+    }
+}
+
+#[test]
+fn kinds_keep_every_word_in_its_place_and_answer_a_click() {
+    for scale in [1.0, 0.75] {
+        let metrics = Metrics::new(scale);
+        let drawn = |selected, empty: &[bool], clicked: Option<usize>| {
+            let ctx = egui::Context::default();
+            let mut out = None;
+            let mut at = Pos2::ZERO;
+            for frame in 0..3 {
+                let events = match (frame, clicked) {
+                    (1, Some(_)) => vec![
+                        egui::Event::PointerMoved(at),
+                        egui::Event::PointerButton {
+                            pos: at,
+                            button: egui::PointerButton::Primary,
+                            pressed: true,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    (2, Some(_)) => vec![egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                    _ => Vec::new(),
+                };
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                let mut full = ctx.run_ui(input, |ui| {
+                    let (response, places) = kinds(
+                        ui,
+                        metrics,
+                        "kinds",
+                        Kinds {
+                            labels: &["Tudo", "Letras", "Fundos animados"],
+                            selected,
+                            empty,
+                            width: 600.0,
+                        },
+                    );
+                    if let Some(word) = clicked {
+                        at = places[word].center();
+                    }
+                    out = Some((response, places));
+                });
+                full.textures_delta.clear();
+            }
+            out.expect("drawn")
+        };
+        let (first, places) = drawn(0, &[], None);
+        let (_, other) = drawn(2, &[false, true, false], None);
+        assert_eq!(places, other);
+        assert_close(first.rect.height(), metrics.px(size::CONTROL));
+        assert!(places[2].width() > places[0].width());
+        assert_eq!(
+            drawn(0, &[false, true, false], Some(1)).0.intent,
+            Some(KindsIntent::Choose(1))
+        );
     }
 }
 

@@ -120,6 +120,11 @@ const VALUE_SAMPLE: Word = Word("Ajustar", "Fit");
 const CARET_SAMPLE: Word = Word("10 s", "10 s");
 const SECTION_GRID: Word = Word("Grade de escolha", "Choice grid");
 const SECTION_SEGMENTED: Word = Word("Segmentos", "Segmented");
+const SECTION_KINDS: Word = Word("Tipos", "Kinds");
+const KIND_ALL: Word = Word("Tudo", "All");
+const KIND_SONGS: Word = Word("Letras", "Lyrics");
+const KIND_LOOKS: Word = Word("Fundos animados", "Moving");
+const KINDS_W: f32 = 320.0;
 const SECTION_SWATCHES: Word = Word("Cores", "Swatches");
 const SECTION_TEXT: Word = Word("Campo de texto", "Text field");
 const SECTION_SLIDER: Word = Word("Controle deslizante", "Slider");
@@ -1050,6 +1055,22 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
         });
         cx.cell(ui, DISABLED, |ui| {
             segmented(ui, metrics, "w", sample(1, false));
+        });
+    });
+
+    cx.row(ui, SECTION_KINDS, |ui| {
+        let labels = [KIND_ALL, KIND_SONGS, KIND_LOOKS].map(|word| word.get(cx.language));
+        let sample = |selected, empty| super::Kinds {
+            labels: &labels,
+            selected,
+            empty,
+            width: KINDS_W,
+        };
+        cx.cell(ui, START, |ui| {
+            super::kinds(ui, metrics, "k", sample(0, &[]));
+        });
+        cx.cell(ui, END, |ui| {
+            super::kinds(ui, metrics, "k", sample(2, &[false, true, false]));
         });
     });
 

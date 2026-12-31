@@ -124,6 +124,8 @@ pub(in crate::app) struct LibraryPanel {
 struct LookShown {
     name: String,
     live: bool,
+    favorite: bool,
+    deletable: bool,
     still: Option<egui::TextureHandle>,
 }
 
@@ -537,6 +539,11 @@ impl PatmosApp {
         } else {
             HashMap::new()
         };
+        if kind == RunLibrary::All {
+            self.library_panel
+                .picked
+                .retain(|pick| !matches!(pick, Pick::Look(id) if !looks.contains_key(id)));
+        }
         let preview = if kind == RunLibrary::Songs || alone.is_some() {
             self.detail_data()
         } else {
@@ -819,8 +826,22 @@ impl PatmosApp {
                             self.delete_library_deck(index, ctx);
                         }
                     }
+                    Some(RunLibrary::Looks) => {
+                        // Asks first, as the strip does.
+                        if let Ok(id) = u64::try_from(key) {
+                            self.apply_settings(
+                                ctx,
+                                vec![view::SettingsIntent::BackdropDelete(id)],
+                            );
+                        }
+                    }
                     _ => {}
                 },
+                Intent::FavoriteLook(key) => {
+                    if let Ok(id) = u64::try_from(key) {
+                        self.apply_settings(ctx, vec![view::SettingsIntent::BackdropFavorite(id)]);
+                    }
+                }
                 Intent::RenameCollection(index) => self.begin_collection_rename(index),
                 Intent::DeleteCollection(index) => self.delete_collection(index),
                 Intent::Rename(key) => {
@@ -977,6 +998,8 @@ impl PatmosApp {
                 let shown = LookShown {
                     name: super::settings::display_name(&self.tr, &tile.stored_name),
                     live: tile.live,
+                    favorite: tile.favorite,
+                    deletable: self.backdrop.can_delete(tile.id),
                     still: self.backdrop.stills.get(&tile.recipe),
                 };
                 (tile.id, shown)
@@ -1358,6 +1381,7 @@ impl PatmosApp {
                     behind: look.still.clone().map(Swatch::Image),
                     on: panel.picked.contains(&Pick::Look(id)),
                     live,
+                    lists: vec![look.favorite, look.deletable],
                     ..blank
                 }
             }
@@ -2153,6 +2177,62 @@ mod tests {
         app.apply_library_intents(vec![view::LibraryIntent::Add], None, &ctx);
         assert!(app.items.is_empty(), "not an item of the run order");
         assert!(app.backdrop.on, "it is the background now");
+    }
+
+    #[test]
+    fn a_fundo_animado_that_leaves_the_wall_is_no_longer_chosen() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let tile = app.backdrop.all_tiles().remove(0);
+        app.backdrop.toggle_favorite(tile.id);
+        app.floating.open_topic(Topic::Library);
+        app.library_data(&ctx).expect("a library is open");
+        let key = i64::try_from(tile.id).unwrap();
+        app.choose_rows(patmos_core::Gesture::Click(key_in_all(
+            RunLibrary::Looks,
+            key,
+        )));
+        // A stock look that stops being a favourite is not kept any more.
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Of(
+                RunLibrary::Looks,
+                Box::new(view::LibraryIntent::FavoriteLook(key)),
+            )],
+            None,
+            &ctx,
+        );
+        app.library_data(&ctx).expect("a library is open");
+        assert!(app.library_panel.picked.is_empty());
+    }
+
+    #[test]
+    fn deleting_a_fundo_animado_from_the_library_asks_first() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        app.floating.open_topic(Topic::Library);
+        let tile = app
+            .backdrop
+            .all_tiles()
+            .into_iter()
+            .find(|tile| app.backdrop.can_delete(tile.id))
+            .expect("a look that can be deleted");
+        let key = i64::try_from(tile.id).unwrap();
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Of(
+                RunLibrary::Looks,
+                Box::new(view::LibraryIntent::Delete(key)),
+            )],
+            None,
+            &ctx,
+        );
+        let page = app.fundo_sheet(&ctx, false).expect("the question is up");
+        assert_eq!(page.delete.map(|(id, ..)| id), Some(tile.id));
+        assert!(
+            app.backdrop
+                .all_tiles()
+                .iter()
+                .any(|look| look.id == tile.id)
+        );
     }
 
     #[test]

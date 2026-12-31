@@ -229,6 +229,8 @@ pub(crate) enum Intent {
     /// Slides: duplicate the deck at this list index.
     Duplicate(i64),
     UseAsBackground(i64),
+    /// A fundo animado: marked as a favourite, or no longer.
+    FavoriteLook(i64),
     /// Publicar: the file becomes the background override.
     PublishMedia(i64),
     /// Despublicar: the background override comes off.
@@ -1970,7 +1972,21 @@ fn menu(
 ) {
     let key = row.key;
     let mut entries: Vec<(String, Intent)> = match kind {
-        Library::All | Library::Looks => Vec::new(),
+        Library::All => Vec::new(),
+        // The strip's own words. `lists` holds one answer here: is it a favourite.
+        Library::Looks => {
+            let favorite = tr.t(if row.lists.first().copied().unwrap_or(false) {
+                "fundo-menu-unfavorite"
+            } else {
+                "fundo-menu-favorite"
+            });
+            let mut entries = vec![(favorite, Intent::FavoriteLook(key))];
+            // The one on the wall, or the one it comes back to, cannot be deleted.
+            if row.lists.get(1).copied().unwrap_or(false) {
+                entries.push((tr.t("fundo-menu-delete"), Intent::Delete(key)));
+            }
+            entries
+        }
         Library::Songs => vec![
             (tr.t("edit-song"), Intent::Edit(key)),
             (tr.t("export-song"), Intent::Export(key)),

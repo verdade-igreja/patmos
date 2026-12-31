@@ -25,3 +25,8 @@ Design: ../reference/library-new-fundo-pt-br-1080.png, ../notes.md
   the strip does. They never go into the run order. Still to do: the "Fundos animados" kind, the
   playing picture in the panel, the words of the "No ar" mark (today an amber dot), "⋯" with undo, the frame measure
   with a video on air, the fit and look checks. Seen in the running app on a virtual screen (tile, dot, panel).
+
+2026-12-31 (Claude): the right-click menu of a fundo animado on "Tudo" now has
+Favoritar / Tirar dos favoritos and Excluir (with the strip's question; not for the
+one on the wall). Menu seen in the running app; the question is covered by a test.
+Still open: Renomear, Duplicar, undo for Excluir.

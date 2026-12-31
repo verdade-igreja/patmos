@@ -1,6 +1,6 @@
 # 02 The wall
 
-Status: open
+Status: claimed (Claude, 2026-12-31)
 Blocked by: 01
 Design: ../reference/library-new-all-pt-br-1080.png, ../reference/library-new-all-pt-br-680.png, ../reference/library-new-typed-pt-br-1080.png, ../reference/library-new-typed-pt-br-680.png, ../reference/library-new-songs-pt-br-1080.png, ../reference/library-new-songs-pt-br-680.png, ../reference/library-new-order-pt-br-1080.png, ../reference/library-new-order-pt-br-680.png, ../notes.md
 

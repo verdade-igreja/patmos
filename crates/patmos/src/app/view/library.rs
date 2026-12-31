@@ -62,12 +62,8 @@ const DASH_GAP: f32 = 4.0;
 const MENU_W: f32 = 248.0;
 /// "Importar pasta…" in the Músicas header menu.
 const SONGS_MENU_W: f32 = 200.0;
-/// A hairline, and the chosen tab's underline, in design points.
+/// A hairline, in design points.
 const HAIRLINE: f32 = 1.0;
-const TAB_UNDERLINE: f32 = 2.0;
-/// A tab says how many it found up to this many, then [`MANY`].
-const MANY_FROM: usize = 999;
-const MANY: &str = "999+";
 /// One row of a list, or one tile of Mídia.
 pub(crate) struct Row<'a> {
     /// What the row is of. The wall of "Tudo" has every kind.
@@ -152,7 +148,7 @@ pub(crate) struct State<'a> {
     /// With [`Self::focus_search`]: select the text, so typing replaces it.
     pub select_search: bool,
     /// How many each tab found, while something is typed.
-    pub found: Option<[usize; TABS.len()]>,
+    pub found: Option<[usize; TAB_COUNT]>,
     /// Mídia: the collections, how many files each holds, and how many files there are.
     pub playlists: &'a [String],
     pub counts: &'a [usize],
@@ -275,7 +271,6 @@ pub(crate) enum Control {
     DeckImages,
     DeckFolder,
     Upload,
-    Filter,
     AllMedia,
     Chip(usize),
     /// The "⋯" of a collection.
@@ -314,25 +309,17 @@ pub(crate) struct Out {
 }
 
 /// How many tabs the page has.
-pub(crate) const TAB_COUNT: usize = TABS.len();
+pub(crate) const TAB_COUNT: usize = KIND_WORDS.len();
 
-const TABS: [Library; 5] = [
-    Library::All,
-    Library::Songs,
-    Library::Slides,
-    Library::Media,
-    Library::Announcements,
+/// The kinds of the line: the tab each opens, its filter within Mídia, and its word.
+const KIND_WORDS: [(Library, usize, &str); 6] = [
+    (Library::All, 0, "lib-tab-all"),
+    (Library::Songs, 0, "lib-tab-songs"),
+    (Library::Media, 1, "lib-filter-images"),
+    (Library::Media, 2, "lib-filter-videos"),
+    (Library::Slides, 0, "lib-tab-slides"),
+    (Library::Announcements, 0, "lib-tab-announce"),
 ];
-
-fn tab_label(kind: Library) -> &'static str {
-    match kind {
-        Library::All => "lib-tab-all",
-        Library::Songs => "lib-tab-songs",
-        Library::Slides => "lib-tab-slides",
-        Library::Media => "lib-tab-media",
-        Library::Announcements => "lib-tab-announce",
-    }
-}
 
 /// The name of the section new items go to: the chosen one, else the end of the run order.
 /// The section chosen to add in; `None` is the end of the run order.
@@ -631,13 +618,9 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         ),
         rect.max,
     );
-    let labels: Vec<String> = TABS.iter().map(|kind| tr.t(tab_label(*kind))).collect();
-    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let selected = TABS
-        .iter()
-        .position(|kind| *kind == state.kind)
-        .unwrap_or(0);
-    let bar_h = tabs(ui, rect, m, &labels, selected, state.found, out);
+    let line = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL)));
+    kinds(ui, line, m, tr, state, out);
+    let bar_h = line.height();
     let rest = Rect::from_min_max(
         Pos2::new(
             rect.left(),
@@ -657,110 +640,51 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     }
 }
 
-/// Tudo · Músicas · Slides · Mídia · Anúncios: text labels with room for how many each found, an
-/// accent underline on the chosen one and a soft rule under the whole bar. The rectangles follow
-/// neither the choice nor the search.
-fn tabs(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    m: Metrics,
-    labels: &[&str],
-    selected: usize,
-    found: Option<[usize; TABS.len()]>,
-    out: &mut Out,
-) -> f32 {
-    let theme = ui.theme();
-    let font_on = m.strong(TextRole::Title);
-    let bar_h = m.px(size::ROW);
-    let width_of = |text: &str, font: &egui::FontId| {
-        ui.painter()
-            .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE)
-            .size()
-            .x
-    };
-    let small = m.font(TextRole::Small);
-    let count_w = width_of(MANY, &small);
-    let words: Vec<f32> = labels
+/// Tudo · Letras · Imagens · Vídeos · Slides · Anúncios, in one line under the search. While
+/// something is typed a kind with nothing found is dim.
+fn kinds(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    let labels: Vec<String> = KIND_WORDS.iter().map(|(_, _, key)| tr.t(key)).collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    // Mídia opened on both images and videos lights neither.
+    let selected = KIND_WORDS
         .iter()
-        .map(|label| width_of(label, &font_on))
-        .collect();
-    let taken: f32 = words
-        .iter()
-        .map(|word| word + m.space(space::XS) + count_w)
-        .sum();
-    let gaps = labels.len().saturating_sub(1).max(1) as f32;
-    let gap = ((rect.width() - taken) / gaps).clamp(0.0, m.space(space::LG));
-    let mut x = rect.left();
-    let mut places = Vec::with_capacity(labels.len());
-    for word in &words {
-        let tab = Rect::from_min_size(
-            Pos2::new(x, rect.top()),
-            Vec2::new(word + m.space(space::XS) + count_w, bar_h),
-        );
-        places.push(tab);
-        x = tab.right() + gap;
-    }
-    let rule_y = rect.top() + bar_h - m.px(HAIRLINE) * 0.5;
-    ui.painter().hline(
-        rect.x_range(),
-        rule_y,
-        Stroke::new(m.px(HAIRLINE), theme.border.subtle),
+        .position(|(kind, filter, _)| {
+            *kind == state.kind && (*kind != Library::Media || *filter == state.filter)
+        })
+        .unwrap_or(usize::MAX);
+    let empty: Vec<bool> = state
+        .found
+        .map(|found| found.iter().map(|count| *count == 0).collect())
+        .unwrap_or_default();
+    let mut child = place(ui, rect, "library-kinds");
+    let (response, places) = patmos_kit::kinds(
+        &mut child,
+        m,
+        "library-kinds",
+        patmos_kit::Kinds {
+            labels: &labels,
+            selected,
+            empty: &empty,
+            width: rect.width() / m.scale,
+        },
     );
-    for (index, tab) in places.iter().enumerate() {
-        let label = labels[index];
-        let response = clickable(ui, *tab, ui.scope_id().with(("library-tab", index)), label);
-        let on = index == selected;
-        let font = if on {
-            font_on.clone()
-        } else {
-            m.font(TextRole::Title)
-        };
-        let hover = ui
-            .ctx()
-            .animate_bool(response.id.with("hover"), response.hovered() && !on);
-        let ink = if on {
-            theme.text.primary
-        } else {
-            theme.text.soft.lerp_to_gamma(theme.text.primary, hover)
-        };
-        patmos_kit::paint_text(ui, *tab, label, font, ink, Align2::LEFT_CENTER);
-        if let Some(found) = found {
-            let count = if found[index] > MANY_FROM {
-                MANY.to_owned()
-            } else {
-                found[index].to_string()
-            };
-            let at = Rect::from_min_max(
-                Pos2::new(tab.right() - count_w, tab.top()),
-                tab.right_bottom(),
-            );
-            patmos_kit::paint_text(
-                ui,
-                at,
-                &count,
-                small.clone(),
-                theme.text.soft,
-                Align2::LEFT_CENTER,
-            );
-        }
-        if on {
-            let underline = Rect::from_min_max(
-                Pos2::new(tab.left(), tab.bottom() - m.px(TAB_UNDERLINE)),
-                tab.max,
-            );
-            ui.painter()
-                .rect_filled(underline, egui::CornerRadius::ZERO, theme.accent.base);
-        }
-        focus_ring(ui, *tab, m, m.radius(radius::SM), &response);
-        out.controls.push((Control::Tab(index), *tab));
-        if response.clicked()
-            && index != selected
-            && let Some(kind) = TABS.get(index)
-        {
+    out.controls.extend(
+        places
+            .into_iter()
+            .enumerate()
+            .map(|(index, at)| (Control::Tab(index), at)),
+    );
+    if let Some(patmos_kit::KindsIntent::Choose(index)) = response.intent
+        && index != selected
+        && let Some((kind, filter, _)) = KIND_WORDS.get(index)
+    {
+        if *kind != state.kind {
             out.intents.push(Intent::Tab(*kind));
         }
+        if *kind == Library::Media {
+            out.intents.push(Intent::Filter(*filter));
+        }
     }
-    bar_h
 }
 
 /// A clickable rectangle: pointer, Tab, Space and Enter, with its accessibility label.
@@ -1442,57 +1366,15 @@ fn paint_row(
     menu(&response, m, tr, state, kind, row, intents);
 }
 
-/// Width of the joined filter: one equal slice per label, wide enough for the longest.
-fn filter_width(ui: &egui::Ui, m: Metrics, labels: &[String]) -> f32 {
-    let font = m.font(TextRole::Small);
-    let pad = m.space(space::LG);
-    let longest = labels.iter().fold(0.0_f32, |wide, label| {
-        wide.max(
-            ui.painter()
-                .layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE)
-                .size()
-                .x,
-        )
-    });
-    (longest + pad * 2.0) * labels.len().max(1) as f32
-}
-
-/// Mídia: search, the filter and "Importar…"; the collection chips; the grid of tiles.
+/// Mídia: "Importar…"; the collection chips; the grid of tiles.
 fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
     let control = m.px(size::CONTROL);
-    let gap = m.space(space::SM);
     let top = Rect::from_min_size(rect.min, Vec2::new(rect.width(), control));
     let import_w = m.px(IMPORT_W);
     let import = Rect::from_min_size(
         Pos2::new(top.right() - import_w, top.top()),
         Vec2::new(import_w, control),
     );
-    let labels = [
-        tr.t("lib-filter-all"),
-        tr.t("lib-filter-images"),
-        tr.t("lib-filter-videos"),
-    ];
-    let filter_w = filter_width(ui, m, &labels).min((import.left() - gap - top.left()).max(0.0));
-    let filter = Rect::from_min_size(top.min, Vec2::new(filter_w, control));
-    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let mut child = place(ui, filter, "library-filter");
-    let response = patmos_kit::segmented(
-        &mut child,
-        m,
-        "library-filter",
-        patmos_kit::Segmented {
-            labels: &labels,
-            selected: state.filter,
-            enabled: true,
-            width: filter.width() / m.scale,
-        },
-    );
-    out.controls.push((Control::Filter, filter));
-    if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent
-        && index != state.filter
-    {
-        out.intents.push(Intent::Filter(index));
-    }
     let label = tr.t("lib-import-media");
     let mut child = place(ui, import, "library-import");
     if Button::new(&label)
@@ -2368,7 +2250,7 @@ mod tests {
             for lang in ["pt-BR", "en"] {
                 let controls = run_in(lang, &page, Vec::new()).controls;
                 assert!(controls.iter().any(|(c, _)| *c == Control::Add));
-                assert!(controls.iter().any(|(c, _)| *c == Control::Tab(4)));
+                assert!(controls.iter().any(|(c, _)| *c == Control::Tab(5)));
                 for (control, rect) in controls {
                     assert!(
                         area().contains_rect(rect),
@@ -2427,7 +2309,7 @@ mod tests {
         );
         assert_eq!(
             click(&songs, Control::Tab(3)),
-            [Intent::Tab(Library::Media)]
+            [Intent::Tab(Library::Media), Intent::Filter(2)]
         );
         let slides = state(Library::Slides, &rows, &targets);
         assert_eq!(click(&slides, Control::DeckImages), [Intent::NewDeckImages]);
@@ -2582,14 +2464,14 @@ mod tests {
         };
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(
-            click(&songs, Control::Tab(4)),
+            click(&songs, Control::Tab(5)),
             [Intent::Tab(Library::Announcements)]
         );
         let page = announce_page(&rows, &targets, Some(edit));
         assert!(
             render(&page)
                 .iter()
-                .any(|(control, _)| *control == Control::Tab(4)),
+                .any(|(control, _)| *control == Control::Tab(5)),
             "Anúncios is the last tab"
         );
         assert_eq!(click(&page, Control::NewAnnounce), [Intent::NewAnnounce]);
@@ -2849,8 +2731,8 @@ mod tests {
         let quiet = state(Library::Songs, &rows, &targets);
         let mut typed = state(Library::Slides, &rows, &targets);
         typed.search = "ceia";
-        typed.found = Some([4000, 3999, 0, 1, 0]);
-        for control in (0..5).map(Control::Tab).chain([Control::Search]) {
+        typed.found = Some([4000, 3999, 1, 0, 0, 0]);
+        for control in (0..6).map(Control::Tab).chain([Control::Search]) {
             assert_eq!(rect_of(&quiet, control), rect_of(&typed, control));
         }
     }

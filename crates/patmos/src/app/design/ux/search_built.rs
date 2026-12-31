@@ -96,7 +96,7 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         worn: &[],
         reveal: None,
         select_search: false,
-        found: Some([11, 4, 1, 5, 1]),
+        found: Some([11, 4, 2, 1, 1, 1]),
         kind,
         targets: &targets,
         target: Some(0),

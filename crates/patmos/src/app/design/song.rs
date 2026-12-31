@@ -234,6 +234,7 @@ fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
     let status = tr.t("song-page-saved");
     let state = view::SongPageState {
         can_compare: false,
+        on_air: true,
         title: l(en, "Casa aberta", "Open house"),
         artist: l(en, "Banda do Pátio", "The Yard Band"),
         versions: &versions,

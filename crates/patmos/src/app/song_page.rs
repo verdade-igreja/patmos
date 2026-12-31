@@ -14,7 +14,7 @@ use patmos_library::{SongId, SongVersion, VersionId};
 
 use super::modals::song_problem_text;
 use super::view;
-use super::{PatmosApp, library_notice, lock_library};
+use super::{PatmosApp, library_notice, lock_library, with_shared};
 use crate::operator;
 
 /// Typing is written once it has paused this long (seconds).
@@ -197,6 +197,7 @@ pub(in crate::app) struct SongPageData {
     slides: Vec<view::SongPageSlide>,
     status: String,
     problem: bool,
+    on_air: bool,
 }
 
 impl SongPageData {
@@ -215,6 +216,7 @@ impl SongPageData {
             slides: &self.slides,
             status: &self.status,
             problem: self.problem,
+            on_air: self.on_air,
         }
     }
 }
@@ -440,7 +442,25 @@ impl PatmosApp {
             slides,
             status,
             problem,
+            on_air: self.page_on_air(page),
         })
+    }
+
+    /// The output is showing the version on the page.
+    fn page_on_air(&self, page: &SongPage) -> bool {
+        let text = with_shared(&self.shared, |shared| {
+            shared
+                .live
+                .as_ref()
+                .is_some_and(|live| live.song().is_some())
+        });
+        let first = page.versions.first().map(|version| version.id);
+        text && self
+            .live
+            .and_then(|id| self.song_item(id))
+            .is_some_and(|item| {
+                item.song == page.song && item.version.or(first) == Some(page.version)
+            })
     }
 
     /// Applies what the page asked for.

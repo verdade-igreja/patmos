@@ -670,6 +670,8 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         group: Some(view::ModelGroup::Text),
         status: &status,
         status_problem: false,
+        on_air: true,
+        hold: true,
         problem: None,
         media: &media,
         long_sample: false,

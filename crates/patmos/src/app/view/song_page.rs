@@ -74,6 +74,8 @@ pub(crate) struct State<'a> {
     pub status: &'a str,
     /// The status is a problem: the version was not written.
     pub problem: bool,
+    /// This version is on the church screen right now.
+    pub on_air: bool,
     /// Emet sent another text for this song: "⋯" offers to compare them.
     pub can_compare: bool,
 }
@@ -608,7 +610,12 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     } else {
         theme.text.muted
     };
-    patmos_kit::paint_text(ui, status, &line, font, ink, Align2::LEFT_CENTER);
+    // On air the tag takes the place of "Salvo"; a problem still says why.
+    if state.on_air && !state.problem {
+        super::page::air_tag(ui, status, m, &tr.t("on-air-edit"));
+    } else {
+        patmos_kit::paint_text(ui, status, &line, font, ink, Align2::LEFT_CENTER);
+    }
     out.controls.push((Control::Status, status));
     let label = tr.t("song-page-done");
     let mut at = place(ui, pronto, "song-page-done");
@@ -1175,6 +1182,7 @@ mod tests {
             slides: &slides,
             status: "Alterações salvas",
             problem: false,
+            on_air: false,
         };
         let busy = State {
             version: 1,
@@ -1183,6 +1191,7 @@ mod tests {
             chosen: Some(1),
             status: "Não salvo: a música precisa de um título com bem mais palavras",
             problem: true,
+            on_air: true,
             ..calm
         };
         assert_eq!(render(&calm), render(&busy));

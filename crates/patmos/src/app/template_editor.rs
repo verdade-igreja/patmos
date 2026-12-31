@@ -131,6 +131,8 @@ pub(in crate::app) struct TemplateEditor {
     undo_at: Option<f64>,
     /// A change waits to be written since this time.
     dirty_since: Option<f64>,
+    /// "Mudar só quando eu terminar": forgotten with the page.
+    hold: bool,
 }
 
 impl TemplateEditor {
@@ -153,6 +155,7 @@ impl TemplateEditor {
             undo: Vec::new(),
             undo_at: None,
             dirty_since: None,
+            hold: false,
         }
     }
 

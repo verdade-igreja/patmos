@@ -9,7 +9,7 @@ use patmos_library::{ItemId, LibraryError, Media, MediaId, MediaKind};
 
 use super::super::imports::{After, Batch};
 use super::super::{Swatch, library_notice};
-fn is_text_file(path: &Path) -> bool {
+pub(in crate::app) fn is_text_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))

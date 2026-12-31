@@ -34,3 +34,7 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
   "nothing found" offers for a background, and the fit and look checks.
 - 2026-12-31: each entry has an icon and a line under its name (`MenuBody::detail_item`, shown in the
   gallery's menus). The open menu was not seen drawn or compared with `library-new-create`.
+- 2026-12-31: "Trazer do computador…" is one dialog for images, videos, PDFs and lyrics files. A
+  folder of lyrics keeps its own entry, since a file dialog cannot pick files and folders at once.
+  A file Patmos cannot read is told by its type (".xyz"), not by its name. Media brought this way
+  still joins the run order, as before.

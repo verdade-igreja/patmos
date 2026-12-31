@@ -33,3 +33,7 @@ the actions of the other kinds, where a made file came from, "Ligado a", "Export
 2026-12-31 (Claude): "Vídeo" runs the editor's export (with the sizes chosen there) into the
 library; the button shows how far it is, and only a finished file comes in. Still to do: the
 progress on the tile, the frame measure with something on air.
+
+2026-12-31 (Claude): a picture has "Slides" (slides of that one picture, under its name) and
+slides have "Cópia"; both with "Desfazer". Still to do: "Letra" from a picture or a video,
+"Nova versão", "Cópia" of an announcement.

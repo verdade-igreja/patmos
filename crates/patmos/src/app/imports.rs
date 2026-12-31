@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use eframe::egui;
 use patmos_library::{
-    DeckEntry, EventId, ImportMode, ImportReport, ItemId, Library, LibraryError, MediaId,
+    DeckEntry, Encaixe, EventId, ImportMode, ImportReport, ItemId, Library, LibraryError, MediaId,
     MediaKind, PlaylistId,
 };
 
@@ -407,7 +407,11 @@ fn import_pdf(
             }
             go
         },
-        |page| match Library::import_media_shared(library, &page) {
+        |page| match Library::import_media_shared(library, &page).and_then(|id| {
+            // A page is shown whole: filling the screen would cut its text.
+            super::lock_library(library).set_encaixe(id, Encaixe::Fit.as_str())?;
+            Ok(id)
+        }) {
             Ok(id) => ids.push(id),
             Err(err) => failed = Some(Failure::Library(err)),
         },

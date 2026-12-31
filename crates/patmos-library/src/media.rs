@@ -79,7 +79,9 @@ impl Library {
     ///
     /// The stored file name is `<sha256-prefix-12>-<original name>`. Image width and height
     /// come from the `image` crate. A video's size and duration stay empty until
-    /// [`Library::set_media_details`]. A new file's encaixe is [`Encaixe::Fit`].
+    /// [`Library::set_media_details`]. A new image's encaixe is
+    /// [`Encaixe::Fill`], so one of another shape leaves no black bars; a video's is
+    /// [`Encaixe::Fit`].
     /// The same bytes from another path return the existing [`MediaId`], write no second file,
     /// and remove that path. The path that is already the stored file is left in place.
     ///
@@ -506,9 +508,14 @@ impl Library {
         sha: &str,
     ) -> Result<MediaId, LibraryError> {
         let tx = self.conn.transaction().map_err(sqlite)?;
+        let encaixe = match kind {
+            MediaKind::Image => Encaixe::Fill,
+            MediaKind::Video => Encaixe::Fit,
+        };
         tx.execute(
-            "INSERT INTO media (kind, name, file, width, height, duration_ms, sha256, added_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7)",
+            "INSERT INTO media
+               (kind, name, file, width, height, duration_ms, sha256, added_at, encaixe)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8)",
             params![
                 kind_label(kind),
                 name,
@@ -517,6 +524,7 @@ impl Library {
                 height.map(i64::from),
                 sha,
                 super::unix_secs(),
+                encaixe.as_str(),
             ],
         )
         .map_err(sqlite)?;

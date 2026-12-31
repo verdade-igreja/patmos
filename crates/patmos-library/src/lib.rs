@@ -3735,11 +3735,12 @@ fn write_deck_slides(
     fits: &[Encaixe],
 ) -> Result<(), LibraryError> {
     for (position, media) in images.iter().enumerate() {
-        let fit = fits.get(position).copied().unwrap_or_default();
+        // An image with no fit of its own in the deck starts as its file's.
+        let fit = fits.get(position).map(|fit| fit.as_str());
         conn.execute(
             "INSERT INTO deck_slides (deck_id, position, media_id, encaixe)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![deck.0, position as i64, media.0, fit.as_str()],
+             VALUES (?1, ?2, ?3, COALESCE(?4, (SELECT encaixe FROM media WHERE id = ?3)))",
+            params![deck.0, position as i64, media.0, fit],
         )
         .map_err(sqlite)?;
     }

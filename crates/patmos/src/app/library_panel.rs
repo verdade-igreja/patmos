@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use eframe::egui;
 use patmos_library::{
@@ -70,6 +71,8 @@ pub(in crate::app) struct LibraryPanel {
     pub(in crate::app) awaiting_look: Option<Vec<u64>>,
     /// "Tudo" shows only the fundos animados: the tab of that name.
     looks_only: bool,
+    /// The fundo animado moving in the panel, and since when.
+    playing: Option<(u64, Instant)>,
     pub(in crate::app) picked: Vec<Pick>,
     /// Where Shift+click chooses from: the key of the last row clicked.
     anchor: Option<i64>,
@@ -201,6 +204,7 @@ pub(in crate::app) struct LibraryData {
     fundo_action: Option<String>,
     focus_search: bool,
     preview: Option<super::song_detail::DetailData>,
+    playing: Option<view::FundoPicture>,
     hint: String,
     plain: bool,
     announce: Option<AnnounceShown>,
@@ -316,6 +320,7 @@ impl LibraryData {
                 .preview
                 .as_ref()
                 .map(super::song_detail::DetailData::state),
+            playing: self.playing.as_ref(),
             hint: &self.hint,
             plain: self.plain,
             announce: self.announce.as_ref().map(|edit| view::AnnounceEdit {
@@ -572,6 +577,7 @@ impl PatmosApp {
                 .picked
                 .retain(|pick| !matches!(pick, Pick::Look(id) if !looks.contains_key(id)));
         }
+        let playing = self.play_chosen_look(ctx, kind);
         let preview = if kind == RunLibrary::Songs || alone.is_some() {
             self.detail_data()
         } else {
@@ -663,6 +669,7 @@ impl PatmosApp {
             fundo_action,
             focus_search: self.focus_search,
             preview,
+            playing,
             hint,
             plain,
             announce,
@@ -1069,6 +1076,36 @@ impl PatmosApp {
             songs + slides + images + videos + announcements + looks
         };
         Some([all, songs, images, videos, looks, slides, announcements])
+    }
+
+    /// The one fundo animado chosen plays in the panel, and no other (docs/speed.md §2).
+    fn play_chosen_look(
+        &mut self,
+        ctx: &egui::Context,
+        kind: RunLibrary,
+    ) -> Option<view::FundoPicture> {
+        let chosen = match self.library_panel.picked.as_slice() {
+            [Pick::Look(id)] if kind == RunLibrary::All => Some(*id),
+            _ => None,
+        };
+        let Some((id, recipe)) = chosen.and_then(|id| Some((id, self.backdrop.look_recipe(id)?)))
+        else {
+            self.library_panel.playing = None;
+            return None;
+        };
+        let at = Instant::now();
+        let started = match self.library_panel.playing {
+            Some((playing, since)) if playing == id => since,
+            _ => at,
+        };
+        self.library_panel.playing = Some((id, started));
+        // Thirty a second is enough for a small picture of a slow loop.
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        Some(view::FundoPicture::Moving {
+            recipe,
+            started,
+            at,
+        })
     }
 
     /// The saved fundos animados with their stills, which are painted on a worker.
@@ -2394,6 +2431,23 @@ mod tests {
         assert!(data.listed.iter().all(|row| row.kind == RunLibrary::Looks));
         app.apply_library_intents(vec![view::LibraryIntent::Filter(0)], None, &ctx);
         assert_eq!(app.library_data(&ctx).unwrap().listed.len(), everything);
+    }
+
+    #[test]
+    fn only_the_chosen_fundo_animado_plays_in_the_panel() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let id = app.backdrop.all_tiles()[0].id;
+        assert!(app.play_chosen_look(&ctx, RunLibrary::All).is_none());
+        app.library_panel.picked = vec![Pick::Look(id)];
+        assert!(app.play_chosen_look(&ctx, RunLibrary::All).is_some());
+        let since = app.library_panel.playing;
+        assert!(app.play_chosen_look(&ctx, RunLibrary::All).is_some());
+        assert_eq!(
+            app.library_panel.playing, since,
+            "the loop does not restart"
+        );
+        assert!(app.play_chosen_look(&ctx, RunLibrary::Songs).is_none());
     }
 
     #[test]

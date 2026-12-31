@@ -189,6 +189,8 @@ pub(crate) struct State<'a> {
     pub focus_search: bool,
     /// Músicas: the song clicked, shown beside the list.
     pub preview: Option<song_detail::State<'a>>,
+    /// The chosen fundo animado, moving, for the panel.
+    pub playing: Option<&'a super::FundoPicture>,
     /// The foot's left line: what is chosen, or how the page works.
     pub hint: &'a str,
     /// The plain action of the foot can act: a song is shown ("Mostrar agora"), one file is
@@ -315,6 +317,8 @@ pub(crate) enum Control {
     SongBackground,
     /// "Usar como fundo" in the side panel.
     UseBackground,
+    /// The panel's picture of the chosen fundo animado, moving.
+    PlayingLook,
     /// "Mostrar tudo" in the order menu.
     ShowEverything,
     /// The two view buttons: tiles (`false`) and list.
@@ -2346,6 +2350,7 @@ mod tests {
             empty: "Nada aqui",
             action: None,
             fundo_action: None,
+            playing: None,
             focus_search: false,
             preview: None,
             hint: "Clique numa música para ver",

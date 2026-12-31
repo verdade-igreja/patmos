@@ -1984,6 +1984,39 @@ mod tests {
     }
 
     #[test]
+    fn choosing_in_the_library_changes_nothing_on_the_output() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let one = add_song(&app, "Um");
+        let two = add_song(&app, "Dois");
+        let item = lock_library(&app.library)
+            .add_item(app.event.id, one)
+            .expect("item");
+        app.reload_items().expect("items");
+        app.reload_summaries().expect("summaries");
+        app.select_item(item);
+        app.go_live(item, 0, &ctx);
+        let wall =
+            |app: &PatmosApp| crate::app::with_shared(&app.shared, |shared| shared.fade.to.clone());
+        let before = wall(&app);
+        assert_ne!(before, patmos_core::OutputState::Black, "on air");
+
+        app.floating.open_topic(Topic::Library);
+        for intent in [
+            view::LibraryIntent::Of(
+                RunLibrary::Songs,
+                Box::new(view::LibraryIntent::Click(two.0)),
+            ),
+            view::LibraryIntent::Step { down: true },
+            view::LibraryIntent::Search("Do".to_owned()),
+        ] {
+            let data = app.library_data(&ctx);
+            app.apply_library_intents(vec![intent], data.as_ref(), &ctx);
+            assert_eq!(wall(&app), before);
+        }
+    }
+
+    #[test]
     fn an_idle_frame_makes_no_new_list_of_everything() {
         let mut app = app();
         add_song(&app, "Um");

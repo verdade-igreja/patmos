@@ -132,7 +132,7 @@ pub(crate) struct BarState<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
-    /// Encerrar: back to a freshly opened show. Not a toggle, so the label never changes.
+    /// Limpar tudo: back to a freshly opened show. Not a toggle, so the label never changes.
     Reset,
     Black,
     HideText,
@@ -526,7 +526,7 @@ pub(crate) fn menu_defs() -> Vec<MenuDef> {
 /// code and its tests stay; turn this on to bring it back.
 pub(crate) const AUTO_SHOWN: bool = false;
 
-/// How many shortcut buttons there are: F1 through F6, then Auto.
+/// How many shortcut buttons there are: F8, F2 through F6, then Auto.
 const SHORTCUT_COUNT: usize = 7;
 /// F2. The wider of "Esconder texto" and "Mostrar texto".
 const SHORTCUT_TEXT: usize = 1;
@@ -539,7 +539,7 @@ const SHORTCUT_AUTO: usize = 6;
 
 /// The shortcuts, left to right. F2, F3 and F5 also have a second label; the
 /// strings here are the ones drawn while the flag is off.
-const SHORTCUT_KEYS: [&str; SHORTCUT_COUNT] = ["", "F2", "F3", "F4", "F5", "F6", "A"];
+const SHORTCUT_KEYS: [&str; SHORTCUT_COUNT] = ["F8", "F2", "F3", "F4", "F5", "F6", "A"];
 
 fn shortcut_labels(tr: &Tr) -> [String; SHORTCUT_COUNT] {
     [
@@ -891,6 +891,7 @@ fn commands(
     );
     row.set_clip_rect(rect.expand2(Vec2::new(pad, 0.0)));
     let mut auto_button = None;
+    let clear_ink = row.theme().black_text;
     for (index, spec) in specs.iter().enumerate().take(shown) {
         let (word, widest) = match index {
             SHORTCUT_TEXT => (
@@ -916,7 +917,7 @@ fn commands(
             let pressed = patmos_kit::Button::new(word)
                 .variant(patmos_kit::Variant::Secondary)
                 .width(patmos_kit::Width::Fixed(BLACK_W))
-                .key(SHORTCUT_KEYS[index])
+                .key_first(SHORTCUT_KEYS[index])
                 .on(spec.on)
                 .warm(spec.on)
                 .enabled(spec.enabled)
@@ -925,7 +926,7 @@ fn commands(
                 out.intents.push(spec.intent);
             }
             out.placed.push(pressed.rect);
-            row.add_space(metrics.space(patmos_kit::space::SM));
+            row.add_space(metrics.space(patmos_kit::space::XS));
             continue;
         }
         let response = patmos_kit::command_key(
@@ -940,6 +941,7 @@ fn commands(
                 enabled: spec.enabled,
                 warm: spec.warm,
                 height: rect.height() / metrics.scale,
+                word_ink: (index == 0).then_some(clear_ink),
             },
         );
         if spec.enabled && response.intent.is_some() {
@@ -949,7 +951,12 @@ fn commands(
             auto_button = Some(response.rect);
         }
         out.placed.push(response.rect);
-        row.add_space(metrics.space(patmos_kit::space::XS));
+        let gap = if index == 0 {
+            patmos_kit::space::SM
+        } else {
+            patmos_kit::space::XS
+        };
+        row.add_space(metrics.space(gap));
     }
     out.auto_bar = auto_button.and_then(|button| auto_bar(&ui.theme(), button, state.auto_mark));
     if let Some(bar) = out.auto_bar {
@@ -1037,7 +1044,7 @@ pub(super) fn step_rects(rect: Rect, metrics: Metrics) -> [Rect; 2] {
 
 const NEXT_W: f32 = 152.0;
 const PREVIOUS_W: f32 = 132.0;
-const BLACK_W: f32 = 148.0;
+const BLACK_W: f32 = 136.0;
 const STEP_KEY_PREVIOUS: &str = "←";
 const STEP_KEY_NEXT: &str = "→";
 /// Their caps while a page is open.
@@ -2343,6 +2350,26 @@ mod tests {
             labels
         }
 
+        /// Where `label` was painted inside a bottom-bar shortcut.
+        fn shortcut_text_at(&self, state: &BarState<'_>, rect: Rect, label: &str) -> Pos2 {
+            let metrics = self.metrics();
+            let tr = Tr::new(self.lang);
+            let mut found = None;
+            self.ctx
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let _ = draw_bars(ui, self.size, metrics, &tr, state, self.auto);
+                        found = text_pos(ui.ctx(), ui.layer_id(), rect, label);
+                    },
+                )
+                .drop_without_applying_deltas();
+            found.unwrap_or_else(|| panic!("{label} was not painted in {rect:?}"))
+        }
+
         /// Where `label` was painted inside `rect`.
         fn text_at(&self, state: &BarState<'_>, rect: Rect, label: &str) -> Pos2 {
             let metrics = self.metrics();
@@ -2758,7 +2785,7 @@ mod tests {
     fn every_shortcut_sends_its_command_and_a_disabled_one_sends_nothing() {
         let harness = Harness::new(1280.0, 680.0, "pt-BR");
 
-        // Nothing live: Encerrar still ends the show. F2, F3, F4 and Auto are off, and F5 and F6 are not wired.
+        // Nothing live: Limpar tudo still clears the show. F2, F3, F4 and Auto are off, and F5 and F6 are not wired.
         let idle_state = idle();
         let out = harness.settle(&idle_state);
         let first = out.placed.len() - SHORTCUT_SHOWN;
@@ -2980,8 +3007,31 @@ mod tests {
             assert_eq!(hidden_labels[SHORTCUT_ALL], tr.t("shortcut-show-all"));
             assert_eq!(clear_labels[0], reset);
             assert_eq!(hidden_labels[0], reset);
-            assert_eq!(reset, if lang == "pt-BR" { "Encerrar" } else { "End" });
-            assert_eq!(SHORTCUT_KEYS[0], "");
+            assert_eq!(
+                reset,
+                if lang == "pt-BR" {
+                    "Limpar tudo"
+                } else {
+                    "Clear all"
+                }
+            );
+            assert_eq!(SHORTCUT_KEYS[0], "F8");
+            let hide_all = harness.settle(&clear);
+            let first = hide_all.placed.len() - SHORTCUT_SHOWN;
+            let all = hide_all.placed[first + SHORTCUT_ALL];
+            let key_at = harness.shortcut_text_at(&clear, all, "F3");
+            let word_at = harness.shortcut_text_at(&clear, all, &tr.t("shortcut-hide-all"));
+            assert!(
+                key_at.x < word_at.x,
+                "{lang}: F3 is after the word ({key_at:?} {word_at:?})"
+            );
+            let reset_rect = hide_all.placed[first];
+            let reset_key = harness.shortcut_text_at(&clear, reset_rect, "F8");
+            let reset_word = harness.shortcut_text_at(&clear, reset_rect, &reset);
+            assert!(
+                reset_key.x < reset_word.x,
+                "{lang}: F8 is after the word ({reset_key:?} {reset_word:?})"
+            );
             for state in [&clear, &hidden] {
                 let specs = shortcut_specs(
                     state,

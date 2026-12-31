@@ -1,6 +1,6 @@
 # 94 "Limpar tudo", and the keys of the bottom bar on one side
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
@@ -39,3 +39,9 @@ Today "Encerrar" (`shortcut-reset`, `view/top_bar.rs`) is a word at the left end
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+"Limpar tudo" (F8, "Clear all") is the old Encerrar: its word is orange, with F8 before it and a little more room after it. F8 works from both windows and not while a text is typed. "Esconder tudo" has F3 before its word and is 136 wide instead of 148, so the bar still fits at 1280 and 960 with the new cap. With nothing on the output a second press keeps the "Desfazer" of the first. The notice says "Tudo saiu da tela".
+
+"Limpar texto" and "Limpar fundo" were not renamed; settle them with 15.
+
+Not checked: a real projector, Windows, a volunteer pressing F8.

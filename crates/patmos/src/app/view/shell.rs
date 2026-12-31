@@ -689,6 +689,8 @@ pub(crate) struct FrameIn<'a> {
     pub notice_warning: bool,
     /// Label of the notice bar's action, when the notice has one.
     pub notice_action: Option<&'a str>,
+    /// An import or another long job: its words and how far it is, from 0 to 1.
+    pub progress: Option<(&'a str, f32)>,
     pub monitors: monitors::State<'a>,
     /// The live item as rows, under Programa. `None` when nothing is live.
     pub live_rows: Option<live_rows::State>,
@@ -752,6 +754,8 @@ pub(crate) struct FrameOut {
     pub notice_closed: bool,
     /// The notice bar's action was clicked.
     pub notice_action: bool,
+    /// "Cancelar" on the progress bar.
+    pub progress_cancelled: bool,
     pub live_picture: Option<Rect>,
     /// A row under Programa was clicked.
     pub live_rows: Vec<live_rows::Intent>,
@@ -1101,6 +1105,7 @@ pub(crate) fn frame(
     } else {
         (notice_closed, notice_action)
     };
+    let progress_cancelled = paint_progress(ui, laid.notice, metrics, tr, input.progress);
     let shown = floating::show(
         ui.ctx(),
         &laid,
@@ -1158,6 +1163,7 @@ pub(crate) fn frame(
         viewer_frame: viewed.frame,
         notice_closed,
         notice_action,
+        progress_cancelled,
         live_picture,
         live_rows,
         floating: shown.intents,
@@ -1478,6 +1484,42 @@ fn paint_notice(
         matches!(response.intent, Some(patmos_kit::NoticeIntent::Close)),
         matches!(response.intent, Some(patmos_kit::NoticeIntent::Action)),
     )
+}
+
+/// The progress bar sits on the row above the notice bar, so no notice replaces it. Returns
+/// whether "Cancelar" was clicked.
+fn paint_progress(
+    ui: &mut egui::Ui,
+    notice: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    progress: Option<(&str, f32)>,
+) -> bool {
+    let Some((text, fraction)) = progress else {
+        return false;
+    };
+    let rect = notice.translate(Vec2::new(0.0, -notice.height()));
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return false;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("progress-bar")
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(rect);
+    patmos_kit::progress(
+        &mut child,
+        metrics,
+        "centre-progress",
+        patmos_kit::Progress {
+            text,
+            fraction,
+            cancel_label: &tr.t("import-cancel"),
+        },
+    )
+    .cancelled
 }
 
 /// Which line the notice bar shows. A notice wins. The `--background` error stays until the
@@ -2898,6 +2940,7 @@ mod tests {
             notice: Some("O item ao vivo não está mais no roteiro."),
             notice_warning: false,
             notice_action: None,
+            progress: None,
             monitors: super::monitors::State {
                 live_heading: "Ao vivo · —",
                 live_badge: None,

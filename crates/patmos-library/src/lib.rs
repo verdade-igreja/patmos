@@ -1165,7 +1165,8 @@ impl Library {
         mode: ImportMode,
         verse: &str,
     ) -> Result<ImportReport, LibraryError> {
-        import_songs(&[dir.to_path_buf()], mode, verse, |song, mode| {
+        let every = |_: usize, _: usize, _: &Path| true;
+        import_songs(&[dir.to_path_buf()], mode, verse, every, |song, mode| {
             store_song(&mut self.conn, song, mode)
         })
     }
@@ -1178,7 +1179,20 @@ impl Library {
         mode: ImportMode,
         verse: &str,
     ) -> Result<ImportReport, LibraryError> {
-        import_songs(paths, mode, verse, |song, mode| {
+        Self::import_song_files_watched(library, paths, mode, verse, |_, _, _| true)
+    }
+
+    /// [`Library::import_song_files_shared`] that reports each file before it is read, as
+    /// `(its number from 1, the number of files, its path)`. `false` stops before that file:
+    /// the songs already stored stay, and the report counts only them.
+    pub fn import_song_files_watched(
+        library: &Mutex<Library>,
+        paths: &[PathBuf],
+        mode: ImportMode,
+        verse: &str,
+        step: impl FnMut(usize, usize, &Path) -> bool,
+    ) -> Result<ImportReport, LibraryError> {
+        import_songs(paths, mode, verse, step, |song, mode| {
             let mut library = library
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -3339,6 +3353,7 @@ fn import_songs(
     paths: &[PathBuf],
     mode: ImportMode,
     verse: &str,
+    mut step: impl FnMut(usize, usize, &Path) -> bool,
     mut store: impl FnMut(&Song, ImportMode) -> Result<OneFile, LibraryError>,
 ) -> Result<ImportReport, LibraryError> {
     let mut report = ImportReport::default();
@@ -3350,7 +3365,11 @@ fn import_songs(
             files.push(path.clone());
         }
     }
-    for path in files {
+    let total = files.len();
+    for (index, path) in files.into_iter().enumerate() {
+        if !step(index + 1, total, &path) {
+            break;
+        }
         match read_song_file(&path, verse) {
             Err(problem) => report.failed.push((path, problem)),
             Ok(song) => match store(&song, mode)? {

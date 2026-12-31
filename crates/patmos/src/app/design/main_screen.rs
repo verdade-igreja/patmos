@@ -19,7 +19,7 @@ use crate::session::format_event_date;
 
 pub(super) const SCREEN: Screen = Screen {
     name: "main",
-    states: &["nothing-open", "live", "fundos-folded"],
+    states: &["nothing-open", "live", "fundos-folded", "importing"],
     frames: super::DESIGN_FRAMES,
     draw,
 };
@@ -134,11 +134,26 @@ pub(super) fn fixture_cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<So
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let live = match state {
         "nothing-open" => false,
-        "live" | "fundos-folded" => true,
+        "live" | "fundos-folded" | "importing" => true,
         other => panic!("design screen main has no state {other}"),
     };
     let tr = Tr::new(lang);
-    with_fixture(&tr, live, |input| {
+    with_fixture(&tr, live, |mut input| {
+        if state == "importing" {
+            input.progress = Some((
+                if lang == "en" {
+                    "Importing 3 of 12: opening.mp4"
+                } else {
+                    "Importando 3 de 12: vinheta.mp4"
+                },
+                2.0 / 12.0,
+            ));
+            input.notice = Some(if lang == "en" {
+                "Exported."
+            } else {
+                "Exportação pronta."
+            });
+        }
         let visibility = Visibility {
             panel: true,
             live_monitor: true,
@@ -268,6 +283,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         ),
         notice: None,
         notice_warning: false,
+        progress: None,
         notice_action: None,
         monitors: MonitorState {
             live_heading: &live_heading,

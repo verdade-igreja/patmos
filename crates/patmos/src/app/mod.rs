@@ -1290,6 +1290,7 @@ impl PatmosApp {
             None => (None, false),
         };
         let notice_action = self.notice_action_label();
+        let progress = self.import_progress();
         self.settle_start();
         self.pump_ready(ui.ctx());
         self.poll_sound_test();
@@ -1416,6 +1417,9 @@ impl PatmosApp {
             notice: notice_text,
             notice_warning,
             notice_action: notice_action.as_deref(),
+            progress: progress
+                .as_ref()
+                .map(|(text, fraction)| (text.as_str(), *fraction)),
             monitors: view::MonitorState {
                 live_heading: &live_heading,
                 live_badge: badge.as_deref(),
@@ -1559,6 +1563,9 @@ impl PatmosApp {
         }
         if painted.notice_closed {
             self.close_notice();
+        }
+        if painted.progress_cancelled {
+            self.cancel_import();
         }
         for intent in painted.floating {
             match intent {

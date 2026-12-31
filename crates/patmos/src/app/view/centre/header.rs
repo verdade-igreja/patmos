@@ -1334,6 +1334,7 @@ mod tests {
             },
             notice: None,
             notice_warning: false,
+            progress: None,
             notice_action: None,
             monitors: super::super::super::monitors::State {
                 live_heading: "Programa",

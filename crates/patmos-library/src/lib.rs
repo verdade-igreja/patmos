@@ -9,6 +9,7 @@
 //! `patmos_core::timing::write` text: one row for the song (`item_id` NULL) and one for an item.
 
 mod announcement;
+mod convert;
 mod error;
 mod generated;
 mod media;

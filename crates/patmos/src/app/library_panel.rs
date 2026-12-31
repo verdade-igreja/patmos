@@ -1881,7 +1881,7 @@ mod tests {
     }
 
     #[test]
-    fn files_dropped_on_the_run_order_go_to_the_target_in_order_and_other_types_are_ignored() {
+    fn files_dropped_on_the_run_order_go_to_the_target_in_order_and_other_types_are_refused() {
         let mut app = app();
         let section = lock_library(&app.library)
             .add_section(app.event.id, "Mídia", None)
@@ -1908,7 +1908,7 @@ mod tests {
             "under its section"
         );
         assert_eq!(app.media.len(), 2, "the .txt is not imported");
-        assert!(app.notice.is_none());
+        assert!(app.notice.take().is_some_and(|text| text.contains(".txt")));
         // A single image stays an image. A duplicate is one library file (K19).
         app.library_target = None;
         let again = app

@@ -385,6 +385,9 @@ impl PatmosApp {
                 images.push(path.clone());
             } else if is_video_file(path) {
                 video = true;
+            } else {
+                let file = super::sidebar::media::file_label(path);
+                self.notice = Some(super::imports::unsupported(&self.tr, &file));
             }
         }
         let note = video.then(|| self.tr.t("drop-deck-video"));

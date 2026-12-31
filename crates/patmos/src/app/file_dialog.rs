@@ -123,7 +123,7 @@ fn pick(request: DialogRequest) -> DialogResult {
         } => {
             let paths = rfd::FileDialog::new()
                 .set_title(title)
-                .add_filter(filter_name, &["png", "jpg", "jpeg", "webp"])
+                .add_filter(filter_name, crate::deck::IMAGE_EXTENSIONS)
                 .pick_files();
             DialogResult::DeckFiles { paths, target }
         }
@@ -167,7 +167,7 @@ fn pick(request: DialogRequest) -> DialogResult {
         } => {
             let paths = rfd::FileDialog::new()
                 .set_title(title)
-                .add_filter(filter_name, &["png", "jpg", "jpeg", "webp"])
+                .add_filter(filter_name, crate::deck::IMAGE_EXTENSIONS)
                 .pick_files();
             DialogResult::AppendDeckImages { item, paths }
         }

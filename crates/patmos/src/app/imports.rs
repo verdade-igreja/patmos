@@ -15,7 +15,7 @@ use std::time::Duration;
 use eframe::egui;
 use patmos_library::{
     DeckEntry, EventId, ImportMode, ImportReport, ItemId, Library, LibraryError, MediaId,
-    PlaylistId,
+    MediaKind, PlaylistId,
 };
 
 use crate::session::{ImportWords, Selection};
@@ -326,6 +326,18 @@ fn worker(
     }
 }
 
+/// "Patmos não abre .psd. Exporte como JPG ou PNG."
+pub(in crate::app) fn unsupported(tr: &crate::i18n::Tr, file: &str) -> String {
+    let ext = Path::new(file)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext {
+        Some(ext) => tr.t_args("notice-media-unsupported", &[("ext", format!(".{ext}"))]),
+        None => tr.t("error-unsupported-media"),
+    }
+}
+
 impl super::PatmosApp {
     /// Imports the files beside the window, then does `after` with them. `note` is what the
     /// operator is told at the end when no file failed. With no file it is told now.
@@ -447,6 +459,7 @@ impl super::PatmosApp {
     ) {
         // What follows may replace this with a reason of its own.
         self.notice = match failed {
+            Some((file, LibraryError::UnsupportedMedia)) => Some(unsupported(&self.tr, &file)),
             Some((file, error)) => {
                 let why = library_notice(&self.tr, &error);
                 Some(
@@ -461,7 +474,18 @@ impl super::PatmosApp {
             return;
         }
         let mut picks = Vec::new();
-        for Stored { ids, deck } in stored {
+        let mut left_out = false;
+        for Stored { mut ids, deck } in stored {
+            // A moving GIF picked with pictures came in as a video: a deck holds pictures only.
+            if deck.is_some() || matches!(ask.after, After::AppendToDeck { .. }) {
+                let picked = ids.len();
+                ids.retain(|id| {
+                    self.media
+                        .iter()
+                        .any(|media| media.id == *id && media.kind == MediaKind::Image)
+                });
+                left_out |= ids.len() < picked;
+            }
             match deck {
                 Some(_) if ids.is_empty() => {}
                 Some(name) => picks.push(Pick::Deck(DeckEntry {
@@ -471,6 +495,9 @@ impl super::PatmosApp {
                 })),
                 None => picks.extend(ids.into_iter().map(Pick::Media)),
             }
+        }
+        if left_out {
+            self.notice = Some(self.tr.t("drop-deck-video"));
         }
         if picks.is_empty() || matches!(ask.after, After::Stay) {
             return;
@@ -667,6 +694,22 @@ mod tests {
         app.finish_imports();
         assert_eq!(app.items.len(), rows + 1);
         assert!(app.notice.as_deref().unwrap().contains("sumiu.png"));
+    }
+
+    #[test]
+    fn a_type_patmos_does_not_open_is_named_with_what_to_do() {
+        let (mut app, _, _) = two_songs();
+        let dir = tempfile::tempdir().unwrap();
+        let art = dir.path().join("arte.PSD");
+        std::fs::write(&art, b"x").unwrap();
+        app.drop_on_run_order(std::slice::from_ref(&art), None);
+        app.finish_imports();
+        assert_eq!(app.notice, Some(unsupported(&app.tr, "arte.psd")));
+        assert!(app.notice.as_deref().unwrap().contains(".psd"));
+        app.notice = None;
+        app.take_files(vec![art]);
+        app.finish_imports();
+        assert_eq!(app.notice, Some(unsupported(&app.tr, "arte.psd")));
     }
 
     #[test]

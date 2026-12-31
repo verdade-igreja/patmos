@@ -6,8 +6,10 @@
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
-/// Extensions the library stores as images. A deck skips anything else.
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+/// Extensions the library stores as images, converted or not. A deck skips anything else. A
+/// moving GIF turns out to be a video only when it is read, and is left out then.
+pub(crate) const IMAGE_EXTENSIONS: &[&str] =
+    &["png", "jpg", "jpeg", "webp", "heic", "heif", "bmp", "gif"];
 
 /// Image files to import, in natural name order, and how many other files were left out.
 #[derive(Clone, Debug, PartialEq, Eq)]

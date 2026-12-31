@@ -14,5 +14,6 @@ directories.workspace = true
 chrono.workspace = true
 unicode-normalization.workspace = true
 image.workspace = true
+heif-oxide = "0.4"
 sha2.workspace = true
 tempfile.workspace = true

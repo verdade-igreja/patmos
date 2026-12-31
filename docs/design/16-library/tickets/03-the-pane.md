@@ -39,3 +39,6 @@ The right side belongs to the chosen item, of any kind. Replaces the song previe
   which has nothing else to edit until 08). Several chosen show their names under the count, as many
   as fit. Still to do: the lyrics as text lines, a song's preview on "Tudo", and the fit and look
   checks.
+- 2026-12-31: on "Tudo" the panel shows the first two lines of a song or an announcement. The design
+  shows them under the verse's name, and the whole preview is still only on Letras. The screenshot
+  fixtures have no lyrics, so this was not seen drawn.

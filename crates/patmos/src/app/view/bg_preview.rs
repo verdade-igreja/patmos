@@ -21,8 +21,10 @@ pub(crate) struct State<'a> {
     pub sample: &'a str,
     /// A fundo animado look, playing. `None` for a file.
     pub look: Option<super::fundo::Picture>,
-    /// Width over height of the picture. A file is 16:9; a look uses the projector.
+    /// Width over height of the picture: the projector's.
     pub aspect: f32,
+    /// How a file meets the screen, its pixels and the output's. `None` fills the picture.
+    pub placed: Option<(patmos_core::Encaixe, [u32; 2], [u32; 2])>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,12 +164,21 @@ fn paint_player(
     } else {
         match state.frame {
             Some(texture) => {
-                ui.painter().image(
-                    texture.id(),
-                    picture,
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    egui::Color32::WHITE,
-                );
+                let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                let (to, uv) = state
+                    .placed
+                    .and_then(|(mode, pixels, frame)| {
+                        // A file with no stored size is measured by what was decoded.
+                        let pixels = if pixels.contains(&0) {
+                            texture.resolution().map(|side| side as u32)
+                        } else {
+                            pixels
+                        };
+                        super::viewer::fitted(picture, pixels, frame, mode)
+                    })
+                    .unwrap_or((picture, whole));
+                ui.painter_at(picture)
+                    .image(texture.id(), to, uv, egui::Color32::WHITE);
             }
             None => patmos_kit::paint_text(
                 ui,
@@ -302,6 +313,7 @@ mod tests {
                     light: ui_stand_light(),
                 }),
                 aspect: 16.0 / 9.0,
+                placed: None,
             };
             let input = egui::RawInput {
                 screen_rect: Some(win),
@@ -341,6 +353,7 @@ mod tests {
             sample: "Grande é o Senhor",
             look: None,
             aspect: 16.0 / 9.0,
+            placed: None,
         };
         let run = |ctx: &egui::Context, events: Vec<egui::Event>| {
             let mut out = Vec::new();

@@ -548,6 +548,21 @@ footer {
 
 .sheet-close { margin: 8px 12px 12px; }
 
+#refusal {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  top: calc(56px + env(safe-area-inset-top));
+  z-index: 6;
+  margin: 0;
+  padding: 12px;
+  background: var(--warm-fill);
+  border: 1px solid var(--black-border);
+  border-radius: 6px;
+  color: var(--black-text);
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dot.is-wait { animation: none; }
 }

@@ -109,9 +109,13 @@ pub(crate) fn command_refusal(
     }
     let live_item = state.live.as_ref().map(|live| live.item);
     if refused_while_blocked(command, state.blocked, live_item) {
+        // The phone says what the computer is doing.
         return Some(CommandRefusal {
             status: 400,
-            reason: "not_applicable",
+            reason: match state.blocked {
+                RemoteBlock::Recording => "recording",
+                RemoteBlock::Editing | RemoteBlock::None => "editing",
+            },
         });
     }
     None
@@ -474,6 +478,16 @@ mod tests {
         reason: "not_applicable",
     });
 
+    const EDITING: Option<CommandRefusal> = Some(CommandRefusal {
+        status: 400,
+        reason: "editing",
+    });
+
+    const RECORDING: Option<CommandRefusal> = Some(CommandRefusal {
+        status: 400,
+        reason: "recording",
+    });
+
     /// Every row of the busy-centre table, with a song live (item 30 here stands for the live
     /// item, so `go_live` of 30 is a move inside it and 10 is another item).
     #[test]
@@ -515,15 +529,15 @@ mod tests {
             let command = parse(body).unwrap();
             assert_eq!(command_refusal(&command, &idle), None, "{body}");
             assert_eq!(command_refusal(&command, &editing), None, "{body}");
-            assert_eq!(command_refusal(&command, &recording), REFUSED, "{body}");
+            assert_eq!(command_refusal(&command, &recording), RECORDING, "{body}");
         }
         let command = parse(other).unwrap();
         assert_eq!(command_refusal(&command, &idle), None);
-        assert_eq!(command_refusal(&command, &editing), REFUSED);
-        assert_eq!(command_refusal(&command, &recording), REFUSED);
+        assert_eq!(command_refusal(&command, &editing), EDITING);
+        assert_eq!(command_refusal(&command, &recording), RECORDING);
         // Nothing live: every go_live is "another item".
         let empty = blocked_state(RemoteBlock::Editing, None);
-        assert_eq!(command_refusal(&command, &empty), REFUSED);
+        assert_eq!(command_refusal(&command, &empty), EDITING);
         // An unknown id stays missing, not busy.
         let missing = parse(r#"{"command":"go_live","item":99,"row":0}"#).unwrap();
         assert_eq!(
@@ -548,7 +562,7 @@ mod tests {
         let again = parse(r#"{"command":"go_live","item":30,"row":0}"#).unwrap();
         assert_eq!(command_refusal(&again, &video), None);
         let song = parse(r#"{"command":"go_live","item":10,"row":0}"#).unwrap();
-        assert_eq!(command_refusal(&song, &video), REFUSED);
+        assert_eq!(command_refusal(&song, &video), EDITING);
         assert!(refused_while_blocked(&song, RemoteBlock::Editing, Some(30)));
         assert!(!refused_while_blocked(
             &again,

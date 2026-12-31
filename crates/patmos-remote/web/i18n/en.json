@@ -38,5 +38,12 @@
   "kind_video": "Video",
   "kind_deck": "Deck",
   "kind_image": "Image",
-  "kind_announcement": "Announcement"
+  "kind_announcement": "Announcement",
+  "refused_editing": "An editor is open on the computer.",
+  "refused_recording": "The computer is recording timings.",
+  "refused_not_applicable": "That does not apply to what is live.",
+  "refused_not_found": "That item left the run order.",
+  "refused_rate": "Too many taps. Wait a moment.",
+  "refused_unavailable": "The computer did not answer. Try again.",
+  "refused_other": "That did not work. Try again."
 }

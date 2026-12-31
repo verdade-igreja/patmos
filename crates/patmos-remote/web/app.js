@@ -6,6 +6,15 @@ var RING_C = 2 * Math.PI * 15;
 var BACKOFF_START = 1000;
 var BACKOFF_MAX = 15000;
 var TIMING_SLACK_MS = 500;
+var REFUSAL_MS = 5000;
+var REFUSALS = {
+  editing: "refused_editing",
+  recording: "refused_recording",
+  not_applicable: "refused_not_applicable",
+  not_found: "refused_not_found",
+  rate_limited: "refused_rate",
+  unavailable: "refused_unavailable"
+};
 
 var app = {
   lang: "pt-BR",
@@ -24,6 +33,8 @@ var app = {
   ringFrame: 0,
   searchTimer: 0,
   searchGen: 0,
+  refusalTimer: 0,
+  refusalKey: "",
   rowsKey: "",
   liveRow: null,
   chipsKey: "",
@@ -380,11 +391,34 @@ function send(body, vibrate) {
     },
     body: JSON.stringify(body)
   }).then(function (res) {
-    if (res.status === 401) forgetToken();
+    if (res.status === 401) {
+      forgetToken();
+      return null;
+    }
+    if (res.ok) {
+      showRefusal("");
+      return null;
+    }
+    return res.json().catch(function () {
+      return {};
+    }).then(function (body) {
+      showRefusal(REFUSALS[body && body.error] || "refused_other");
+    });
   }).catch(function () {
     setConnected(false);
     scheduleReconnect();
   });
+}
+
+// The line that says why a tap did nothing. It floats, so nothing moves under the thumb.
+function showRefusal(key) {
+  if (app.refusalTimer) clearTimeout(app.refusalTimer);
+  app.refusalTimer = 0;
+  app.refusalKey = key;
+  var line = document.getElementById("refusal");
+  line.textContent = key ? t(key) : "";
+  line.hidden = !key;
+  if (key) app.refusalTimer = setTimeout(function () { showRefusal(""); }, REFUSAL_MS);
 }
 
 function noteTiming(live) {

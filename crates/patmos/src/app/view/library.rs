@@ -1981,6 +1981,10 @@ fn menu(
                 "fundo-menu-favorite"
             });
             let mut entries = vec![(favorite, Intent::FavoriteLook(key))];
+            // A ready look keeps its own name.
+            if row.lists.get(2).copied().unwrap_or(false) {
+                entries.insert(0, (tr.t("run-rename"), Intent::Rename(key)));
+            }
             // The one on the wall, or the one it comes back to, cannot be deleted.
             if row.lists.get(1).copied().unwrap_or(false) {
                 entries.push((tr.t("fundo-menu-delete"), Intent::Delete(key)));

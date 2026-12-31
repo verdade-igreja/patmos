@@ -43,6 +43,12 @@ pub(in crate::app) enum NamePrompt {
         name: String,
         fault: Option<NameFault>,
     },
+    /// A saved fundo animado.
+    Look {
+        id: u64,
+        name: String,
+        fault: Option<NameFault>,
+    },
     /// A version of the song page.
     Version {
         id: VersionId,
@@ -58,6 +64,7 @@ impl NamePrompt {
             | Self::Media { name, .. }
             | Self::Announcement { name, .. }
             | Self::Collection { name, .. }
+            | Self::Look { name, .. }
             | Self::Version { name, .. } => name,
         }
     }
@@ -68,6 +75,7 @@ impl NamePrompt {
             | Self::Media { name, .. }
             | Self::Announcement { name, .. }
             | Self::Collection { name, .. }
+            | Self::Look { name, .. }
             | Self::Version { name, .. } => name,
         }
     }
@@ -78,6 +86,7 @@ impl NamePrompt {
             | Self::Media { fault, .. }
             | Self::Announcement { fault, .. }
             | Self::Collection { fault, .. }
+            | Self::Look { fault, .. }
             | Self::Version { fault, .. } => *fault,
         }
     }
@@ -88,6 +97,7 @@ impl NamePrompt {
             | Self::Media { fault: slot, .. }
             | Self::Announcement { fault: slot, .. }
             | Self::Collection { fault: slot, .. }
+            | Self::Look { fault: slot, .. }
             | Self::Version { fault: slot, .. } => *slot = fault,
         }
     }
@@ -247,8 +257,22 @@ impl PatmosApp {
             NamePrompt::Media { id, .. } => self.write_media_name(id, &name),
             NamePrompt::Announcement { id, .. } => self.write_announcement_name(id, &name),
             NamePrompt::Collection { id, .. } => self.write_collection_name(id, &name),
+            NamePrompt::Look { id, .. } => self.write_look_name(id, &name),
             NamePrompt::Version { id, .. } => self.write_version_name(id, &name, ctx),
         }
+    }
+
+    fn write_look_name(&mut self, id: u64, name: &str) {
+        let taken = self.backdrop.all_tiles().iter().any(|tile| {
+            tile.id != id && super::settings::display_name(&self.tr, &tile.stored_name) == name
+        });
+        if taken {
+            self.mark_name(NameFault::Duplicate);
+            return;
+        }
+        self.backdrop.rename(id, name);
+        self.store_backdrop();
+        self.name_prompt = None;
     }
 
     fn mark_name(&mut self, fault: NameFault) {

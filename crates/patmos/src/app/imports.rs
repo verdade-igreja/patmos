@@ -638,14 +638,16 @@ impl super::PatmosApp {
                 let open = self.recording.is_none() && self.selection == ask.selection;
                 self.remember_run();
                 let mut added = false;
-                for pick in picks {
+                for pick in &picks {
                     if let Pick::Deck(deck) = pick
-                        && self.add_picked_deck_now(&deck, target, open)
+                        && self.add_picked_deck_now(deck, target, open)
                     {
                         added = true;
                     }
                 }
-                if !added {
+                if added {
+                    self.show_brought(picks);
+                } else {
                     self.forget_run();
                 }
             }

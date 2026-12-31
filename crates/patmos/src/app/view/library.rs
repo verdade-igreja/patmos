@@ -230,6 +230,8 @@ pub(crate) enum Intent {
     Delete(i64),
     /// Slides: rename the deck at this list index.
     Rename(i64),
+    /// "Criar imagem" on the chosen fundo animado.
+    MakeImage(i64),
     /// Slides: duplicate the deck at this list index.
     Duplicate(i64),
     UseAsBackground(i64),
@@ -319,6 +321,7 @@ pub(crate) enum Control {
     UseBackground,
     /// The panel's picture of the chosen fundo animado, moving.
     PlayingLook,
+    MakeImage,
     /// "Mostrar tudo" in the order menu.
     ShowEverything,
     /// The two view buttons: tiles (`false`) and list.

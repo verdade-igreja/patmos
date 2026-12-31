@@ -29,6 +29,8 @@ pub(in crate::app) enum UndoOffer {
     Collection,
     /// Put back a fundo animado that was deleted.
     Look,
+    /// Take away a file just made from something in the library.
+    Made,
     /// Keep the edited deck only in this run order.
     CopyDeck,
     /// Open the run order a service of Emet filled.
@@ -72,6 +74,7 @@ pub(in crate::app) enum UndoStep {
     Fundo(crate::backdrop::EditorCapture),
     Collection(patmos_library::PlaylistCapture),
     Look(Box<LookCapture>),
+    Made(patmos_library::MediaId),
 }
 
 /// A deleted fundo animado, and what wore it.
@@ -246,6 +249,7 @@ impl PatmosApp {
             Some(UndoOffer::Recording) => self.undo_discarded_recording(),
             Some(UndoOffer::Collection) => self.undo_collection(),
             Some(UndoOffer::Look) => self.undo_deleted_look(ctx),
+            Some(UndoOffer::Made) => self.undo_made(ctx),
             Some(UndoOffer::CopyDeck) => self.copy_deck_here(ctx),
             Some(UndoOffer::OpenRun(event)) => {
                 self.retract_offer();
@@ -271,6 +275,7 @@ impl PatmosApp {
             Some(UndoStep::DeletedRun(..)) => self.undo_deleted_run(ctx),
             Some(UndoStep::Collection(_)) => self.undo_collection(),
             Some(UndoStep::Look(_)) => self.undo_deleted_look(ctx),
+            Some(UndoStep::Made(_)) => self.undo_made(ctx),
             None => {}
         }
     }
@@ -340,6 +345,24 @@ impl PatmosApp {
         }
         self.wear_item_looks();
         self.sync_background(ctx);
+    }
+
+    pub(in crate::app) fn offer_made_undo(&mut self, made: patmos_library::MediaId) {
+        let name = self.media.iter().find(|media| media.id == made);
+        let name = name.map(|media| media.name.clone()).unwrap_or_default();
+        let notice = self.tr.t_args("lib-image-made", &[("name", name)]);
+        self.push_undo(UndoStep::Made(made));
+        self.offer(notice, UndoOffer::Made);
+    }
+
+    fn undo_made(&mut self, ctx: &eframe::egui::Context) {
+        let Some(UndoStep::Made(made)) = self.undo.last().cloned() else {
+            return;
+        };
+        self.undo.pop();
+        self.retract_offer();
+        self.confirm_delete_media(made, ctx);
+        self.refresh_library_lists();
     }
 
     fn undo_collection(&mut self) {

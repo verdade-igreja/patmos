@@ -883,6 +883,11 @@ impl PatmosApp {
                     }
                     _ => {}
                 },
+                Intent::MakeImage(key) => {
+                    if let Ok(id) = u64::try_from(key) {
+                        self.make_image_from_look(id);
+                    }
+                }
                 Intent::FavoriteLook(key) => {
                     if let Ok(id) = u64::try_from(key) {
                         self.apply_settings(ctx, vec![view::SettingsIntent::BackdropFavorite(id)]);
@@ -1731,6 +1736,25 @@ impl PatmosApp {
     }
 
     /// Goes to the files just brought: they are chosen and in view on the page that asked.
+    /// Chooses what was just made, on "Tudo" with every kind, and offers to take it back.
+    pub(in crate::app) fn finish_made(&mut self, picks: Vec<Pick>) {
+        let Some(&Pick::Media(made)) = picks.first() else {
+            return;
+        };
+        // It is called what the fundo is called, not what the file was.
+        let file = self.media.iter().find(|media| media.id == made);
+        if let Some(name) = file.and_then(|media| media.name.strip_suffix(".png")) {
+            let name = name.to_owned();
+            let renamed = lock_library(&self.library).rename_media(made, &name);
+            if let Err(err) = renamed.and_then(|()| self.refresh_media()) {
+                log::warn!("name of a made image: {err}");
+            }
+        }
+        self.library_panel.looks_only = false;
+        self.show_brought(picks);
+        self.offer_made_undo(made);
+    }
+
     pub(in crate::app) fn show_brought(&mut self, mut picks: Vec<Pick>) {
         let Some(kind @ (RunLibrary::All | RunLibrary::Media | RunLibrary::Slides)) =
             library_topic(self.floating.topic())
@@ -2448,6 +2472,27 @@ mod tests {
             "the loop does not restart"
         );
         assert!(app.play_chosen_look(&ctx, RunLibrary::Songs).is_none());
+    }
+
+    #[test]
+    fn a_made_image_is_chosen_and_desfazer_takes_it_away() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        app.floating.open_topic(view::Topic::Library);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Aurora.png");
+        image::save_buffer(&path, &[7; 16], 2, 2, image::ExtendedColorType::Rgba8).unwrap();
+        app.import_files(vec![Batch::files(vec![path])], None, After::Made);
+        app.finish_imports();
+        let named: Vec<_> = app.media.iter().map(|m| m.name.clone()).collect();
+        let made = app.media.iter().find(|m| m.name == "Aurora");
+        let made = made
+            .unwrap_or_else(|| panic!("{named:?} {:?}", app.notice_action_label()))
+            .id;
+        assert_eq!(app.library_panel.picked, [Pick::Media(made)]);
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+        app.apply_notice_action(&ctx);
+        assert!(app.media.iter().all(|m| m.id != made));
     }
 
     #[test]

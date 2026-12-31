@@ -21,3 +21,8 @@ Design: ../reference/library-new-fundo-pt-br-1080.png, ../reference/library-new-
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+2026-12-31 (Claude), first part: a fundo animado has "Criar imagem" in the pane (1920×1080 at
+`Stills::PHASE`, painted on a worker). The image comes into the library under the fundo's name, is
+chosen on the wall, and "Desfazer" takes it and its file away. Still to do: Vídeo and Variação,
+the actions of the other kinds, where a made file came from, "Ligado a", "Exportar…".

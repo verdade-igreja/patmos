@@ -268,6 +268,29 @@ fn item(
             Align2::LEFT_CENTER,
         );
     }
+    // How a song or an announcement begins. A song with no words has its title there.
+    if !matches!(kind, Library::Songs | Library::Announcements) || row.slide == row.title {
+        return;
+    }
+    let step = m.px(size::HELP_H);
+    let mut top = under.bottom() + m.space(space::MD);
+    for text in row.slide.lines() {
+        if top + step > rect.bottom() {
+            return;
+        }
+        let at = Rect::from_min_size(Pos2::new(rect.left(), top), Vec2::new(rect.width(), step));
+        let font = m.font(TextRole::Body);
+        let shown = patmos_kit::ellipsize(ui, text, font.clone(), at.width());
+        patmos_kit::paint_text(
+            ui,
+            at,
+            &shown,
+            font,
+            theme.text.primary,
+            Align2::LEFT_CENTER,
+        );
+        top += step;
+    }
 }
 
 fn plain_button(

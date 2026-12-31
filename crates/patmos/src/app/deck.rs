@@ -406,7 +406,7 @@ impl PatmosApp {
     }
 
     /// Imported images join the end of `item`. A deck deleted meanwhile leaves them in the library.
-    /// They take the fit that all the deck's images share, or Ajustar when they differ.
+    /// They take the fit that all the deck's images share, or each its file's when they differ.
     pub(in crate::app) fn append_to_deck(
         &mut self,
         item: ItemId,
@@ -416,9 +416,12 @@ impl PatmosApp {
         let Some(mut deck) = self.deck_by_id(item).cloned() else {
             return;
         };
-        let fit = shared_fit(&deck.fits).unwrap_or_default();
+        let shared = shared_fit(&deck.fits);
         deck.fits.resize(deck.images.len(), Encaixe::Fit);
-        deck.fits.resize(deck.images.len() + ids.len(), fit);
+        deck.fits.extend(
+            ids.iter()
+                .map(|id| shared.unwrap_or_else(|| self.encaixe_of_media(*id).0)),
+        );
         deck.images.extend(ids);
         self.store_deck(&deck, ctx);
     }

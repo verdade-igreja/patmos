@@ -4854,7 +4854,7 @@ fn v16_database_gets_the_video_volume_column_and_old_videos_keep_the_full_level(
 }
 
 #[test]
-fn a_new_file_is_fit_and_setting_a_mode_survives_reopen() {
+fn a_new_image_is_fill_and_setting_a_mode_survives_reopen() {
     let root = tempfile::tempdir().unwrap();
     let db = root.path().join("patmos.db");
     let src = root.path().join("a.png");
@@ -4862,7 +4862,7 @@ fn a_new_file_is_fit_and_setting_a_mode_survives_reopen() {
     let id = {
         let mut library = Library::open(&db).unwrap();
         let id = library.import_media(&src).unwrap();
-        assert_eq!(library.get_media(id).unwrap().encaixe, Encaixe::Fit);
+        assert_eq!(library.get_media(id).unwrap().encaixe, Encaixe::Fill);
         library.set_encaixe(id, "stretch").unwrap();
         assert!(matches!(
             library.set_encaixe(id, "cover"),
@@ -5966,7 +5966,9 @@ fn fit_deck() -> (Library, ItemId, super::DeckId, [MediaId; 2]) {
     let mut add = |name: &str, colour: u8| {
         let path = root.path().join(name);
         write_rgb(&path, 2, 2, [colour, 0, 0]);
-        library.import_media(&path).unwrap()
+        let id = library.import_media(&path).unwrap();
+        library.set_encaixe(id, "fit").unwrap();
+        id
     };
     let images = [add("a.png", 1), add("b.png", 2)];
     let event = library.create_event("2026-12-27", "Culto").unwrap();

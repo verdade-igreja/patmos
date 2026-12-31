@@ -665,7 +665,8 @@ fn editing_a_song_from_the_roteiro_opens_the_version_the_item_uses() {
     assert_eq!(app.page, before, "a missing item does nothing");
 }
 
-/// A deck of two pictures, so the item menu can write one file or both.
+/// A deck of two pictures, so the item menu can write one file or both. Both are set to
+/// Ajustar, so a test sees every change of fit.
 fn one_deck() -> (
     super::PatmosApp,
     patmos_library::ItemId,
@@ -682,7 +683,9 @@ fn one_deck() -> (
         image::RgbImage::from_pixel(2, 2, image::Rgb([shade, 2, 3]))
             .save(&file)
             .expect("png");
-        ids.push(session.library.import_media(&file).expect("media"));
+        let id = session.library.import_media(&file).expect("media");
+        session.library.set_encaixe(id, "fit").expect("fit");
+        ids.push(id);
     }
     let deck = session
         .library
@@ -6547,6 +6550,34 @@ fn a_fit_moves_with_its_image_and_a_new_image_takes_the_decks() {
     assert_eq!(fits_of(&app, deck), [Fit, Fill, Fill, Fit]);
     app.remove_deck_image(deck, 0, &ctx);
     assert_eq!(fits_of(&app, deck), [Fill, Fill, Fit]);
+}
+
+#[test]
+fn an_imported_image_fills_the_screen_alone_and_in_a_deck() {
+    use patmos_core::Encaixe::{Fill, Fit};
+    let ctx = egui::Context::default();
+    let (mut app, deck, images) = one_deck();
+    let temp = tempfile::tempdir().expect("temp dir");
+    let file = temp.path().join("c.png");
+    image::RgbImage::from_pixel(3, 2, image::Rgb([200, 2, 3]))
+        .save(&file)
+        .expect("png");
+    let new = super::lock_library(&app.library)
+        .import_media(&file)
+        .expect("media");
+    app.refresh_media().expect("media");
+    // A deck of one fit gives it to the new image; a mixed one leaves it with its file's.
+    app.append_to_deck(deck, vec![new], &ctx);
+    assert_eq!(fits_of(&app, deck), [Fit; 3]);
+    app.fit_deck(deck, Some(&[0]), Fill, &ctx);
+    app.append_to_deck(deck, vec![images[0], new], &ctx);
+    assert_eq!(fits_of(&app, deck), [Fill, Fit, Fit, Fit, Fill]);
+    let event = app.event.id;
+    let id = super::lock_library(&app.library)
+        .add_deck_item(event, "Novas", &[new])
+        .expect("deck");
+    app.reload_items().expect("items");
+    assert_eq!(fits_of(&app, id), [Fill]);
 }
 
 #[test]

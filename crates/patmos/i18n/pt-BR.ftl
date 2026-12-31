@@ -673,7 +673,6 @@ fundo-layer-speed = Rapidez
 fundo-search-modelos = Buscar estilos
 fundo-keep-colours = Manter minhas cores
 fundo-modelos-empty = Nenhum estilo encontrado
-fundo-undo = Desfazer
 fundo-movement = Movimento
 fundo-prev-movement = Movimento anterior
 fundo-next-movement = Próximo movimento

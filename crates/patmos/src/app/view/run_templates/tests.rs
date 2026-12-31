@@ -45,6 +45,7 @@ fn state(lines: usize) -> TemplatesIn {
         }),
         status: "Salvo".into(),
         problem: false,
+        can_undo: false,
     }
 }
 

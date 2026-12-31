@@ -17,7 +17,7 @@ pub(super) const HEADER_H: f32 = 48.0;
 pub(super) const FOOT_H: f32 = 52.0;
 /// "Voltar" with its caret and the key cap "Esc", wide enough for "Voltar" and "Back".
 const BACK_W: f32 = 136.0;
-const UNDO_KEY: &str = if cfg!(target_os = "macos") {
+pub(super) const UNDO_KEY: &str = if cfg!(target_os = "macos") {
     "⌘ Z"
 } else {
     "Ctrl Z"

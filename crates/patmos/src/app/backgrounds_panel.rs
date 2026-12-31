@@ -3630,4 +3630,26 @@ mod tests {
         let kept = made_videos(&lock_library(&app.library));
         assert!(kept.contains(&digest), "a restart still knows it");
     }
+
+    #[test]
+    fn desfazer_in_the_fundo_editor_gives_back_every_change_one_at_a_time() {
+        let mut fixture = fixture();
+        let ctx = egui::Context::default();
+        let app = &mut fixture.app;
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropNew]);
+        let first = app.backdrop.draft().clone();
+        assert!(!app.backdrop.can_undo());
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropBrightness(0.2)]);
+        let second = app.backdrop.draft().clone();
+        app.apply_settings(
+            &ctx,
+            vec![view::SettingsIntent::BackdropName("Noite".into())],
+        );
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropUndo]);
+        assert_eq!(app.backdrop.typed_name(), None);
+        assert_eq!(app.backdrop.draft(), &second);
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropUndo]);
+        assert_eq!(app.backdrop.draft(), &first);
+        assert!(!app.backdrop.can_undo());
+    }
 }

@@ -178,6 +178,18 @@ impl Slot {
     }
 }
 
+/// What "Desfazer" puts back in the fundo editor: the recipe and the typed name.
+#[derive(Clone, Debug)]
+pub(crate) struct DraftSnapshot {
+    recipe: Recipe,
+    typed_name: Option<String>,
+}
+
+/// Names a control whose changes in a row are one step: its kind and the layer it works on.
+pub(crate) type ChangeGroup = (&'static str, usize);
+
+const HISTORY_CAP: usize = 100;
+
 /// The fundo editor as it was when the sheet closed with unsaved changes.
 #[derive(Clone, Debug)]
 pub(crate) struct EditorCapture {
@@ -248,7 +260,10 @@ pub(crate) struct State {
     /// "Manter minhas cores". In memory only.
     keep_colours: bool,
     /// The draft from before the last look was applied.
-    modelos_undo: Option<(Recipe, Option<String>)>,
+    /// What "Desfazer" gives back in the editor, newest last. Each opening starts empty.
+    history: Vec<DraftSnapshot>,
+    /// The control being dragged or typed in: all it does is one step of the history.
+    change_group: Option<ChangeGroup>,
     /// Visible Modelos tiles, as fingerprints, from the last frame.
     modelos_visible: Vec<String>,
     /// One still at a time, only for tiles that are on screen.
@@ -373,7 +388,8 @@ impl State {
             modelos: false,
             modelos_search: String::new(),
             keep_colours: false,
-            modelos_undo: None,
+            history: Vec::new(),
+            change_group: None,
             modelos_visible: Vec::new(),
             modelo_queue: StillQueue::default(),
             name_edit: None,
@@ -1272,7 +1288,7 @@ impl State {
         self.other = None;
         self.picker = None;
         self.close_modelos();
-        self.modelos_undo = None;
+        self.history.clear();
         let back = self.selected.or_else(|| self.book.live_id());
         match back {
             Some(id) => {
@@ -1325,7 +1341,7 @@ impl State {
         self.lyrics = false;
         self.picker = None;
         self.close_modelos();
-        self.modelos_undo = None;
+        self.history.clear();
         self.clear_typed_bpm();
     }
 
@@ -1342,7 +1358,7 @@ impl State {
         self.lyrics = false;
         self.picker = None;
         self.close_modelos();
-        self.modelos_undo = None;
+        self.history.clear();
         self.clear_typed_bpm();
     }
 
@@ -1422,12 +1438,11 @@ impl State {
         self.stills.have(recipe)
     }
 
-    /// Apply look `index` to the draft. The projector stays. One step of undo is kept.
+    /// Apply look `index` to the draft. The projector stays.
     pub(crate) fn apply_modelo(&mut self, index: usize) {
         let Some(preset) = patmos_backdrop::presets().get(index) else {
             return;
         };
-        self.modelos_undo = Some((self.book.draft().clone(), self.typed_name.clone()));
         let keep = self.keep_colours.then(|| self.book.draft().colors.clone());
         let loop_seconds = self.book.draft().loop_seconds;
         let grain = self.book.draft().grain;
@@ -1443,18 +1458,57 @@ impl State {
         self.close_modelos();
     }
 
-    /// Give back the draft from before the last look. False when there is nothing to undo.
-    pub(crate) fn can_undo(&self) -> bool {
-        self.modelos_undo.is_some()
+    pub(crate) fn draft_snapshot(&self) -> DraftSnapshot {
+        DraftSnapshot {
+            recipe: self.book.draft().clone(),
+            typed_name: self.typed_name.clone(),
+        }
     }
 
-    pub(crate) fn undo_modelo(&mut self) -> bool {
-        let Some((draft, name)) = self.modelos_undo.take() else {
-            return false;
-        };
-        *self.book.draft_mut() = draft;
-        self.typed_name = name;
-        true
+    /// Keeps `before` for "Desfazer" when the draft or its name changed since. Changes in a
+    /// row of the same `group` are one step.
+    pub(crate) fn keep_change(&mut self, before: DraftSnapshot, group: Option<ChangeGroup>) {
+        if before.recipe == *self.book.draft() && before.typed_name == self.typed_name {
+            return;
+        }
+        if group.is_none() || group != self.change_group {
+            self.history.push(before);
+            if self.history.len() > HISTORY_CAP {
+                self.history.remove(0);
+            }
+        }
+        self.change_group = group;
+    }
+
+    /// The control was let go: its next change is a new step.
+    pub(crate) fn end_change_group(&mut self) {
+        self.change_group = None;
+    }
+
+    pub(crate) fn chosen_layer(&self) -> usize {
+        self.chosen_movement
+    }
+
+    pub(crate) fn can_undo(&self) -> bool {
+        !self.history.is_empty()
+    }
+
+    /// Gives back the draft from before the last change. False when there is nothing to undo.
+    pub(crate) fn undo_draft(&mut self) -> bool {
+        self.change_group = None;
+        while let Some(step) = self.history.pop() {
+            // A change that was cancelled left a step equal to what is shown.
+            if step.recipe == *self.book.draft() && step.typed_name == self.typed_name {
+                continue;
+            }
+            let layers = step.recipe.movements().len();
+            *self.book.draft_mut() = step.recipe;
+            self.typed_name = step.typed_name;
+            self.chosen_movement = self.chosen_movement.min(layers.saturating_sub(1));
+            self.clear_typed_bpm();
+            return true;
+        }
+        false
     }
 
     pub(crate) fn name_edit(&self) -> Option<&str> {
@@ -3460,7 +3514,7 @@ mod tests {
         let live = state.book.live().clone();
         let looks = state.look_count();
         state.open_modelos();
-        state.apply_modelo(0);
+        apply(&mut state, 0);
         assert_ne!(state.draft(), &before, "the look changes the draft");
         assert_eq!(state.book.live(), &live, "the projector stays");
         assert_eq!(
@@ -3468,7 +3522,7 @@ mod tests {
             looks,
             "applying does not enter the book"
         );
-        assert!(state.undo_modelo(), "one step of undo");
+        assert!(state.undo_draft(), "one step of undo");
         assert_eq!(state.draft(), &before);
         assert_eq!(state.book.live(), &live);
     }
@@ -3527,6 +3581,37 @@ mod tests {
         assert_eq!(queue.next_ask(), None, "nothing visible, nothing asked");
     }
 
+    /// A look applied as the editor's intents apply it.
+    fn apply(state: &mut State, index: usize) {
+        let before = state.draft_snapshot();
+        state.apply_modelo(index);
+        state.keep_change(before, None);
+    }
+
+    #[test]
+    fn a_drag_is_one_step_and_the_next_one_another() {
+        let mut state = fresh();
+        state.open_editor(None);
+        assert!(!state.can_undo());
+        let drag = |state: &mut State, value: f32| {
+            let group = ("brightness", 0);
+            let before = state.draft_snapshot();
+            state.set_brightness(value);
+            state.keep_change(before, Some(group));
+        };
+        let first = state.draft().clone();
+        drag(&mut state, 0.2);
+        drag(&mut state, 0.3);
+        state.end_change_group();
+        let second = state.draft().clone();
+        drag(&mut state, 0.4);
+        assert!(state.undo_draft());
+        assert_eq!(state.draft(), &second);
+        assert!(state.undo_draft());
+        assert_eq!(state.draft(), &first);
+        assert!(!state.can_undo());
+    }
+
     #[test]
     fn undo_gives_back_the_draft_from_before_the_last_look() {
         let mut state = fresh();
@@ -3534,9 +3619,9 @@ mod tests {
         state.set_brightness(0.42);
         let before = state.draft().clone();
         let live = state.book.live().clone();
-        state.apply_modelo(1);
+        apply(&mut state, 1);
         assert_ne!(state.draft(), &before);
-        assert!(state.undo_modelo(), "one step of undo");
+        assert!(state.undo_draft(), "one step of undo");
         assert_eq!(state.draft(), &before);
         assert_eq!(state.book.live(), &live);
     }

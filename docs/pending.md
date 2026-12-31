@@ -16,11 +16,13 @@ Design first; nothing is built.
 
 ## Desfazer on every editing screen
 
-**Taken** by the session on the Linux computer, 2026-12-31.
+"Desfazer" stands beside "Voltar" on the song page, the text look page and the run order
+templates, and on every screen of the fundo editor. Still without it:
 
-"Desfazer" stands beside "Voltar" on the song page and the text look page. Every other screen that
-edits something needs it too (run order templates, the fundo editor, and the rest), and any change
-made there must be undoable.
+- The announcement editor and what else is edited inside Biblioteca: with the
+  [16-library](design/16-library/notes.md) tickets, which rebuild those screens.
+- The pages of Configurações. **Open:** which of their changes should "Desfazer" give back?
+  Restoring a backup or installing an update is not the same kind of change as a switch.
 
 ## One library
 
@@ -31,8 +33,8 @@ Each ticket's status line says where it stands.
 ## Release
 
 `v0.15.0` shipped on 2026-12-31 without the changes landed later that day: the arrangement hidden,
-search in the bottom bar, "Desfazer" beside "Voltar", the new app icon, the notice card and the
-preview shapes. They need a next release.
+search in the bottom bar, "Desfazer" beside "Voltar" and on more editing screens, the new app
+icon, the notice card and the preview shapes. They need a next release.
 
 ## Small
 

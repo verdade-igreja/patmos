@@ -46,6 +46,8 @@ pub(crate) struct TemplatesIn {
     /// The foot's line: what was saved, or why it was not.
     pub status: String,
     pub problem: bool,
+    /// "Desfazer" beside "Voltar" has something to give back.
+    pub can_undo: bool,
 }
 
 /// One of the two lists of lines.
@@ -80,6 +82,8 @@ pub(crate) enum Intent {
     Duplicate,
     Delete,
     Done,
+    /// "Desfazer" beside "Voltar", as Ctrl/Cmd+Z.
+    Undo,
 }
 
 /// A control the view drew, for the headless tests.

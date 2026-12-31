@@ -626,6 +626,7 @@ impl PatmosApp {
             }),
             problem: error.is_some(),
             status: error.unwrap_or_else(|| self.tr.t("song-page-saved")),
+            can_undo: !self.run_setup.history.is_empty(),
         }
     }
 
@@ -856,6 +857,9 @@ impl PatmosApp {
                 }
             }
             TemplateIntent::Delete => self.delete_template(),
+            TemplateIntent::Undo => {
+                self.undo_template();
+            }
             TemplateIntent::Done => {
                 self.floating.close_top();
             }

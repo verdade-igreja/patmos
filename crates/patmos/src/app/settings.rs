@@ -241,6 +241,26 @@ impl PatmosApp {
             {
                 continue;
             }
+            let kept = (self.backdrop.editing() && intent != Intent::BackdropUndo).then(|| {
+                let group = match intent {
+                    Intent::BackdropLayerAmount(_) => Some("LayerAmount"),
+                    Intent::BackdropLayerZoom(_) => Some("LayerZoom"),
+                    Intent::BackdropLayerSeed(_) => Some("LayerSeed"),
+                    Intent::BackdropLayerHue(_) => Some("LayerHue"),
+                    Intent::BackdropLayerSat(_) => Some("LayerSat"),
+                    Intent::BackdropLayerSpeed(_) => Some("LayerSpeed"),
+                    Intent::BackdropBrightness(_) => Some("Brightness"),
+                    Intent::BackdropSpeed(_) => Some("Speed"),
+                    Intent::BackdropVignette(_) => Some("Vignette"),
+                    Intent::BackdropGrain(_) => Some("Grain"),
+                    Intent::BackdropPickerColor(_) => Some("PickerColor"),
+                    Intent::BackdropPickerText(_) => Some("PickerText"),
+                    Intent::BackdropOtherText(_) => Some("OtherText"),
+                    _ => None,
+                }
+                .map(|name| (name, self.backdrop.chosen_layer()));
+                (self.backdrop.draft_snapshot(), group)
+            });
             match intent {
                 Intent::BackupSave => self.ask_backup_file(),
                 Intent::BackupRestore => self.ask_restore_file(),
@@ -395,8 +415,8 @@ impl PatmosApp {
                     self.backdrop.ask_modelo_stills();
                 }
                 Intent::BackdropApplyModelo(index) => self.backdrop.apply_modelo(index),
-                Intent::BackdropUndoModelo => {
-                    self.backdrop.undo_modelo();
+                Intent::BackdropUndo => {
+                    self.backdrop.undo_draft();
                 }
                 Intent::BackdropNameEdit(editing) => {
                     let name = editing.then(|| self.backdrop_shown_name());
@@ -487,6 +507,14 @@ impl PatmosApp {
                 Intent::Open(topic) => self.floating.open_topic(topic),
                 _ => {}
             }
+            if let Some((before, group)) = kept
+                && self.backdrop.editing()
+            {
+                self.backdrop.keep_change(before, group);
+            }
+        }
+        if !ctx.input(|input| input.pointer.any_down()) && !ctx.text_edit_focused() {
+            self.backdrop.end_change_group();
         }
         // A field edited in the OBS page is saved when the page closes, too.
         if self.floating.topic() != Some(Topic::Obs) {

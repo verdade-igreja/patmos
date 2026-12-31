@@ -409,7 +409,7 @@ pub(crate) enum Intent {
     /// A click on a ready look: apply it to the draft.
     BackdropApplyModelo(usize),
     /// Ctrl+Z: the draft from before the last look or the last draw.
-    BackdropUndoModelo,
+    BackdropUndo,
     /// Open or leave the name field in the editor's head.
     BackdropNameEdit(bool),
     /// The name as typed there, not yet kept.
@@ -3588,7 +3588,7 @@ mod tests {
     #[test]
     fn undo_is_dimmed_until_there_is_something_to_take_back() {
         let mut page = plugins_editor_modelos();
-        let undo = Intent::BackdropUndoModelo;
+        let undo = Intent::BackdropUndo;
         assert!(!click(&page, center(Control::BackdropUndo)).contains(&undo));
         let Page::Plugins(inner) = &mut page else {
             unreachable!("plugins");

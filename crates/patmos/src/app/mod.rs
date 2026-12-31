@@ -791,6 +791,7 @@ impl PatmosApp {
                     .map(Live::picture)
                     .unwrap_or(OutputState::Black),
                 idle_black: false,
+                black_waiting: false,
                 section_autoplay: false,
                 stop_section_autoplay: false,
                 toggle_projection: false,
@@ -1298,8 +1299,14 @@ impl PatmosApp {
                 auto_mode::format_auto_left(&self.tr, ms)
             })
             .unwrap_or_default();
+        // The words stay while F3 still has something hidden.
+        let black_waiting = with_shared(&self.shared, |shared| {
+            shared.black_waiting &= shared::output_blacked(shared);
+            shared.black_waiting
+        })
+        .then(|| self.tr.t("notice-black-waiting"));
         let notice = view::notice_line(
-            self.notice.as_deref(),
+            self.notice.as_deref().or(black_waiting.as_deref()),
             self.background.error.as_deref(),
             self.background_error_hidden,
         )
@@ -1998,7 +2005,9 @@ impl PatmosApp {
             self.undo_notice = None;
             self.church_offer = None;
             self.drop_crash_offer();
-        } else {
+        } else if !with_shared(&self.shared, |shared| {
+            std::mem::take(&mut shared.black_waiting)
+        }) {
             self.background_error_hidden = true;
         }
     }
@@ -3283,9 +3292,10 @@ pub(in crate::app) fn show_live(
 ) {
     let timed = matches!(live, Live::Song(_) | Live::Deck(_));
     with_shared(shared, |shared| {
-        // Frozen and black: the wall stays Black, so the new item keeps Preto on.
-        if shared.frozen && shared::output_blacked(shared) && !live.clear().black {
+        // Only F3 lifts Preto: what is put on air while black waits behind it.
+        if shared::output_blacked(shared) && !live.clear().black {
             live.apply(Command::ToggleBlack);
+            shared.black_waiting = true;
         }
         let before = current_output(shared);
         let after = live.output();

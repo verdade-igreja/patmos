@@ -1438,3 +1438,4 @@ run-locked = The run order is locked
 bar-mark-black = Black · F3
 bar-mark-frozen = Frozen · F5
 song-waiting-tag = Waiting
+notice-black-waiting = The screen is black · F3

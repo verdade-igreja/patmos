@@ -4810,20 +4810,6 @@ fn going_live_while_frozen_and_black_keeps_preto() {
 
     let (mut app, item_a, item_b) = two_songs();
     app.go_live(item_a, 0, &ctx);
-    toggle_black(&app, &ctx);
-    app.go_live(item_b, 0, &ctx);
-    assert_ne!(
-        wall(&app),
-        OutputState::Black,
-        "not frozen: going live still lifts Preto"
-    );
-    assert!(
-        !wall_blacked(&app),
-        "not frozen: F3 is off after going live"
-    );
-
-    let (mut app, item_a, item_b) = two_songs();
-    app.go_live(item_a, 0, &ctx);
     assert_frozen_preto_survives_go_live(&mut app, &ctx, item_b, "song");
 
     let dir = tempfile::tempdir().expect("temp dir");
@@ -6577,10 +6563,13 @@ fn the_arrows_in_the_slides_change_nothing_on_air_and_enter_does() {
     }
 }
 
-/// 15-ux/12: Ctrl/Cmd + → opens the next item from a song, a deck and a video, passes over a
-/// section header, stops at the end, and changes nothing on the wall.
-#[test]
-fn the_next_item_opens_from_the_keyboard_and_never_goes_on_air_by_itself() {
+/// A run order with a song, a section header, a two-fit deck and a video.
+fn mixed_event() -> (
+    super::PatmosApp,
+    patmos_library::ItemId,
+    patmos_library::ItemId,
+    patmos_library::ItemId,
+) {
     let dir = tempfile::tempdir().expect("temp dir");
     let picture = dir.path().join("a.png");
     image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
@@ -6606,7 +6595,15 @@ fn the_next_item_opens_from_the_keyboard_and_never_goes_on_air_by_itself() {
         .add_deck_item(event, "Fotos", &[picture])
         .expect("deck");
     let video = library.add_video_item(event, clip).expect("video item");
-    let (mut app, _) = app_on(library);
+    let (app, _) = app_on(library);
+    (app, first, deck, video)
+}
+
+/// 15-ux/12: Ctrl/Cmd + → opens the next item from a song, a deck and a video, passes over a
+/// section header, stops at the end, and changes nothing on the wall.
+#[test]
+fn the_next_item_opens_from_the_keyboard_and_never_goes_on_air_by_itself() {
+    let (mut app, first, deck, video) = mixed_event();
     let ctx = egui::Context::default();
     app.select_item(first);
     app.go_live(first, 0, &ctx);
@@ -6682,4 +6679,41 @@ fn moving_on_while_frozen_keeps_the_mark_on_the_wall_s_slide() {
     assert_eq!(app.live_place().map(|(row, _)| row), Some(1));
     app.toggle_freeze(&ctx);
     assert_eq!(app.held_row(), None);
+}
+
+/// 15-ux/64: only F3 lifts Preto. A song, a deck and a video put on air from the computer or
+/// the phone wait behind it, and the notice bar is told to say so.
+#[test]
+fn what_goes_on_air_while_black_waits_behind_it() {
+    let (mut app, song, deck, video) = mixed_event();
+    let ctx = egui::Context::default();
+    let black = |app: &super::PatmosApp| {
+        super::shared::with_shared(&app.shared, |shared| {
+            (super::shared::output_blacked(shared), shared.black_waiting)
+        })
+    };
+    app.go_live(song, 0, &ctx);
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleBlack,
+        &ctx,
+        app.output_id,
+    );
+    assert_eq!(black(&app), (true, false));
+    for item in [deck, video, song] {
+        app.go_live(item, 0, &ctx);
+        assert_eq!(black(&app), (true, true), "from the computer: {item:?}");
+    }
+    for item in [deck, video, song] {
+        phone(
+            &mut app,
+            patmos_remote::RemoteCommand::GoLive {
+                item: item.0,
+                row: 0,
+            },
+            &ctx,
+        );
+        assert_eq!(app.live, Some(item));
+        assert_eq!(black(&app), (true, true), "from the phone: {item:?}");
+    }
 }

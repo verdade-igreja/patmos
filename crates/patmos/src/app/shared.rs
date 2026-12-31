@@ -60,6 +60,8 @@ pub(in crate::app) struct Shared {
     pub(in crate::app) held: OutputState,
     /// Preto with nothing live. The wall is already black; this hides an announcement on air.
     pub(in crate::app) idle_black: bool,
+    /// Something was put on air while black: the notice bar says how to see it.
+    pub(in crate::app) black_waiting: bool,
     /// A section autoplay is running (set by the operator window each frame). While it is, the
     /// Auto toggle of either window stops it instead of starting the slide clock.
     pub(in crate::app) section_autoplay: bool,
@@ -269,6 +271,7 @@ pub(in crate::app) fn test_shared() -> Shared {
         frozen: false,
         held: OutputState::Black,
         idle_black: false,
+        black_waiting: false,
         section_autoplay: false,
         stop_section_autoplay: false,
         toggle_projection: false,

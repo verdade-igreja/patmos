@@ -6831,3 +6831,46 @@ fn what_goes_on_air_while_black_waits_behind_it() {
         assert_eq!(black(&app), (true, true), "from the phone: {item:?}");
     }
 }
+
+/// 15-ux/68: leaving with marks offers them back; with none, or after another recording, not.
+#[test]
+fn leaving_a_recording_offers_its_marks_back() {
+    use super::recording::RecordingAction::{Cancel, Mark, Start};
+    let (mut app, item, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.select_item(item);
+    app.open_recording();
+    app.apply_recording_action(Cancel);
+    assert!(
+        app.recording.is_none() && app.notice.is_none(),
+        "nothing to give back"
+    );
+
+    let mark = |app: &mut super::PatmosApp| {
+        app.open_recording();
+        let at = std::time::Instant::now();
+        app.apply_recording_action(Start(at));
+        app.apply_recording_action(Mark(at + std::time::Duration::from_secs(3)));
+        app.apply_recording_action(Cancel);
+    };
+    mark(&mut app);
+    assert!(app.recording.is_none());
+    assert_eq!(app.notice.as_deref(), Some("Gravação descartada"));
+    assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    app.apply_notice_action(&ctx);
+    assert!(
+        app.recording.is_some() && app.notice.is_none(),
+        "the view came back"
+    );
+    app.apply_recording_action(Cancel);
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("Gravação descartada"),
+        "the mark came back with it"
+    );
+
+    app.open_recording();
+    app.apply_recording_action(Cancel);
+    app.undo_discarded_recording();
+    assert!(app.recording.is_none(), "another recording started since");
+}

@@ -1447,3 +1447,4 @@ bar-mark-black = Preto · F3
 bar-mark-frozen = Congelado · F5
 song-waiting-tag = Esperando
 notice-black-waiting = A tela está em preto · F3
+record-discarded = Gravação descartada

@@ -27,6 +27,8 @@ pub(in crate::app) enum UndoOffer {
     CopyDeck,
     /// Open the run order a service of Emet filled.
     OpenRun(patmos_library::EventId),
+    /// Bring back a timing recording that was left.
+    Recording,
 }
 
 /// The live show as it was before Limpar tudo.
@@ -193,6 +195,7 @@ impl PatmosApp {
             Some(UndoOffer::Fundo) => self.undo_fundo(ctx),
             Some(UndoOffer::OldFundo) => self.undo_used_fundo(ctx),
             Some(UndoOffer::Deck) => self.undo_deck(ctx),
+            Some(UndoOffer::Recording) => self.undo_discarded_recording(),
             Some(UndoOffer::CopyDeck) => self.copy_deck_here(ctx),
             Some(UndoOffer::OpenRun(event)) => {
                 self.drop_notice_action();
@@ -437,6 +440,14 @@ impl PatmosApp {
     pub(in crate::app) fn offer_reset_undo(&mut self) {
         self.notice = Some(self.tr.t("reset-done"));
         self.undo_offer = Some(UndoOffer::Reset);
+        self.undo_notice = self.notice.clone();
+        self.export_folder_notice = false;
+    }
+
+    /// After leaving a recording with marks: the notice offers "Desfazer".
+    pub(in crate::app) fn offer_recording_undo(&mut self) {
+        self.notice = Some(self.tr.t("record-discarded"));
+        self.undo_offer = Some(UndoOffer::Recording);
         self.undo_notice = self.notice.clone();
         self.export_folder_notice = false;
     }

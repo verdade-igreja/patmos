@@ -434,6 +434,8 @@ pub struct PatmosApp {
     deck_copy: Option<(ItemId, patmos_library::DeckCapture)>,
     /// What the notice bar's "Desfazer" does, when it offers one.
     undo_offer: Option<undo::UndoOffer>,
+    /// The recording just left with marks, for the notice's "Desfazer".
+    discarded_recording: Option<recording::RecordingSession>,
     /// What the wall held when Congelar was turned on; the bar and the cards mark it.
     frozen_mark: Option<FrozenMark>,
     /// The notice text that offered "Desfazer". A later notice hides the action.
@@ -878,6 +880,7 @@ impl PatmosApp {
             undo: Vec::new(),
             deck_copy: None,
             undo_offer: None,
+            discarded_recording: None,
             frozen_mark: None,
             undo_notice: None,
             crash_offer,

@@ -139,6 +139,8 @@ struct LookShown {
     deletable: bool,
     renamable: bool,
     still: Option<egui::TextureHandle>,
+    /// How far the video being made of it is.
+    percent: Option<u32>,
 }
 
 /// One row, copied out of the application so the view can borrow it.
@@ -1187,6 +1189,10 @@ impl PatmosApp {
                     deletable: self.backdrop.can_delete(tile.id),
                     renamable: self.backdrop.can_rename(tile.id),
                     still: self.backdrop.stills.get(&tile.recipe),
+                    percent: self
+                        .backdrop
+                        .export_percent()
+                        .filter(|_| self.making_video && self.video_of == tile.id),
                 };
                 (tile.id, shown)
             })
@@ -1568,6 +1574,11 @@ impl PatmosApp {
                     on: panel.picked.contains(&Pick::Look(id)),
                     live,
                     lists: vec![look.favorite, look.deletable, look.renamable],
+                    tags: look
+                        .percent
+                        .map(|percent| format!("{percent} %"))
+                        .into_iter()
+                        .collect(),
                     ..blank
                 }
             }
@@ -2695,6 +2706,24 @@ mod tests {
         let of_look = app.links_of(RunLibrary::Looks, i64::try_from(look).unwrap());
         assert_eq!(of_look[0].1, Pick::Media(picture));
         assert_eq!(app.links_of(RunLibrary::Slides, 0)[0].0, "Ceia");
+    }
+
+    #[test]
+    fn closing_in_the_middle_of_a_video_leaves_nothing_in_the_library() {
+        let library = tempfile::tempdir().unwrap();
+        let db = library.path().join("patmos.db");
+        {
+            let (mut app, _) = app_on(patmos_library::Library::open(&db).unwrap());
+            let look = app.backdrop.all_tiles()[0].id;
+            app.make_video_from_look(look);
+        }
+        let stored = patmos_library::Library::open(&db).unwrap();
+        let videos = stored.media().unwrap();
+        assert!(
+            !videos
+                .iter()
+                .any(|m| m.kind == patmos_library::MediaKind::Video)
+        );
     }
 
     #[test]

@@ -12,6 +12,7 @@ use crate::i18n::Tr;
 
 const PANE_W: f32 = 400.0;
 const PANE_SMALL_W: f32 = 264.0;
+const EDIT_W: f32 = 88.0;
 /// Under this width of the page, at scale 1, the panel is the small one.
 const WIDE: f32 = 1000.0;
 
@@ -69,8 +70,7 @@ pub(super) fn pane(
         return;
     }
     if state.marked > 1 {
-        let count = ("count", state.marked.to_string());
-        line(ui, content, m, &tr.t_args("lib-chosen-n", &[count]));
+        several(ui, content, m, tr, state);
     } else if let Some(preview) = &state.preview {
         let mut child = place(ui, content, "library-pane-song");
         child.set_clip_rect(content.intersect(ui.clip_rect()));
@@ -78,7 +78,23 @@ pub(super) fn pane(
         out.intents
             .extend(shown.intents.into_iter().map(Intent::Preview));
     } else if let Some(index) = state.chosen.filter(|index| *index < state.rows.len()) {
-        state.rows.row(index, &mut |row| item(ui, content, m, row));
+        state.rows.row(index, &mut |row| {
+            let kind = if state.kind == Library::All {
+                row.kind
+            } else {
+                state.kind
+            };
+            item(
+                ui,
+                content,
+                m,
+                tr,
+                row,
+                kind,
+                state.kind == Library::All,
+                out,
+            );
+        });
     } else {
         line(ui, content, m, &tr.t("lib-pick-item"));
     }
@@ -136,8 +152,48 @@ fn line(ui: &mut egui::Ui, rect: Rect, m: Metrics, text: &str) {
     patmos_kit::paint_text(ui, rect, &shown, font, ink, Align2::CENTER_CENTER);
 }
 
-/// The picture of the chosen item, its name and one line.
-fn item(ui: &mut egui::Ui, rect: Rect, m: Metrics, row: &Row<'_>) {
+/// "3 escolhidos" and their names, as many as fit.
+fn several(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>) {
+    let step = m.px(size::HELP_H);
+    let font = m.strong(TextRole::Title);
+    let title = tr.t_args("lib-chosen-n", &[("count", state.marked.to_string())]);
+    let head = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL)));
+    let ink = ui.theme().text.primary;
+    patmos_kit::paint_text(ui, head, &title, font, ink, Align2::LEFT_CENTER);
+    let mut top = head.bottom();
+    let mut found = 0;
+    for index in 0..state.rows.len() {
+        if found == state.marked || top + step > rect.bottom() {
+            break;
+        }
+        state.rows.row(index, &mut |row| {
+            if !row.on {
+                return;
+            }
+            found += 1;
+            let at =
+                Rect::from_min_size(Pos2::new(rect.left(), top), Vec2::new(rect.width(), step));
+            let font = m.font(TextRole::Small);
+            let shown = patmos_kit::ellipsize(ui, row.title, font.clone(), at.width());
+            let ink = ui.theme().text.soft;
+            patmos_kit::paint_text(ui, at, &shown, font, ink, Align2::LEFT_CENTER);
+            top += step;
+        });
+    }
+}
+
+/// The picture of the chosen item, its name with what changes it, and one line.
+#[allow(clippy::too_many_arguments)]
+fn item(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    row: &Row<'_>,
+    kind: Library,
+    all: bool,
+    out: &mut Out,
+) {
     let theme = ui.theme();
     let h = (rect.width() * 9.0 / 16.0).min(rect.height());
     let picture = Rect::from_min_size(rect.min, Vec2::new(rect.width(), h));
@@ -149,11 +205,36 @@ fn item(ui: &mut egui::Ui, rect: Rect, m: Metrics, row: &Row<'_>) {
     if name.bottom() > rect.bottom() {
         return;
     }
+    // "Editar" opens what changes this kind today; a file has only its name to change.
+    let edit = match kind {
+        Library::Songs | Library::Slides => Some(("deck-edit", Intent::Edit(row.key))),
+        Library::Media => Some(("run-rename", Intent::Rename(row.key))),
+        Library::All | Library::Announcements => None,
+    };
+    let mut words = name;
+    if let Some((label, asked)) = edit {
+        let button =
+            Rect::from_min_max(Pos2::new(name.right() - m.px(EDIT_W), name.top()), name.max);
+        words.max.x = button.left() - m.space(space::SM);
+        let label = tr.t(label);
+        let mut at = place(ui, button, "library-edit");
+        if Button::new(&label)
+            .variant(Variant::Outline)
+            .width(Width::Fixed(EDIT_W))
+            .show(&mut at, m, "library-edit")
+            .intent
+            .is_some()
+        {
+            out.intents
+                .push(if all { wall::of(kind, asked) } else { asked });
+        }
+        out.controls.push((Control::Edit, button));
+    }
     let font = m.strong(TextRole::Title);
-    let shown = patmos_kit::ellipsize(ui, row.title, font.clone(), name.width());
+    let shown = patmos_kit::ellipsize(ui, row.title, font.clone(), words.width());
     patmos_kit::paint_text(
         ui,
-        name,
+        words,
         &shown,
         font,
         theme.text.primary,

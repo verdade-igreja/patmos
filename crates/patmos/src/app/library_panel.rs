@@ -1735,7 +1735,7 @@ impl PatmosApp {
     /// "Escolher nova mídia do computador": the files join the library and go to the target.
     fn choose_media_files(&mut self) {
         let title = self.tr.t("lib-upload");
-        let filter_name = self.tr.t("media-file-filter");
+        let filter_name = self.tr.t("lib-upload-filter");
         self.open_file_dialog(super::file_dialog::DialogRequest::MediaFiles { title, filter_name });
     }
 
@@ -1743,7 +1743,14 @@ impl PatmosApp {
         let Some(paths) = paths else {
             return;
         };
-        self.add_media_files(&paths);
+        // One dialog for everything: a text file is lyrics, the rest is media.
+        let (songs, media): (Vec<PathBuf>, Vec<PathBuf>) = paths
+            .into_iter()
+            .partition(|path| super::sidebar::media::is_text_file(path));
+        if !songs.is_empty() {
+            self.import_songs(songs);
+        }
+        self.add_media_files(&media);
     }
 
     /// Imports `paths` (K19: errors and duplicates as in the old Mídia tab), then adds what was
@@ -2442,6 +2449,24 @@ mod tests {
             app.notice.as_deref(),
             Some(app.tr.t("drop-deck-video").as_str())
         );
+    }
+
+    #[test]
+    fn one_choice_brings_lyrics_images_and_says_what_it_cannot_read() {
+        let mut app = app();
+        let dir = tempfile::tempdir().unwrap();
+        let picture = png(dir.path(), "um.png", 1);
+        let text = dir.path().join("Rio Manso.txt");
+        std::fs::write(&text, "Corre o rio\nSem parar\n").unwrap();
+        let other = dir.path().join("planilha.xyz");
+        std::fs::write(&other, b"nada").unwrap();
+        let songs = app.summaries.len();
+        app.apply_media_files(Some(vec![picture, text, other]));
+        app.finish_imports();
+        assert_eq!(app.summaries.len(), songs + 1);
+        assert_eq!(app.media.len(), 1);
+        let notice = app.notice.as_deref().unwrap_or_default().to_string();
+        assert!(notice.contains(".xyz"), "{notice}");
     }
 
     #[test]

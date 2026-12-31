@@ -145,9 +145,11 @@ fn pick(request: DialogRequest) -> DialogResult {
             DialogResult::DeckFolder { folder, target }
         }
         DialogRequest::MediaFiles { title, filter_name } => {
+            let mut extensions = crate::media::MEDIA_EXTENSIONS.to_vec();
+            extensions.push("txt");
             let paths = rfd::FileDialog::new()
                 .set_title(title)
-                .add_filter(filter_name, crate::media::MEDIA_EXTENSIONS)
+                .add_filter(filter_name, &extensions)
                 .pick_files();
             DialogResult::MediaFiles(paths)
         }

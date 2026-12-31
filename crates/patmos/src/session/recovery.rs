@@ -696,7 +696,7 @@ mod tests {
             lookup(image),
             Some(LiveLookup::Deck {
                 images: vec![media],
-                fits: vec![Encaixe::Fit],
+                fits: vec![Encaixe::Fill],
                 looping: false,
                 interval_ms: None,
             })

@@ -81,6 +81,8 @@ pub(crate) struct State<'a> {
     pub on_air: bool,
     /// Emet sent another text for this song: "⋯" offers to compare them.
     pub can_compare: bool,
+    /// There is a change "Desfazer" can take back.
+    pub can_undo: bool,
 }
 
 /// Whose arrangement the page edits, when it was opened from a run-order item.
@@ -94,6 +96,8 @@ pub(crate) struct Scope {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
+    /// "Desfazer", beside "Voltar": the last change comes back.
+    Undo,
     /// "Só neste roteiro" (`true`) or "Na música".
     Scope(bool),
     /// "Usar o da música": the item drops its own arrangement.
@@ -143,6 +147,10 @@ pub(crate) struct Out {
     pub intents: Vec<Intent>,
     pub controls: Vec<(Control, Rect)>,
 }
+
+/// The arrangement (the order of the sections, "Só neste roteiro") is not in use yet, so no
+/// screen shows it. What is stored of it still plays.
+pub(super) const ARRANGEMENT: bool = false;
 
 const SCOPE_CELL_W: f32 = 112.0;
 const RESTORE_W: f32 = 148.0;
@@ -370,8 +378,20 @@ pub(crate) fn design(
     tr: &Tr,
     state: &State<'_>,
 ) -> Out {
-    let framed = super::page::frame(ui, rect, metrics, tr, super::page::Page::Song, "");
-    show(ui, framed.parts, framed.title_left, metrics, tr, state)
+    let framed = super::page::frame_editing(
+        ui,
+        rect,
+        metrics,
+        tr,
+        super::page::Page::Song,
+        state.can_undo,
+        "",
+    );
+    let mut out = show(ui, framed.parts, framed.title_left, metrics, tr, state);
+    if framed.undo {
+        out.intents.push(Intent::Undo);
+    }
+    out
 }
 
 /// Which name is being typed, kept by the view while the boxes are open.
@@ -731,19 +751,21 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         return;
     }
     let mut cut = Cut::new(right);
-    caption(
-        ui,
-        cut.top(m.px(size::CAPTION_H)),
-        m,
-        &tr.t("song-page-arrangement"),
-    );
-    let _ = cut.top(m.space(space::XS));
-    if let Some(scope) = state.scope {
-        scope_row(ui, cut.top(m.px(size::CONTROL)), m, tr, scope, out);
-        let _ = cut.top(m.space(space::SM));
+    if ARRANGEMENT {
+        caption(
+            ui,
+            cut.top(m.px(size::CAPTION_H)),
+            m,
+            &tr.t("song-page-arrangement"),
+        );
+        let _ = cut.top(m.space(space::XS));
+        if let Some(scope) = state.scope {
+            scope_row(ui, cut.top(m.px(size::CONTROL)), m, tr, scope, out);
+            let _ = cut.top(m.space(space::SM));
+        }
+        let used = arrangement(ui, cut.rest(), m, tr, state, out);
+        let _ = cut.top(used + m.space(space::LG));
     }
-    let used = arrangement(ui, cut.rest(), m, tr, state, out);
-    let _ = cut.top(used + m.space(space::LG));
     let count = tr.t_args("song-page-slides", &[("n", state.slides.len().to_string())]);
     caption(ui, cut.top(m.px(size::CAPTION_H)), m, &count);
     let _ = cut.top(m.space(space::XS));
@@ -1312,6 +1334,7 @@ mod tests {
                 own: false,
             }),
             can_compare: false,
+            can_undo: true,
             title: "Casa aberta",
             artist: "Banda do Pátio",
             versions: &versions,

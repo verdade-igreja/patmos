@@ -40,6 +40,7 @@ pub(in crate::app) struct TextModelsData {
     #[cfg_attr(not(test), allow(dead_code))]
     can_save: bool,
     can_delete: bool,
+    can_undo: bool,
     group: Option<ModelGroup>,
     status: String,
     status_problem: bool,
@@ -66,6 +67,7 @@ impl TextModelsData {
             shadow: self.shadow,
             locked: self.locked,
             can_delete: self.can_delete,
+            can_undo: self.can_undo,
             group: self.group,
             status: &self.status,
             status_problem: self.status_problem,
@@ -334,6 +336,7 @@ impl crate::app::PatmosApp {
             locked: editor.selected_builtin(),
             can_save: editor.can_save() && !editor.selected_builtin(),
             can_delete: editor.delete_enabled(),
+            can_undo: !editor.undo.is_empty(),
             group: editor.group,
             status,
             status_problem,
@@ -507,6 +510,12 @@ impl crate::app::PatmosApp {
                     }
                     editor.hold = on;
                     self.hold_looks(on);
+                }
+                ModelIntent::Undo => {
+                    if editor.undo_last() && editor.can_save() {
+                        editor.dirty_since = None;
+                        self.save_editor(&mut editor);
+                    }
                 }
                 ModelIntent::Done => {
                     self.text_models = Some(editor);

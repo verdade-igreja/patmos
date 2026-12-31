@@ -1,19 +1,35 @@
 //! "Criar a partir deste": a still picture from a fundo animado. It is painted and written on a
 //! thread of its own, then comes into the library as any file does, and "Desfazer" takes it away.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use eframe::egui;
 use patmos_library::{MediaId, MediaKind};
 
+use super::file_dialog::DialogRequest;
 use super::imports::{After, Batch};
 use super::library_panel::Pick;
 use super::{library_notice, lock_library};
 
 /// The picture being made: the path of its file, or why there is none.
 pub(in crate::app) type Making = Receiver<Result<PathBuf, String>>;
+
+/// A media file being copied out by "Exportar…".
+pub(in crate::app) type CopyingOut = Receiver<std::io::Result<()>>;
+
+/// The copy is written next to `to` and renamed, so a copy that fails leaves what was there.
+fn copy_out(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut part = to.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let copied = std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    copied
+}
 
 /// The file name the library shows the picture by: the fundo's name, without what a path reads.
 fn file_name(name: &str, extension: &str) -> String {
@@ -53,6 +69,67 @@ fn paint(recipe: &patmos_backdrop::Recipe, name: &str) -> Result<PathBuf, String
 }
 
 impl super::PatmosApp {
+    /// "Exportar…" on a picture or a video: asks where.
+    pub(in crate::app) fn export_media_file(&mut self, id: MediaId) {
+        let Some(media) = self.media.iter().find(|media| media.id == id) else {
+            return;
+        };
+        let extension = media
+            .path
+            .extension()
+            .map(|extension| extension.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        // A name brought in from a file may already end in it.
+        let name = media.name.strip_suffix(&format!(".{extension}"));
+        let file_name = file_name(name.unwrap_or(&media.name), &extension);
+        self.open_file_dialog(DialogRequest::ExportMedia {
+            id,
+            title: self.tr.t("lib-export-file"),
+            file_name,
+            extension,
+        });
+    }
+
+    /// The copy of "Exportar…", on a thread of its own.
+    pub(in crate::app) fn copy_media_out(&mut self, id: MediaId, to: PathBuf) {
+        let Some(from) = self.media.iter().find(|media| media.id == id) else {
+            return;
+        };
+        let from = from.path.clone();
+        let (done, copying) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("patmos-export-media".to_owned())
+            .spawn(move || {
+                let _ = done.send(copy_out(&from, &to));
+            });
+        match spawned {
+            Ok(_) => self.copying_out = Some(copying),
+            Err(err) => log::warn!("export a file: {err}"),
+        }
+    }
+
+    fn poll_copying_out(&mut self, ctx: &egui::Context) {
+        let Some(copying) = &self.copying_out else {
+            return;
+        };
+        let copied = match copying.try_recv() {
+            Ok(copied) => copied,
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(50));
+                return;
+            }
+            Err(TryRecvError::Disconnected) => Err(std::io::Error::other("the thread stopped")),
+        };
+        self.copying_out = None;
+        match copied {
+            Ok(()) => self.notice.info(self.tr.t("lib-exported")),
+            Err(err) => {
+                log::warn!("export a file: {err}");
+                self.notice.problem(self.tr.t("plugins-export-failed"));
+            }
+        }
+    }
+
     /// "Criar imagem" on the fundo animado `id`. One at a time.
     pub(in crate::app) fn make_image_from_look(&mut self, id: u64) {
         if self.making.is_some() {
@@ -217,6 +294,7 @@ impl super::PatmosApp {
 
     /// Sends a painted picture into the library.
     pub(in crate::app) fn poll_making(&mut self, ctx: &egui::Context) {
+        self.poll_copying_out(ctx);
         let Some(making) = &self.making else {
             return;
         };
@@ -244,7 +322,20 @@ impl super::PatmosApp {
 
 #[cfg(test)]
 mod tests {
-    use super::file_name;
+    use super::{copy_out, file_name};
+
+    #[test]
+    fn a_copy_out_is_whole_or_leaves_what_was_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a.png"), dir.path().join("b.png"));
+        std::fs::write(&from, b"new").unwrap();
+        std::fs::write(&to, b"old").unwrap();
+        assert!(copy_out(&dir.path().join("gone.png"), &to).is_err());
+        assert_eq!(std::fs::read(&to).unwrap(), b"old");
+        copy_out(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
 
     #[test]
     fn the_file_is_named_after_the_fundo() {

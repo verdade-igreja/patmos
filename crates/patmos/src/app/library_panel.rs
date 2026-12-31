@@ -998,6 +998,7 @@ impl PatmosApp {
                     self.write_encaixe(mode, ctx);
                 }
                 Intent::ShowFile(key) => self.reveal_library_file(key, kind),
+                Intent::ExportFile(key) => self.export_media_file(MediaId(key)),
                 Intent::Add => {
                     if library_topic(self.floating.topic()) == Some(RunLibrary::Announcements) {
                         self.apply_announce_intents(vec![view::AnnounceIntent::Add], ctx);

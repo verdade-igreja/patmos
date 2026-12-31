@@ -430,6 +430,7 @@ pub struct PatmosApp {
     making: Option<make_from::Making>,
     /// The export running is a video for the library.
     making_video: bool,
+    copying_out: Option<make_from::CopyingOut>,
     /// The fundo animado the picture and the video in the making are of.
     image_of: u64,
     video_of: u64,
@@ -874,6 +875,7 @@ impl PatmosApp {
             imports: imports::Imports::start(Arc::clone(&library)),
             making: None,
             making_video: false,
+            copying_out: None,
             image_of: 0,
             video_of: 0,
             generated: generated::GeneratedStills::new(),

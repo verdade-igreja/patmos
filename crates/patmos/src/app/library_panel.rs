@@ -1517,12 +1517,28 @@ impl PatmosApp {
     }
 
     /// Goes to the files just brought: they are chosen and in view on the page that asked.
-    pub(in crate::app) fn show_brought(&mut self, picks: Vec<Pick>) {
-        let Some(kind @ (RunLibrary::All | RunLibrary::Media)) =
+    pub(in crate::app) fn show_brought(&mut self, mut picks: Vec<Pick>) {
+        let Some(kind @ (RunLibrary::All | RunLibrary::Media | RunLibrary::Slides)) =
             library_topic(self.floating.topic())
         else {
             return;
         };
+        // A deck just made is picked before the library has given it a number.
+        if picks.iter().any(|pick| matches!(pick, Pick::Deck(_))) {
+            self.refresh_library_lists();
+            for pick in &mut picks {
+                let Pick::Deck(deck) = pick else { continue };
+                let stored = self
+                    .library_panel
+                    .decks
+                    .iter()
+                    .rev()
+                    .find(|other| other.name == deck.name && other.images == deck.images);
+                if let Some(stored) = stored {
+                    *deck = stored.clone();
+                }
+            }
+        }
         // What was typed may not match the new names.
         self.search.clear();
         self.library_panel.anchor = picks.first().and_then(|pick| self.pick_key(kind, pick));
@@ -2029,6 +2045,21 @@ mod tests {
         let chosen = data.chosen.expect("the new image");
         assert_eq!(data.listed[chosen].kind, RunLibrary::Media);
         assert_eq!(app.library_panel.picked, [Pick::Media(app.media[0].id)]);
+    }
+
+    #[test]
+    fn slides_made_from_the_library_are_chosen_there() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        app.floating.open_topic(Topic::Library);
+        app.library_data(&ctx).expect("a library is open");
+        let files = vec![png(dir.path(), "um.png", 1), png(dir.path(), "dois.png", 2)];
+        app.apply_deck_files(Some(files), None);
+        app.finish_imports();
+        let data = app.library_data(&ctx).expect("a library is open");
+        let chosen = data.chosen.expect("the new slides");
+        assert_eq!(data.listed[chosen].kind, RunLibrary::Slides);
     }
 
     #[test]

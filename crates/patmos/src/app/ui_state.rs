@@ -204,7 +204,8 @@ impl UiState {
             lyric_smooth: true,
             size: SizeChoice::Auto,
             resume_live: false,
-            library_list: 0,
+            // Letras opens as a list, the other kinds as tiles (design 16).
+            library_list: 1 << super::view::RunLibrary::Songs as u8,
             start: Start::Unknown,
             opened: Vec::new(),
             new_song_lines: patmos_core::DEFAULT_MAX_LINES,

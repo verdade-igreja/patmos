@@ -1821,12 +1821,6 @@ mod tests {
         assert_eq!(block, RemoteBlock::Recording);
     }
 
-    #[test]
-    fn a_sheet_blocks_as_editing() {
-        let floating = open(None, Some(view::Sheet::RunTemplate));
-        assert_eq!(classify_block(floating, false, false), RemoteBlock::Editing);
-    }
-
     /// A page in the centre edits library data, so it counts as a centre editor.
     #[test]
     fn every_page_blocks_as_editing() {
@@ -1851,19 +1845,12 @@ mod tests {
         assert_eq!(classify_block(floating, false, false), RemoteBlock::None);
     }
 
-    #[test]
-    fn a_sheet_over_a_topic_still_blocks() {
-        let floating = open(Some(view::Topic::Songs), Some(view::Sheet::RunTemplate));
-        assert_eq!(classify_block(floating, false, false), RemoteBlock::Editing);
-    }
-
     /// Walks every sheet and topic. The `match`es have no wildcard arm, so a new variant fails to
     /// compile here until its block is written down.
     #[test]
     fn every_sheet_and_topic_has_the_block_the_rule_gives() {
         for sheet in view::Sheet::ALL {
             let expected = match sheet {
-                view::Sheet::RunTemplate => RemoteBlock::Editing,
                 view::Sheet::Fundo => RemoteBlock::None,
             };
             let floating = open(None, Some(sheet));

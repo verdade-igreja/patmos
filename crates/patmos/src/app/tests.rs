@@ -876,7 +876,7 @@ fn a_floating_panel_blocks_commands_in_both_windows_until_it_closes() {
     // A topic is a page in the middle column: the keys keep working under it.
     app.floating.open_topic(super::view::Topic::Songs);
     assert!(!blocked(&app), "a topic page leaves the command keys alone");
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     assert!(blocked(&app), "the operator window refuses command keys");
     // The output window reads `keys_blocked`. It follows the panel in the frame that opens it.
     super::with_shared(&app.shared, |shared| {
@@ -944,7 +944,7 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Media);
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
 
     press_escape(&mut app);
     assert_eq!(app.floating.sheet(), None);
@@ -1023,7 +1023,7 @@ fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     let (mut app, _) = app_on(library);
     // A topic is a page too: the sheet over it goes first, then the topic.
     app.floating.open_topic(super::view::Topic::Settings);
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     let left = press_escape(&mut app);
     assert_eq!(
         app.floating.sheet(),
@@ -1317,7 +1317,7 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Slides);
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     app.persist_ui();
     app.flush_writes();
     drop(app);
@@ -1325,10 +1325,7 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("reopen");
     let (restarted, _) = app_on(library);
     assert_eq!(restarted.floating.topic(), Some(super::view::Topic::Slides));
-    assert_eq!(
-        restarted.floating.sheet(),
-        Some(super::view::Sheet::RunTemplate)
-    );
+    assert_eq!(restarted.floating.sheet(), Some(super::view::Sheet::Fundo));
 }
 
 // The media viewer ----------------------------------------------------------------
@@ -4347,7 +4344,7 @@ fn f3_blacks_and_restores_in_every_state() {
 
     // A sheet.
     let (mut app, ctx) = song_on_air();
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    app.floating.open_sheet(super::view::Sheet::Fundo);
     assert!(app.floating.floats());
     assert_f3_blacks_then_restores(&mut app, &ctx, None, "sheet");
 

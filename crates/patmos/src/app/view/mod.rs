@@ -38,6 +38,7 @@ mod run_order;
 #[cfg(feature = "design")]
 pub(crate) mod run_order_design;
 mod run_setup;
+mod run_templates;
 mod settings;
 #[cfg(feature = "design")]
 pub(crate) mod settings_design;
@@ -121,9 +122,11 @@ pub(crate) use run_order::{
 };
 pub(crate) use run_order::{checklist_open, close_checklist, reveal_run_row};
 pub(crate) use run_setup::{
-    Confirm as SetupConfirm, Direction as SetupDirection, Editor as SetupEditor,
-    EditorIntent as SetupEditorIntent, Intent as SetupIntent, OrdersIn as SetupOrders,
-    Page as SetupPage, RunEntry as SetupRun, Start as SetupStart, TemplateEntry as SetupEntry,
+    Confirm as SetupConfirm, Intent as SetupIntent, OrdersIn as SetupOrders, Page as SetupPage,
+    RunEntry as SetupRun, Start as SetupStart, TemplateEntry as SetupEntry,
+};
+pub(crate) use run_templates::{
+    Intent as TemplateIntent, Line as TemplateLine, List as TemplateList, ShownTemplate,
     TemplatesIn as SetupTemplates,
 };
 #[cfg(test)]

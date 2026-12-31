@@ -1296,7 +1296,6 @@ impl PatmosApp {
         let settings_nav = settings.as_ref().map(|_| self.settings_nav());
         let marks = self.settings_marks();
         let setup = self.setup_page();
-        let editor = self.setup_editor();
         self.sync_text_models(ui.ctx());
         self.sync_song_page(ui.ctx());
         let song_page_data = self.song_page_data();
@@ -1418,7 +1417,6 @@ impl PatmosApp {
             settings_nav,
             size_choice: self.ui.state.size,
             setup,
-            editor,
             fundo: fundo_sheet,
             text_models: models_data.as_ref().map(TextModelsData::state),
             dialog: self.modal_open() || fundo_dialog,
@@ -1559,7 +1557,6 @@ impl PatmosApp {
         self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
         self.focus_search = false;
         self.apply_setup_intents(painted.setup, ui.ctx());
-        self.apply_editor_intents(painted.editor);
         self.sync_run_setup();
         self.apply_run_intents(painted.run_order, &mut actions, ui.ctx());
         self.apply_settings(ui.ctx(), painted.settings);
@@ -2704,6 +2701,14 @@ impl PatmosApp {
 
     /// Ctrl/Cmd+Z, when no box has the key (a box undoes its own typing).
     fn undo_on_key(&mut self, ui: &mut egui::Ui) {
+        if self.floating.topic() == Some(view::Topic::Event(view::EventTab::Types))
+            && self.floating.sheet().is_none()
+            && !ui.ctx().text_edit_focused()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            self.undo_template();
+            return;
+        }
         if self.floating.floats() || ui.ctx().text_edit_focused() || self.field_before.is_some() {
             return;
         }

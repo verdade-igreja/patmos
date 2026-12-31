@@ -1355,7 +1355,6 @@ mod tests {
             settings_nav: None,
             size_choice: SizeChoice::Auto,
             setup: None,
-            editor: None,
             fundo: None,
             text_models: None,
             library: None,

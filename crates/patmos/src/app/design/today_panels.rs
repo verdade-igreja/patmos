@@ -27,7 +27,6 @@ const STATES: &[&str] = &[
     "run-open",
     "run-edit",
     "run-types",
-    "run-template",
     "phone",
     "obs",
     "sound",
@@ -75,7 +74,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "run-open" => run_open(ui, &tr, base),
         "run-edit" => run_edit(ui, &tr, base),
         "run-types" => run_types(ui, &tr, base),
-        "run-template" => run_template(ui, &tr, base),
         "phone" => phone(ui, &tr, base),
         "obs" => obs(ui, &tr, base),
         "sound" => sound(ui, &tr, base),
@@ -103,7 +101,6 @@ pub(super) fn with_live<R>(tr: &Tr, show: impl FnOnce(FrameIn<'_>) -> R) -> R {
 pub(super) struct Over<'a> {
     pub settings: Option<view::SettingsPage>,
     pub setup: Option<view::SetupPage>,
-    pub editor: Option<view::SetupEditor>,
     pub fundo: Option<view::PluginsIn>,
     pub text_models: Option<view::ModelState<'a>>,
     pub library: Option<view::LibraryState<'a>>,
@@ -156,7 +153,6 @@ pub(super) fn paint(
         settings_nav,
         size_choice: view::SizeChoice::Auto,
         setup: over.setup,
-        editor: over.editor,
         fundo: over.fundo,
         text_models: over.text_models,
         library: over.library,
@@ -659,8 +655,20 @@ fn run_edit(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
 }
 
 fn run_types(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let en = english(tr);
     let page = view::SetupPage::Templates(view::SetupTemplates {
-        templates: templates(english(tr)),
+        templates: templates(en),
+        shown: Some(view::ShownTemplate {
+            id: templates(en)[0].id,
+            name: templates(en)[0].name.clone(),
+            sections: owned(editor_sections(en)),
+            times: vec!["09:00".to_owned(), "18:00".to_owned()],
+            checks: owned(editor_checks(en)),
+            bad_times: vec![false, false],
+            focus: None,
+        }),
+        status: tr.t("song-page-saved"),
+        problem: false,
     });
     paint(
         ui,
@@ -670,34 +678,6 @@ fn run_types(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         topic(view::Topic::Event(view::EventTab::Types)),
         Over {
             setup: Some(page),
-            ..Over::default()
-        },
-    );
-}
-
-fn run_template(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let en = english(tr);
-    let editor = view::SetupEditor {
-        name: if en {
-            "Sunday".to_owned()
-        } else {
-            "Domingo".to_owned()
-        },
-        sections: owned(editor_sections(en)),
-        times: vec!["09:00".to_owned(), "18:00".to_owned()],
-        checks: owned(editor_checks(en)),
-        bad_times: vec![false, false],
-        can_save: true,
-        error: None,
-    };
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        sheet(view::Sheet::RunTemplate),
-        Over {
-            editor: Some(editor),
             ..Over::default()
         },
     );

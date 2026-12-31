@@ -1,0 +1,22 @@
+# 04 Fundos animados on the wall
+
+Status: open
+Blocked by: 03
+Design: ../reference/library-new-fundo-pt-br-1080.png, ../notes.md
+
+## What
+
+- The saved fundos animados are items like the others. The tile is a still (`patmos_backdrop::Stills`), made on a worker and kept. The pane plays the chosen one, and only that one: read [docs/speed.md](../../../speed.md) first.
+- The one action is "Usar como fundo" (↵): the same as a click on it in the Fundos strip. The one on the wall is marked "No ar" in amber.
+- "⋯" has Renomear, Duplicar, Favorito and Excluir, with undo. Deleting one a song uses follows 15-ux/87.
+- The strip and the library read the same list: a change in one is seen in the other at once.
+
+## Done when
+
+- Tests: use, rename, duplicate, favourite, delete and undo, each seen in the strip; the GPU missing shows a plain tile and no error on each frame.
+- With a video on air at 1080p, opening the library on "Fundos animados" drops no frame, measured as docs/speed.md says and written here.
+- Fit: the view's fit test passes at 1280x680 and 960x510, in both languages.
+- Look: `scripts/view-screenshots.sh library-new` draws the built view with the draft's fixture. Each PNG named above is opened beside its reference, and every difference is listed below, fixed or explained.
+- `scripts/check.sh` passes.
+
+## Notes from implementation

@@ -125,6 +125,11 @@ struct Args {
     #[cfg(feature = "design")]
     #[arg(long, requires = "design")]
     screenshots: Option<PathBuf>,
+
+    /// With `--screenshots`, draw off the screen: no window opens.
+    #[cfg(feature = "design")]
+    #[arg(long, requires = "screenshots")]
+    no_window: bool,
 }
 
 /// Operator window minimum, in points. The interface fits a small laptop.
@@ -171,7 +176,11 @@ fn main() {
     #[cfg(feature = "design")]
     if let Some(screen) = args.design.as_deref() {
         // Fixtures only: the library, the output window and the other flags stay unused.
-        if let Err(err) = app::design::run(screen, args.screenshots.as_deref()) {
+        let done = match args.screenshots.as_deref() {
+            Some(dir) if args.no_window => app::design::save_without_window(screen, dir),
+            dir => app::design::run(screen, dir).map_err(|err| err.to_string()),
+        };
+        if let Err(err) = done {
             eprintln!("design harness: {err}");
             std::process::exit(1);
         }

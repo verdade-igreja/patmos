@@ -1,0 +1,23 @@
+# 06 Make from this, and what goes with what
+
+Status: open
+Blocked by: 04, 05
+Design: ../reference/library-new-fundo-pt-br-1080.png, ../reference/library-new-made-pt-br-1080.png, ../notes.md
+
+## What
+
+- "Criar a partir deste" in the pane. Fundo animado: Imagem, Vídeo, Variação. Image: Slides, Letra. Video: Letra. Lyrics: Nova versão. Slides and announcements: Cópia.
+- The image is the look at `Stills::PHASE`, at 1920×1080. The video is the export the fundo editor has today, and shows how far it is on its own tile. Both go into the library by themselves, with no file dialog; "Exportar…" to a folder is in the item's "⋯".
+- What was made is chosen on the wall, and the notice says so with "Desfazer". Undo takes away the item and its file.
+- The library stores where a made file came from: a column on `media` for the fundo animado it was made from, empty for files that exist now. Not deleted with its origin.
+- "Ligado a": what it was made from, what was made from it, the songs and slides that use it. A click chooses that item. Nothing linked: no heading.
+
+## Done when
+
+- Tests: each action; undo of each; a restart in the middle of a video export leaves no half file in the library; an origin deleted; links both ways.
+- Exporting a video with something on air drops no frame, measured as docs/speed.md says.
+- Fit: the view's fit test passes at 1280x680 and 960x510, in both languages.
+- Look: `scripts/view-screenshots.sh library-new` draws the built view with the draft's fixture. Each PNG named above is opened beside its reference, and every difference is listed below, fixed or explained.
+- `scripts/check.sh` passes.
+
+## Notes from implementation

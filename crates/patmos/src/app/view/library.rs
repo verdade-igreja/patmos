@@ -563,7 +563,9 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     if let Some(key) = plain_key {
         let label = tr.t(key);
         let mut at = place(ui, plain, "library-plain");
+        let why = tr.t(choose_reason(state.kind));
         if Button::new(&label)
+            .why(&why)
             .key(PLAIN_KEY)
             .enabled(state.plain)
             .width(Width::Fixed(PLAIN_W))
@@ -585,7 +587,13 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         None => tr.t("lib-add-end"),
     };
     let mut at = place(ui, main, "library-add");
+    let why = tr.t(if state.locked {
+        "run-locked"
+    } else {
+        choose_reason(state.kind)
+    });
     if Button::new(&label)
+        .why(&why)
         .variant(Variant::Default)
         .key("↵")
         .enabled(state.marked > 0 && !state.locked)
@@ -597,6 +605,17 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         out.intents.push(Intent::Add);
     }
     out.controls.push((Control::Add, main));
+}
+
+/// What to do before the foot's buttons can act.
+fn choose_reason(kind: Library) -> &'static str {
+    match kind {
+        Library::Songs => "why-choose-song",
+        Library::Media => "why-choose-media",
+        Library::Slides => "why-choose-deck",
+        Library::Announcements => "why-choose-announcement",
+        Library::All => "why-choose-item",
+    }
 }
 
 /// The search, the tabs that filter what it finds, then the tab's own layout.

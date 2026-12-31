@@ -1,6 +1,6 @@
 # 44 Tips that explain a key, and why it is dimmed
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: 14
@@ -22,3 +22,14 @@ Design: none needed; words, behaviour or an existing widget
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- Every bottom-bar key and Anterior / Próximo has a one-line tip. Dimmed, the tip is the reason
+  instead ("Nada no ar", "Não vale para um vídeo", "Este é o último slide").
+- A dimmed button with a reason takes Tab focus and shows it there. It still does nothing.
+- Kit: `Button::why` / `tip`, `IconButton::why`, `CommandKey::tip`. `why` is a method beside
+  `enabled`, not a required argument, so the other screens did not have to change at once.
+- Also with a reason: the centre header's icons, the projection button, the run order's lock,
+  menu and "Adicionar música", and the library's two foot buttons ("O roteiro está travado",
+  "Escolha uma música"). Not covered: menu entries and the Fundos strip's own controls.

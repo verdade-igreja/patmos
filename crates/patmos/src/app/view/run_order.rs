@@ -1781,6 +1781,8 @@ fn toolbar(
         .variant(patmos_kit::Variant::Ghost)
         .on(state.locked)
         .enabled(enabled);
+    let busy = tr.t("why-busy");
+    let button = button.why(&busy);
     if tool(ui, metrics, lock, "run-lock", button) {
         intents.push(Intent::ToggleLock);
     }
@@ -1797,7 +1799,8 @@ fn toolbar(
     let button = patmos_kit::IconButton::new(patmos_kit::Icon::Dots, &tip)
         .variant(patmos_kit::Variant::Ghost)
         .on(egui::Popup::is_id_open(ui.ctx(), id))
-        .enabled(enabled);
+        .enabled(enabled)
+        .why(&busy);
     if tool(ui, metrics, dots, "run-event", button) {
         egui::Popup::toggle_id(ui.ctx(), id);
     }
@@ -2559,6 +2562,8 @@ impl Cx<'_, '_> {
                 .on(open)
                 .warm(running)
                 .enabled(usable);
+            let busy = self.tr.t("why-busy");
+            let button = button.why(&busy);
             let (pressed, _) = place_button(self.ui, metrics, dots, id.with("dots"), button);
             if usable {
                 autoplay |= self.menu(index, &response, false, Some((dots, pressed)), moves);
@@ -2961,11 +2966,13 @@ impl Cx<'_, '_> {
     /// "Adicionar música", while the run order is empty: the songs of the library.
     fn first_song(&mut self, rect: Rect) {
         let mut child = patmos_kit::place(self.ui, rect, "run-first-song");
+        let busy = self.tr.t("why-busy");
         let pressed = Button::new(&self.tr.t("run-first-song"))
             .variant(Variant::Secondary)
             .icon(Icon::Plus)
             .width(Width::Fixed(rect.width() / self.metrics.scale))
             .enabled(self.enabled)
+            .why(&busy)
             .show(&mut child, self.metrics, "run-first-song")
             .intent
             .is_some();

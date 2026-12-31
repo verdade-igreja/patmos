@@ -923,7 +923,10 @@ fn commands(
             _ => (shortcuts[index].as_str(), shortcuts[index].as_str()),
         };
         if index == SHORTCUT_ALL {
+            let tip = key_tip(tr, state, index, spec.enabled);
             let pressed = patmos_kit::Button::new(word)
+                .tip(&tip)
+                .why(&tip)
                 .variant(patmos_kit::Variant::Secondary)
                 .width(patmos_kit::Width::Fixed(BLACK_W))
                 .key(SHORTCUT_KEYS[index])
@@ -946,6 +949,7 @@ fn commands(
                 key: SHORTCUT_KEYS[index],
                 word,
                 widest,
+                tip: &key_tip(tr, state, index, spec.enabled),
                 on: spec.on,
                 enabled: spec.enabled,
                 warm: spec.warm,
@@ -1015,7 +1019,10 @@ pub(super) fn show_steps(
         ),
     ] {
         let mut child = patmos_kit::place(ui, at, label);
+        let tip = step_tip(tr, state, intent == Intent::NextSlide, enabled);
         let pressed = patmos_kit::Button::new(&tr.t(label))
+            .tip(&tip)
+            .why(&tip)
             .variant(patmos_kit::Variant::Secondary)
             .width(patmos_kit::Width::Fixed(width))
             .key(key)
@@ -1026,6 +1033,52 @@ pub(super) fn show_steps(
         }
         out.placed.push(pressed.rect);
     }
+}
+
+/// The tip of the bottom command at `index`: what it does, or why it is dimmed.
+fn key_tip(tr: &Tr, state: &BarState<'_>, index: usize, enabled: bool) -> String {
+    const DOES: [&str; SHORTCUT_COUNT] = [
+        "tip-reset",
+        "tip-hide-text",
+        "tip-black",
+        "tip-clear-background",
+        "tip-freeze",
+        "tip-stop-announcements",
+        "tip-auto",
+    ];
+    let id = if enabled {
+        DOES[index]
+    } else if state.recording {
+        "why-recording"
+    } else if index == SHORTCUT_ANN {
+        "why-no-announcement"
+    } else if !state.on_output {
+        "why-nothing-on-air"
+    } else {
+        match state.kind {
+            Kind::Video => "why-video",
+            Kind::Deck { .. } => "why-images",
+            _ => "why-nothing-on-air",
+        }
+    };
+    tr.t(id)
+}
+
+/// The tip of Anterior and Próximo.
+fn step_tip(tr: &Tr, state: &BarState<'_>, next: bool, enabled: bool) -> String {
+    let id = if enabled {
+        if next { "tip-next" } else { "tip-previous" }
+    } else if state.recording {
+        "why-recording"
+    } else {
+        match state.kind {
+            Kind::Video => "why-video",
+            Kind::Song | Kind::Deck { .. } if next => "why-last-slide",
+            Kind::Song | Kind::Deck { .. } => "why-first-slide",
+            Kind::Nothing | Kind::Background => "why-nothing-on-air",
+        }
+    };
+    tr.t(id)
 }
 
 /// Where Anterior and Próximo sit in the bottom bar. Only the bar decides it.

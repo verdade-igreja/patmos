@@ -171,6 +171,47 @@ pub(crate) fn interact_as(
     }
 }
 
+/// [`allocate_interact`] for a control with a one-line `tip`: what it does while enabled, or
+/// why it is dimmed. A dimmed one that says why takes Tab focus, so the reason shows there too,
+/// and it still does nothing.
+pub(crate) fn allocate_explained(
+    ui: &mut egui::Ui,
+    size: Vec2,
+    enabled: bool,
+    label: &str,
+    tip: Option<&str>,
+) -> (Rect, State) {
+    let Some(tip) = tip.filter(|tip| !tip.is_empty()) else {
+        return allocate_interact(ui, size, enabled, label);
+    };
+    if enabled {
+        let (rect, state) = allocate_interact(ui, size, true, label);
+        state.response.clone().on_hover_text(tip);
+        return (rect, state);
+    }
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    // Focusable from the first call: egui drops the focus of a widget it sees without it.
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with("hit"),
+        Sense::focusable_noninteractive(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, label));
+    let focused = response.has_focus();
+    if focused {
+        response.show_tooltip_text(tip);
+    } else {
+        response.clone().on_hover_text(tip);
+    }
+    let state = State {
+        response,
+        enabled: false,
+        focused,
+        hover_t: 0.0,
+    };
+    (rect, state)
+}
+
 /// Allocates a fixed box in the layout, then makes it interactive.
 pub(crate) fn allocate_interact(
     ui: &mut egui::Ui,

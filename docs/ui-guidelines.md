@@ -16,6 +16,8 @@ If a kind of control exists in `patmos-kit`, use it. Never build a second one in
 - **Actions live in the app.** `app/view/purpose.rs` maps what a button does (`Purpose::Save`, `Add`, `Delete`,
   `Close`, `Plain`) to a variant with `.purpose(..)`, plus `close_button` ("Fechar", `CLOSE_W` wide). A view says what
   the button is for, never which colour. The kit names no app action.
+- **Dimmed says why:** a button dimmed with `enabled(false)` takes `.why(..)` (one short line), which
+  shows under the pointer and on keyboard focus.
 - **Close button:** one red "Fechar", top right of its sheet. Nothing else is red-and-close.
 - **Red means close or delete.** Only `Variant::Destructive` is red, and only `Purpose::Close` and `Purpose::Delete`
   (delete, remove, stop on air) map to it; a test enforces both. Cancel and "keep editing" are `Purpose::Plain`.

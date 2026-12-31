@@ -175,6 +175,7 @@ pub(crate) fn show_projection(
     patmos_kit::IconButton::new(patmos_kit::Icon::Power, &tip)
         .size(patmos_kit::Size::Sm)
         .enabled(enabled)
+        .why(&tr.t("why-busy"))
         .show(&mut child, metrics, "projection")
         .intent
         .is_some()

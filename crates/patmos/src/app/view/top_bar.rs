@@ -924,7 +924,51 @@ fn commands(
     row.set_clip_rect(rect.expand2(Vec2::new(pad, 0.0)));
     let mut auto_button = None;
     let clear_ink = row.theme().black_text;
+    let words: [(&str, &str); SHORTCUT_COUNT] = std::array::from_fn(|index| match index {
+        SHORTCUT_TEXT => (
+            if state.hide_text {
+                show_text.as_str()
+            } else {
+                shortcuts[index].as_str()
+            },
+            wider(&row, metrics, &shortcuts[index], &show_text),
+        ),
+        SHORTCUT_ALL => (
+            if state.black {
+                show_all.as_str()
+            } else {
+                shortcuts[index].as_str()
+            },
+            wider(&row, metrics, &shortcuts[index], &show_all),
+        ),
+        SHORTCUT_FREEZE => (
+            if state.frozen {
+                unfreeze.as_str()
+            } else {
+                shortcuts[index].as_str()
+            },
+            wider(&row, metrics, &shortcuts[index], &unfreeze),
+        ),
+        SHORTCUT_ANN => (counted.as_str(), widest_counted.as_str()),
+        _ => (shortcuts[index].as_str(), shortcuts[index].as_str()),
+    });
     let search = tr.t("shortcut-search");
+    // Where the row would reach Anterior, Search is its key cap alone; the tip still names it.
+    let mut taken = metrics.space(patmos_kit::space::XS);
+    for (index, (word, widest)) in words.iter().enumerate().take(shown) {
+        let width = key_width(&row, metrics, SHORTCUT_KEYS[index], word, widest);
+        taken += width + metrics.space(patmos_kit::space::XS);
+        if index == SHORTCUT_RESET {
+            taken += metrics.space(patmos_kit::space::XS);
+        }
+    }
+    let full = key_width(&row, metrics, SEARCH_KEY, &search, &search);
+    let previous = step_rects(rect, metrics)[0].left();
+    let search_word = if rect.left() - pad + full + taken <= previous {
+        search.as_str()
+    } else {
+        ""
+    };
     let can_search = !state.recording;
     let response = patmos_kit::command_key(
         &mut row,
@@ -932,8 +976,8 @@ fn commands(
         "bottom-key-search",
         patmos_kit::CommandKey {
             key: SEARCH_KEY,
-            word: &search,
-            widest: &search,
+            word: search_word,
+            widest: search_word,
             tip: &tr.t(if can_search {
                 "tip-search"
             } else {
@@ -952,34 +996,7 @@ fn commands(
     out.placed.push(response.rect);
     row.add_space(metrics.space(patmos_kit::space::XS));
     for (index, spec) in specs.iter().enumerate().take(shown) {
-        let (word, widest) = match index {
-            SHORTCUT_TEXT => (
-                if state.hide_text {
-                    show_text.as_str()
-                } else {
-                    shortcuts[index].as_str()
-                },
-                wider(&row, metrics, &shortcuts[index], &show_text),
-            ),
-            SHORTCUT_ALL => (
-                if state.black {
-                    show_all.as_str()
-                } else {
-                    shortcuts[index].as_str()
-                },
-                wider(&row, metrics, &shortcuts[index], &show_all),
-            ),
-            SHORTCUT_FREEZE => (
-                if state.frozen {
-                    unfreeze.as_str()
-                } else {
-                    shortcuts[index].as_str()
-                },
-                wider(&row, metrics, &shortcuts[index], &unfreeze),
-            ),
-            SHORTCUT_ANN => (counted.as_str(), widest_counted.as_str()),
-            _ => (shortcuts[index].as_str(), shortcuts[index].as_str()),
-        };
+        let (word, widest) = words[index];
         if index == SHORTCUT_RESET {
             // With the gap after F6, `space::SM` between it and the toggles.
             row.add_space(metrics.space(patmos_kit::space::XS));
@@ -1047,23 +1064,15 @@ pub(super) fn show_steps(
     // On the last slide Próximo stops; its cap says how to go on.
     let on = state.next_item && !flags.next && !state.recording && state.kind != Kind::Nothing;
     let next_key = if on { NEXT_ITEM_KEY } else { next_key };
-    for (at, width, label, key, enabled, intent) in [
+    for (at, label, key, enabled, intent) in [
         (
             previous,
-            PREVIOUS_W,
             "step-previous",
             previous_key,
             flags.previous,
             Intent::PreviousSlide,
         ),
-        (
-            next,
-            NEXT_W,
-            "step-next",
-            next_key,
-            flags.next,
-            Intent::NextSlide,
-        ),
+        (next, "step-next", next_key, flags.next, Intent::NextSlide),
     ] {
         let mut child = patmos_kit::place(ui, at, label);
         let next = intent == Intent::NextSlide;
@@ -1076,7 +1085,7 @@ pub(super) fn show_steps(
             .tip(&tip)
             .why(&tip)
             .variant(patmos_kit::Variant::Secondary)
-            .width(patmos_kit::Width::Fixed(width))
+            .width(patmos_kit::Width::Fixed(at.width() / metrics.scale))
             .key(key)
             .enabled(enabled)
             .show(&mut child, metrics, "step");
@@ -1145,25 +1154,51 @@ pub(super) fn step_rects(rect: Rect, metrics: Metrics) -> [Rect; 2] {
     let height = metrics.px(patmos_kit::size::CONTROL);
     let top = rect.center().y - height * 0.5;
     let right = rect.right() - metrics.space(patmos_kit::space::LG);
+    // A narrow window gives the commands the room the two can spare.
+    let (next_w, previous_w) = if rect.width() < metrics.px(STEPS_TIGHT_W) {
+        (NEXT_TIGHT_W, PREVIOUS_TIGHT_W)
+    } else {
+        (NEXT_W, PREVIOUS_W)
+    };
     let next = Rect::from_min_size(
-        Pos2::new(right - metrics.px(NEXT_W), top),
-        Vec2::new(metrics.px(NEXT_W), height),
+        Pos2::new(right - metrics.px(next_w), top),
+        Vec2::new(metrics.px(next_w), height),
     );
-    let left = next.left() - metrics.space(patmos_kit::space::MD) - metrics.px(PREVIOUS_W);
+    let left = next.left() - metrics.space(patmos_kit::space::MD) - metrics.px(previous_w);
     let previous = Rect::from_min_size(
         Pos2::new(left, top),
-        Vec2::new(metrics.px(PREVIOUS_W), height),
+        Vec2::new(metrics.px(previous_w), height),
     );
     [previous, next]
 }
 
 const NEXT_W: f32 = 152.0;
 const PREVIOUS_W: f32 = 132.0;
+/// Under this width of the commands' row, the two take their narrow widths.
+const STEPS_TIGHT_W: f32 = 1100.0;
+const NEXT_TIGHT_W: f32 = 128.0;
+const PREVIOUS_TIGHT_W: f32 = 126.0;
 const STEP_KEY_PREVIOUS: &str = "←";
 const STEP_KEY_NEXT: &str = "→";
 /// Their caps while a page is open.
 pub(crate) const PAGE_KEY_PREVIOUS: &str = "Alt ↑";
 pub(crate) const PAGE_KEY_NEXT: &str = "Alt ↓";
+
+/// The width a bottom command takes, from its words alone.
+fn key_width(ui: &egui::Ui, metrics: Metrics, key: &str, word: &str, widest: &str) -> f32 {
+    let command = patmos_kit::CommandKey {
+        key,
+        word,
+        widest,
+        on: false,
+        enabled: true,
+        warm: false,
+        height: 0.0,
+        tip: "",
+        word_ink: None,
+    };
+    patmos_kit::command_key_width(ui, metrics, &command)
+}
 
 /// The wider of two words, so a command keeps its width when its word changes.
 fn wider<'s>(ui: &egui::Ui, metrics: Metrics, a: &'s str, b: &'s str) -> &'s str {
@@ -1799,6 +1834,8 @@ mod tests {
     } else {
         SHORTCUT_AUTO
     };
+    /// Those, and Search before them.
+    const BOTTOM_SHOWN: usize = SHORTCUT_SHOWN + 1;
     /// The bottom bar, and where its commands start: the run order column plus `space::LG`.
     const BOTTOM_ROW_H: f32 = super::super::shell::BOTTOM_H;
     const COMMANDS_X: f32 = 252.0 + 16.0;
@@ -2648,7 +2685,7 @@ mod tests {
                 let tr = Tr::new(lang);
                 let state = idle();
                 let out = harness.settle(&state);
-                assert_eq!(out.placed.len(), ROOTS.len() + SHORTCUT_SHOWN);
+                assert_eq!(out.placed.len(), ROOTS.len() + BOTTOM_SHOWN);
                 let run_label = tr.t("menubar-run");
                 assert!(
                     harness
@@ -2716,7 +2753,7 @@ mod tests {
             assert!(824.0 / under.metrics().scale < MENUS_FOLD_W);
             let state = idle();
             let folded = under.settle(&state);
-            assert_eq!(folded.placed.len(), 1 + SHORTCUT_SHOWN);
+            assert_eq!(folded.placed.len(), 1 + BOTTOM_SHOWN);
             let menu = under.texts_in(&state, folded.placed[0]);
             assert!(
                 menu.iter().any(|text| text == "Menu"),
@@ -2726,7 +2763,7 @@ mod tests {
             let at = Harness::new(825.0, 680.0, lang);
             assert!((825.0 / at.metrics().scale - MENUS_FOLD_W).abs() < 0.01);
             let open = at.settle(&state);
-            assert_eq!(open.placed.len(), ROOTS.len() + SHORTCUT_SHOWN);
+            assert_eq!(open.placed.len(), ROOTS.len() + BOTTOM_SHOWN);
             let first = Tr::new(lang).t("menubar-run");
             assert!(
                 at.texts_in(&state, open.placed[0])
@@ -2834,11 +2871,7 @@ mod tests {
             state.window_drag = true;
             state.left_inset = LIGHTS_W;
             let out = harness.settle(&state);
-            assert_eq!(
-                out.placed.len(),
-                SHORTCUT_SHOWN,
-                "{lang}: only the shortcuts"
-            );
+            assert_eq!(out.placed.len(), BOTTOM_SHOWN, "{lang}: only the shortcuts");
             let first = out
                 .placed
                 .iter()
@@ -2875,8 +2908,8 @@ mod tests {
             );
             let folded = width / harness.metrics().scale < MENUS_FOLD_W;
             let menus = if folded { 1 } else { ROOTS.len() };
-            assert_eq!(out.placed.len(), menus + SHORTCUT_SHOWN);
-            let last_root = out.placed[out.placed.len() - SHORTCUT_SHOWN - 1].right();
+            assert_eq!(out.placed.len(), menus + BOTTOM_SHOWN);
+            let last_root = out.placed[out.placed.len() - BOTTOM_SHOWN - 1].right();
             assert!(
                 last_root <= out.status.left() + 0.01,
                 "{lang}: the bar is crowded at {width}: roots end {last_root}, status starts {}",
@@ -2895,8 +2928,8 @@ mod tests {
         state.left_inset = LIGHTS_W;
         let without = harness.settle(&state);
         let room =
-            |out: &TopOut, from: f32| out.placed[out.placed.len() - SHORTCUT_SHOWN].left() - from;
-        let roots_end = with_roots.placed[with_roots.placed.len() - SHORTCUT_SHOWN - 1].right();
+            |out: &TopOut, from: f32| out.placed[out.placed.len() - BOTTOM_SHOWN].left() - from;
+        let roots_end = with_roots.placed[with_roots.placed.len() - BOTTOM_SHOWN - 1].right();
         assert!(room(&without, LIGHTS_W) > room(&with_roots, roots_end));
     }
 
@@ -2928,7 +2961,7 @@ mod tests {
                 let out = harness.settle(&idle());
                 let folded = width / metrics.scale < MENUS_FOLD_W;
                 let menus = if folded { 1 } else { ROOTS.len() };
-                assert_eq!(out.placed.len(), menus + SHORTCUT_SHOWN);
+                assert_eq!(out.placed.len(), menus + BOTTOM_SHOWN);
                 // The menus, then the commands in the bottom bar: each row, left to right.
                 for (index, pair) in out.placed.windows(2).enumerate() {
                     if index + 1 == menus {
@@ -2948,7 +2981,10 @@ mod tests {
                 );
                 // The commands end before Anterior.
                 if width >= 1280.0 {
-                    let bar = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 1.0));
+                    let bar = Rect::from_min_max(
+                        Pos2::new(metrics.px(COMMANDS_X), 0.0),
+                        Pos2::new(width, 1.0),
+                    );
                     let previous = step_rects(bar, metrics)[0].left();
                     assert!(
                         last.right() <= previous + 0.01,

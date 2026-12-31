@@ -28,6 +28,7 @@ mod guards;
 mod imports;
 mod item_rename;
 mod keys;
+mod library_items;
 mod library_panel;
 mod live;
 mod live_video;

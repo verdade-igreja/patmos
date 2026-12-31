@@ -1983,6 +1983,18 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn an_idle_frame_makes_no_new_list_of_everything() {
+        let mut app = app();
+        add_song(&app, "Um");
+        app.floating.open_topic(Topic::Library);
+        app.reload_summaries().expect("summaries");
+        let first = app.wall_list();
+        assert!(Rc::ptr_eq(&first, &app.wall_list()), "the same list");
+        app.set_library_search("u".to_owned());
+        assert!(!Rc::ptr_eq(&first, &app.wall_list()), "a letter typed");
+    }
+
     fn open_songs(app: &mut PatmosApp, target: Option<ItemId>) {
         app.library_target = target;
         app.floating.open_topic(Topic::Songs);

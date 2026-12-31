@@ -1,6 +1,6 @@
 # 01 One list of everything
 
-Status: built on feat/library-wall, not on main: the wall of ticket 02 is its first user
+Status: built and on main, 2026-12-31, except the look at the order on a real library
 Blocked by: none
 Design: ../notes.md
 
@@ -25,3 +25,6 @@ No change on the screen. The data the wall needs, in one place (`app/library_pan
 Saved fundos animados are the ones that are not shipped models, plus favorites and the one on the projector.
 Not done: the filtered-once counter comes with ticket 02; the time over 5,000 songs was not measured in
 release (`one_letter_over_a_large_library`, ignored test); the order was not checked on a real library.
+- 2026-12-31: measured in release with `one_letter_over_a_large_library`: 7,200 items in 0.8 ms (on a
+  machine with a load of about 13), against 16 ms. An idle frame reuses the list
+  (`an_idle_frame_makes_no_new_list_of_everything`). The order was still not checked on a real library.

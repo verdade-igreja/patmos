@@ -68,7 +68,7 @@ pub(in crate::app) struct LibraryPanel {
     anchor: Option<i64>,
     /// The rows of each tab, and what they were made from: Músicas, Slides, Mídia, Mídia
     /// narrowed by its filter or a collection, and the wall of "Tudo".
-    listed: [Option<(ListKey, Rc<[Listed]>)>; 5],
+    listed: [Option<(ListKey, Rc<[Listed]>)>; 7],
     /// Changes when the playlists or the decks are read again.
     lists_serial: u64,
     /// The search field had the keyboard when the last frame ended.
@@ -305,14 +305,6 @@ pub(in crate::app) fn insert_index(items: &[RunItem], target: Option<ItemId>) ->
     }
     at
 }
-
-/// The kinds of "Tudo", in the order of the tabs.
-const KINDS: [RunLibrary; 4] = [
-    RunLibrary::Songs,
-    RunLibrary::Slides,
-    RunLibrary::Media,
-    RunLibrary::Announcements,
-];
 
 /// Rows of every kind share one choice in "Tudo", so a key says its kind too: the kind is in the
 /// high bits, far above any id of the library.
@@ -853,15 +845,20 @@ impl PatmosApp {
         if !typing {
             return None;
         }
-        let totals = KINDS.map(|kind| self.listed_by(kind, 0, None).len());
-        let mut found = [0; view::LIBRARY_TAB_COUNT];
-        found[0] = if kind == RunLibrary::All {
+        let [songs, slides, images, videos, announcements] = [
+            (RunLibrary::Songs, 0),
+            (RunLibrary::Slides, 0),
+            (RunLibrary::Media, 1),
+            (RunLibrary::Media, 2),
+            (RunLibrary::Announcements, 0),
+        ]
+        .map(|(kind, filter)| self.listed_by(kind, filter, None).len());
+        let all = if kind == RunLibrary::All {
             self.listed(kind).len()
         } else {
-            totals.iter().sum()
+            songs + slides + images + videos + announcements
         };
-        found[1..].copy_from_slice(&totals);
-        Some(found)
+        Some([all, songs, images, videos, slides, announcements])
     }
 
     /// The wall of "Tudo": everything, in the order of the last use, kept while nothing that
@@ -964,7 +961,11 @@ impl PatmosApp {
             RunLibrary::Songs => (0, (self.song_search.serial(), 0)),
             RunLibrary::Slides => (1, (0, panel.lists_serial)),
             RunLibrary::Media => (
-                2 + usize::from(narrowed),
+                // Images and videos are counted side by side while something is typed.
+                match filter {
+                    0 => 2 + usize::from(narrowed),
+                    filter => 4 + filter,
+                },
                 (self.media_serial, panel.lists_serial),
             ),
             // Few, and renamed as they are typed: listed every frame.
@@ -2512,7 +2513,7 @@ mod tests {
         let data = app.library_data(&eframe::egui::Context::default()).unwrap();
         assert_eq!(data.marked, 0);
         assert_eq!(data.search, "x");
-        assert_eq!(data.found, Some([0; 5]));
+        assert_eq!(data.found, Some([0; 6]));
         app.floating.close_topic();
         let _ = app.library_data(&eframe::egui::Context::default());
         app.floating.open_topic(Topic::Media);
@@ -2990,7 +2991,7 @@ mod tests {
         // Typing filters every tab, chooses the first, and a tab keeps the text.
         send(&mut app, view::LibraryIntent::Search("almoco".into()));
         let data = app.library_data(&ctx).unwrap();
-        assert_eq!(data.found, Some([1, 0, 0, 0, 1]));
+        assert_eq!(data.found, Some([1, 0, 0, 0, 0, 1]));
         assert_eq!(on(&mut app), ["Almoço"]);
         send(
             &mut app,

@@ -34,3 +34,5 @@ Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `til
   and the two view buttons, the order menu with collections and colour, and the fit and look checks
   against the draft's PNGs. A song's picture is its first lines as text, laid out by egui's cache,
   not a picture drawn once.
+- 2026-12-31: the kinds line replaces the tabs, with Imagens and Vídeos apart (the joined filter of
+  Mídia is gone). Mídia opened from a menu shows both and lights neither.

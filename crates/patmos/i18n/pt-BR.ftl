@@ -1139,6 +1139,8 @@ lib-tab-media = Mídia
 lib-tab-announce = Anúncios
 lib-pane-background = Usar como fundo
 lib-create = Criar
+lib-nothing-named = Nada com “{ $name }”
+lib-create-look-named = Criar o fundo “{ $name }”
 lib-make-song = Letra
 lib-make-look = Fundo animado
 lib-make-look-hint = Criar um fundo que se mexe
@@ -1326,7 +1328,7 @@ start-run-1 = Coloque as músicas na ordem do culto.
 start-run-2 = Depois é só clicar em cada slide.
 start-run-make = Montar o roteiro
 start-emet = A igreja usa o Emet? Conecte e ele traz as músicas e o roteiro do culto.
-lib-create-song = Criar "{ $name }"
+lib-create-song = Criar a letra “{ $name }”
 bg-import-title = Importar fundos
 
 ready-title = Antes do culto

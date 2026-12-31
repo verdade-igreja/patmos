@@ -1133,6 +1133,8 @@ lib-tab-media = Media
 lib-tab-announce = Announcements
 lib-pane-background = Use as background
 lib-create = Create
+lib-nothing-named = Nothing with “{ $name }”
+lib-create-look-named = Make the background “{ $name }”
 lib-make-song = Lyrics
 lib-make-look = Animated background
 lib-make-look-hint = Make a background that moves
@@ -1319,7 +1321,7 @@ start-run-1 = Put the songs in the order of the service.
 start-run-2 = Then click each slide to show it.
 start-run-make = Make the run order
 start-emet = Does the church use Emet? Connect it for the songs and the run order.
-lib-create-song = Create "{ $name }"
+lib-create-song = Write the lyrics “{ $name }”
 bg-import-title = Import backgrounds
 
 ready-title = Before the service

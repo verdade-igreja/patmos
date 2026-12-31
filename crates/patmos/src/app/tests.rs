@@ -6739,7 +6739,7 @@ fn an_empty_run_order_and_a_search_with_no_result_offer_the_next_step() {
     press_find(&window, &mut app, egui::Modifiers::COMMAND);
     window.frame(&mut app, vec![egui::Event::Text("Luz nova".to_owned())]);
     window.settle(&mut app);
-    click_text(&window, &mut app, "Criar \"Luz nova\"");
+    click_text(&window, &mut app, "Criar a letra “Luz nova”");
     assert!(app.new_song_data().is_some(), "the Nova música page");
     let _ = text_at(&window, &mut app, "Luz nova");
 }

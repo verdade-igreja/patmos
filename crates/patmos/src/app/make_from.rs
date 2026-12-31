@@ -6,9 +6,11 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use eframe::egui;
-use patmos_library::{MediaId, MediaKind};
+use patmos_library::{MediaId, MediaKind, SongId};
 
 use super::imports::{After, Batch};
+use super::library_panel::Pick;
+use super::song_detail::EditorRequest;
 use super::{library_notice, lock_library};
 
 /// The picture being made: the path of its file, or why there is none.
@@ -156,17 +158,62 @@ impl super::PatmosApp {
         let Some(deck) = self.library_panel.decks.get(index).cloned() else {
             return;
         };
-        let taken = |name: &str| self.library_panel.decks.iter().any(|d| d.name == name);
-        let mut name = self
-            .tr
-            .t_args("lib-copy-name", &[("name", deck.name.clone())]);
-        let first = name.clone();
-        let mut at = 1;
-        while taken(&name) {
-            at += 1;
-            name = format!("{first} {at}");
-        }
+        let name = self.copy_name(&deck.name, |name| {
+            self.library_panel.decks.iter().any(|d| d.name == name)
+        });
         self.make_deck(&name, &deck.images);
+    }
+
+    /// "name (cópia)", numbered when that is taken too.
+    fn copy_name(&self, name: &str, taken: impl Fn(&str) -> bool) -> String {
+        let first = self
+            .tr
+            .t_args("lib-copy-name", &[("name", name.to_owned())]);
+        let mut copy = first.clone();
+        let mut at = 1;
+        while taken(&copy) {
+            at += 1;
+            copy = format!("{first} {at}");
+        }
+        copy
+    }
+
+    /// "Cópia" of an announcement: its text under a name of its own.
+    pub(in crate::app) fn copy_library_announcement(&mut self, id: i64) {
+        let copied = {
+            let mut library = lock_library(&self.library);
+            library.announcements().and_then(|all| {
+                let Some(from) = all.iter().find(|other| other.id == id) else {
+                    return Ok(None);
+                };
+                let name = self.copy_name(&from.name, |name| all.iter().any(|a| a.name == name));
+                let copy = library.add_announcement(&name)?;
+                library.update_announcement(copy, &name, &from.text)?;
+                Ok(Some((copy, name)))
+            })
+        };
+        match copied {
+            Ok(Some((copy, name))) => {
+                self.reload_announcements();
+                self.show_brought(vec![Pick::Announcement(copy)]);
+                self.offer_made_announcement_undo(copy, name);
+            }
+            Ok(None) => {}
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
+        }
+    }
+
+    /// "Nova versão" on lyrics: the song page on a copy of the song's first version.
+    pub(in crate::app) fn make_version_of(&mut self, song: SongId) {
+        let versions = lock_library(&self.library).versions(song);
+        match versions {
+            Ok(versions) => {
+                if let Some(first) = versions.first() {
+                    self.ask_editor(EditorRequest::NewVersion { from: first.id });
+                }
+            }
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
+        }
     }
 
     fn make_deck(&mut self, name: &str, images: &[MediaId]) {

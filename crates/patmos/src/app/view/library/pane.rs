@@ -410,6 +410,18 @@ fn item(
                 vec![lyrics]
             }
         }
+        Library::Songs => vec![(
+            tr.t("lib-make-version"),
+            "library-make-version",
+            Control::NewVersion,
+            wrap(Intent::NewVersion(row.key)),
+        )],
+        Library::Announcements => vec![(
+            tr.t("lib-make-copy"),
+            "library-make-copy",
+            Control::CopyDeck,
+            wrap(Intent::CopyAnnouncement(row.key)),
+        )],
         Library::Slides => vec![(
             tr.t("lib-make-copy"),
             "library-make-copy",

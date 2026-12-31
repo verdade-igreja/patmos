@@ -274,6 +274,7 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
     let hint = tr.t("lib-hint-songs");
     let targets = owned(run_sections(english(tr)));
     let library = view::LibraryState {
+        worn: &[],
         reveal: None,
         select_search: false,
         groups: &[],
@@ -329,6 +330,7 @@ fn slides(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let rows = thumb_rows(&titles, &tags, &on, &[], &[]);
     let hint = tr.t("lib-hint-slides");
     let library = view::LibraryState {
+        worn: &[],
         reveal: None,
         select_search: false,
         groups: &[],
@@ -394,6 +396,7 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         .collect();
     let hint = titles[1].clone();
     let library = view::LibraryState {
+        worn: &[],
         reveal: None,
         select_search: false,
         groups: &[],
@@ -465,6 +468,7 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         output_aspect: 16.0 / 9.0,
     };
     let library = view::LibraryState {
+        worn: &[],
         reveal: None,
         select_search: false,
         groups: &[],

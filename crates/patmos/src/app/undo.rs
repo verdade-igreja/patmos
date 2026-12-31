@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use patmos_core::Song;
 use patmos_core::announce::OnAir;
-use patmos_library::{EventId, ItemId};
+use patmos_library::{EventId, ItemId, SongBackground, SongId};
 
 use super::live::Live;
-use super::{PatmosApp, library_notice, lock_library, show_live, with_shared};
+use super::{Choosing, PatmosApp, library_notice, lock_library, show_live, with_shared};
 
 /// What the notice bar's "Desfazer" does. Later tickets add their own kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +78,8 @@ pub(in crate::app) struct FundoBefore {
     run: Option<patmos_library::MediaId>,
     /// The open song, and its own file or look.
     own: Option<(ItemId, Option<patmos_library::MediaId>, Option<u64>)>,
+    /// The library song whose background was being chosen, and what it had.
+    song: Option<(SongId, Option<SongBackground>)>,
     look: Option<u64>,
     look_on: bool,
     show: ResetCapture,
@@ -414,13 +416,21 @@ impl PatmosApp {
         FundoBefore {
             event: self.event.id,
             run: self.background_override,
-            own: self
-                .bg_choosing
-                .or_else(|| self.open_run_song().map(|(item, _)| item))
-                .map(|item| {
-                    let file = self.item_backgrounds.get(&item).copied();
-                    (item, file, self.item_looks.get(&item).copied())
-                }),
+            song: match self.bg_choosing {
+                Some(Choosing::Song(song)) => {
+                    Some((song, self.song_backgrounds.get(&song).copied()))
+                }
+                _ => None,
+            },
+            own: match self.bg_choosing {
+                Some(Choosing::Item(item)) => Some(item),
+                Some(Choosing::Song(_)) => None,
+                None => self.open_run_song().map(|(item, _)| item),
+            }
+            .map(|item| {
+                let file = self.item_backgrounds.get(&item).copied();
+                (item, file, self.item_looks.get(&item).copied())
+            }),
             look: self.backdrop.live_id(),
             look_on: self.backdrop.on,
             show: self.capture_show(),
@@ -448,6 +458,9 @@ impl PatmosApp {
             Some((item, _, Some(look))) => self.set_song_look(item, look, ctx),
             Some((item, file, None)) => self.set_song_background(item, file, ctx),
             None => {}
+        }
+        if let Some((song, had)) = before.song {
+            self.set_library_song_background(song, had, ctx);
         }
         if let Some(look) = before.look.filter(|_| before.look_on) {
             self.backdrop.click_tile(look);

@@ -8,8 +8,9 @@ use patmos_core::{
 
 use super::{
     Encaixe, EventId, ImportMode, ImportProblem, ItemId, Library, LibraryError, MediaId, MediaKind,
-    PlaylistId, RemoteId, RunItem, STILL_HEIGHT, STILL_WIDTH, SessionState, SongId, SongIndex,
-    SongSummary, TemplateId, VersionId, VideoEnd, normalise, paint_png, paint_rgb, recipes,
+    PlaylistId, RemoteId, RunItem, STILL_HEIGHT, STILL_WIDTH, SessionState, SongBackground, SongId,
+    SongIndex, SongSummary, TemplateId, VersionId, VideoEnd, normalise, paint_png, paint_rgb,
+    recipes,
 };
 
 fn memory() -> Library {
@@ -6290,4 +6291,38 @@ fn the_same_heic_twice_is_one_file() {
     std::fs::write(&path, include_bytes!("testdata/small.heic")).unwrap();
     let first = library.import_media(&path).unwrap();
     assert_eq!(library.import_media(&path).unwrap(), first);
+}
+
+#[test]
+fn a_songs_background_is_kept_when_the_run_orders_are_forgotten_and_goes_with_its_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("fundo.png");
+    image::RgbImage::new(2, 3).save(&file).unwrap();
+    let mut library = Library::open_in_memory().unwrap();
+    let song = library
+        .add_song(&Song {
+            title: "Canção".to_owned(),
+            ..Song::default()
+        })
+        .unwrap();
+    let media = library.import_media(&file).unwrap();
+    assert!(library.song_backgrounds().unwrap().is_empty());
+
+    library
+        .set_song_background(song, Some(SongBackground::Look(u64::MAX - 1)))
+        .unwrap();
+    assert_eq!(
+        library.song_backgrounds().unwrap()[&song],
+        SongBackground::Look(u64::MAX - 1)
+    );
+    library
+        .set_song_background(song, Some(SongBackground::Media(media)))
+        .unwrap();
+    library.forget_backgrounds().unwrap();
+    assert_eq!(
+        library.song_backgrounds().unwrap()[&song],
+        SongBackground::Media(media)
+    );
+    library.delete_media(media).unwrap();
+    assert!(library.song_backgrounds().unwrap().is_empty());
 }

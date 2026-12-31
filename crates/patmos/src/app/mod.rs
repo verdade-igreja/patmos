@@ -272,6 +272,15 @@ struct FrozenMark {
     place: Option<(usize, usize)>,
 }
 
+/// What a tile clicked in Fundos is being chosen for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Choosing {
+    /// A run-order item: this run order only.
+    Item(ItemId),
+    /// A library song: every run order.
+    Song(patmos_library::SongId),
+}
+
 pub struct PatmosApp {
     shared: Arc<Mutex<Shared>>,
     /// The language chosen for the next start. [`Self::tr`] is the one on screen.
@@ -485,11 +494,13 @@ pub struct PatmosApp {
     media: Vec<Media>,
     event_background: Option<MediaId>,
     item_backgrounds: HashMap<ItemId, MediaId>,
+    /// Songs with a background of their own, kept by the library for every run order.
+    song_backgrounds: HashMap<patmos_library::SongId, patmos_library::SongBackground>,
     /// The fundo animado look an item wears as its own. Never both this and a file above, and
     /// neither outlives the session.
     item_looks: HashMap<ItemId, u64>,
     /// "Fundo desta música…" was picked: the next tile clicked in Fundos is that song's own.
-    bg_choosing: Option<ItemId>,
+    bg_choosing: Option<Choosing>,
     /// One media in front of every item. `None` follows the chain. Cleared on event switch.
     background_override: Option<MediaId>,
     /// The playlists of the backgrounds panel and who is in each.
@@ -930,6 +941,7 @@ impl PatmosApp {
             media: Vec::new(),
             event_background: None,
             item_backgrounds: HashMap::new(),
+            song_backgrounds: HashMap::new(),
             item_looks: HashMap::new(),
             bg_choosing: None,
             background_override,
@@ -3204,6 +3216,7 @@ impl PatmosApp {
     fn reload_summaries(&mut self) -> Result<(), LibraryError> {
         let summaries = lock_library(&self.library).summaries()?;
         self.set_summaries(summaries);
+        self.reload_song_backgrounds()?;
         self.ready.mark();
         self.timing_cache.clear();
         Ok(())

@@ -141,6 +141,8 @@ impl Rows for Vec<Row<'_>> {
 }
 
 pub(crate) struct State<'a> {
+    /// Músicas: the songs with a background of their own.
+    pub worn: &'a [i64],
     pub kind: Library,
     /// The sections of the run order, in order.
     pub targets: &'a [String],
@@ -198,6 +200,9 @@ pub(crate) enum Intent {
     /// "Modelos de letra": the Aparência da letra page.
     TextLook,
     ImportFolder,
+    /// "Fundo desta música…" on a song's row.
+    SongBackground(i64),
+    NoSongBackground(i64),
     /// A click on a row.
     Click(i64),
     /// "Tudo": what a row of this kind asked for.
@@ -2154,6 +2159,7 @@ fn menu(
         Library::Songs => vec![
             (tr.t("edit-song"), Intent::Edit(key)),
             (tr.t("export-song"), Intent::Export(key)),
+            (tr.t("lib-song-background"), Intent::SongBackground(key)),
             (tr.t("delete-song"), Intent::Delete(key)),
         ],
         Library::Media => {
@@ -2208,6 +2214,15 @@ fn menu(
         ],
         Library::Announcements => Vec::new(),
     };
+    if kind == Library::Songs && state.worn.contains(&key) {
+        entries.insert(
+            entries.len() - 1,
+            (
+                tr.t("lib-song-no-background"),
+                Intent::NoSongBackground(key),
+            ),
+        );
+    }
     if row.file {
         entries.push((tr.t("show-in-folder"), Intent::ShowFile(key)));
     }
@@ -2405,6 +2420,7 @@ mod tests {
 
     fn state<'a>(kind: Library, rows: &'a dyn Rows, targets: &'a [String]) -> State<'a> {
         State {
+            worn: &[],
             reveal: None,
             select_search: false,
             groups: &[],

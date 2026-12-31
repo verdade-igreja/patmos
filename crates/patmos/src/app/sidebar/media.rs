@@ -181,6 +181,7 @@ impl super::super::PatmosApp {
             }
         }
         self.item_backgrounds = backgrounds;
+        self.reload_song_backgrounds()?;
         // A deleted media is gone from this list. Drop the override so the next save does not
         // write an id the foreign key already cleared.
         if self

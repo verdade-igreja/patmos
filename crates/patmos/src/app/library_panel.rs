@@ -161,6 +161,8 @@ pub(in crate::app) struct LibraryData {
     hint: String,
     plain: bool,
     announce: Option<AnnounceShown>,
+    /// The songs with a background of their own.
+    worn: Vec<i64>,
 }
 
 /// The Anúncios editor, owned so the view can borrow it for the frame.
@@ -234,6 +236,7 @@ impl LibraryData {
 
     fn state<'a>(&'a self, rows: &'a LibraryRows<'a>) -> view::LibraryState<'a> {
         view::LibraryState {
+            worn: &self.worn,
             kind: self.kind,
             targets: &self.targets,
             target: self.target,
@@ -555,6 +558,7 @@ impl PatmosApp {
             hint,
             plain,
             announce,
+            worn: self.song_backgrounds.keys().map(|song| song.0).collect(),
         })
     }
 
@@ -714,6 +718,12 @@ impl PatmosApp {
                     _ => gesture,
                 }),
                 Intent::Export(key) => self.export_song(SongId(key)),
+                Intent::SongBackground(key) => {
+                    self.choose_library_song_background(SongId(key), ctx);
+                }
+                Intent::NoSongBackground(key) => {
+                    self.set_library_song_background(SongId(key), None, ctx);
+                }
                 Intent::Delete(key) => match kind {
                     Some(RunLibrary::Songs) => self.pending_delete = Some(SongId(key)),
                     Some(RunLibrary::Media) => self.pending_delete_media = Some(MediaId(key)),

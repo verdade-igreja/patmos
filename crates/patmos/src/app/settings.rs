@@ -690,7 +690,11 @@ impl PatmosApp {
             }),
             delete: self.backdrop.deleting().map(|id| {
                 let name = self.backdrop.entry_name(id).unwrap_or_default();
-                let worn = self.item_looks.values().any(|look| *look == id);
+                let worn = self.item_looks.values().any(|look| *look == id)
+                    || self
+                        .song_backgrounds
+                        .values()
+                        .any(|own| *own == patmos_library::SongBackground::Look(id));
                 (id, display_name(tr, name), worn)
             }),
             menu: None,

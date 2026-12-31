@@ -697,6 +697,15 @@ impl State {
         self.tiles_where(|_| true)
     }
 
+    /// The looks the church made or keeps: the saved ones, a shipped one marked as favorite, and
+    /// the one on the projector. The library's wall lists these; the models stay in the editor.
+    pub(crate) fn kept_tiles(&self) -> Vec<Tile> {
+        let live = self.on.then(|| self.book.live_id()).flatten();
+        self.tiles_where(|entry| {
+            !self.book.is_stock(entry.id) || entry.favorite || live == Some(entry.id)
+        })
+    }
+
     fn tiles_where(&self, keep: impl Fn(&patmos_backdrop::Entry) -> bool) -> Vec<Tile> {
         let live = self.on.then(|| self.book.live_id()).flatten();
         self.book

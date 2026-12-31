@@ -1,6 +1,6 @@
 # 01 One list of everything
 
-Status: open
+Status: built on feat/library-wall, not on main: the wall of ticket 02 is its first user
 Blocked by: none
 Design: ../notes.md
 
@@ -20,3 +20,8 @@ No change on the screen. The data the wall needs, in one place (`app/library_pan
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+`app/library_items.rs` (`Entry`, `Query`, `find`), `Library::last_used` and `PatmosApp::wall_entries`.
+Saved fundos animados are the ones that are not shipped models, plus favorites and the one on the projector.
+Not done: the filtered-once counter comes with ticket 02; the time over 5,000 songs was not measured in
+release (`one_letter_over_a_large_library`, ignored test); the order was not checked on a real library.

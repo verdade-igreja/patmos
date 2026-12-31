@@ -120,6 +120,7 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         action: None,
         fundo_action: None,
         playing: None,
+        video_percent: None,
         focus_search: true,
         preview: None,
         hint: &hint,

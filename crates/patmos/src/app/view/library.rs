@@ -191,6 +191,8 @@ pub(crate) struct State<'a> {
     pub preview: Option<song_detail::State<'a>>,
     /// The chosen fundo animado, moving, for the panel.
     pub playing: Option<&'a super::FundoPicture>,
+    /// How far the video being made for the library is.
+    pub video_percent: Option<u32>,
     /// The foot's left line: what is chosen, or how the page works.
     pub hint: &'a str,
     /// The plain action of the foot can act: a song is shown ("Mostrar agora"), one file is
@@ -232,6 +234,8 @@ pub(crate) enum Intent {
     Rename(i64),
     /// "Criar imagem" on the chosen fundo animado.
     MakeImage(i64),
+    /// "Vídeo" on the chosen fundo animado.
+    MakeVideo(i64),
     /// "Variação": a new fundo animado that starts as this one.
     Vary(i64),
     /// Slides: duplicate the deck at this list index.
@@ -324,6 +328,7 @@ pub(crate) enum Control {
     /// The panel's picture of the chosen fundo animado, moving.
     PlayingLook,
     MakeImage,
+    MakeVideo,
     Vary,
     /// "Mostrar tudo" in the order menu.
     ShowEverything,
@@ -2357,6 +2362,7 @@ mod tests {
             action: None,
             fundo_action: None,
             playing: None,
+            video_percent: None,
             focus_search: false,
             preview: None,
             hint: "Clique numa música para ver",

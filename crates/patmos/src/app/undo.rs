@@ -348,9 +348,15 @@ impl PatmosApp {
     }
 
     pub(in crate::app) fn offer_made_undo(&mut self, made: patmos_library::MediaId) {
-        let name = self.media.iter().find(|media| media.id == made);
-        let name = name.map(|media| media.name.clone()).unwrap_or_default();
-        let notice = self.tr.t_args("lib-image-made", &[("name", name)]);
+        let made_file = self.media.iter().find(|media| media.id == made);
+        let key = match made_file.map(|media| media.kind) {
+            Some(patmos_library::MediaKind::Video) => "lib-video-made",
+            _ => "lib-image-made",
+        };
+        let name = made_file
+            .map(|media| media.name.clone())
+            .unwrap_or_default();
+        let notice = self.tr.t_args(key, &[("name", name)]);
         self.push_undo(UndoStep::Made(made));
         self.offer(notice, UndoOffer::Made);
     }

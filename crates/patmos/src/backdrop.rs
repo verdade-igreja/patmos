@@ -617,6 +617,22 @@ impl State {
         self.export_path.clone()
     }
 
+    /// Why the last export failed, as a message key.
+    pub(crate) fn export_failure(&self) -> Option<&'static str> {
+        match self.export_status {
+            ExportStatus::Failed(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// How far the running export is.
+    pub(crate) fn export_percent(&self) -> Option<u32> {
+        match self.export_status {
+            ExportStatus::Running(percent) => Some(percent),
+            _ => None,
+        }
+    }
+
     /// Marks an export finished, for tests that do not run the encoder.
     #[cfg(test)]
     pub(crate) fn finish_export_for_test(&mut self, path: PathBuf) {

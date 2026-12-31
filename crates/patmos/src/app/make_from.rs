@@ -13,7 +13,7 @@ use super::imports::{After, Batch};
 pub(in crate::app) type Making = Receiver<Result<PathBuf, String>>;
 
 /// The file name the library shows the picture by: the fundo's name, without what a path reads.
-fn file_name(name: &str) -> String {
+fn file_name(name: &str, extension: &str) -> String {
     let kept: String = name
         .chars()
         .map(|c| if r#"/\:*?"<>|"#.contains(c) { ' ' } else { c })
@@ -21,16 +21,23 @@ fn file_name(name: &str) -> String {
         .take(80)
         .collect();
     let kept = kept.trim_matches(|c| c == '.' || c == ' ');
-    format!("{}.png", if kept.is_empty() { "fundo" } else { kept })
+    let kept = if kept.is_empty() { "fundo" } else { kept };
+    format!("{kept}.{extension}")
+}
+
+/// A folder of this run for one kind of made file. What was there the last time goes: the
+/// library keeps its own copy.
+fn made_dir(kind: &str) -> std::io::Result<PathBuf> {
+    let dir = std::env::temp_dir().join(format!("patmos-made-{}-{kind}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
 }
 
 fn paint(recipe: &patmos_backdrop::Recipe, name: &str) -> Result<PathBuf, String> {
     let pixels = patmos_backdrop::full_still(recipe).map_err(|err| err.to_string())?;
-    let dir = std::env::temp_dir().join(format!("patmos-made-{}", std::process::id()));
-    // The library keeps its own copy, so the one of the last time goes.
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
-    let path = dir.join(file_name(name));
+    let dir = made_dir("image").map_err(|err| err.to_string())?;
+    let path = dir.join(file_name(name, "png"));
     image::save_buffer(
         &path,
         &pixels,
@@ -70,6 +77,51 @@ impl super::PatmosApp {
         }
     }
 
+    /// "Vídeo" on the fundo animado `id`: the export of the editor, into the library. One at a
+    /// time, with the sizes chosen for "Exportar".
+    pub(in crate::app) fn make_video_from_look(&mut self, id: u64) {
+        let Some(stored) = self.backdrop.look_stored_name(id) else {
+            return;
+        };
+        if self.backdrop.exporting() || !self.backdrop.arm_export(Some(id)) {
+            return;
+        }
+        let name = super::settings::display_name(&self.tr, &stored);
+        match made_dir("video") {
+            Ok(dir) => {
+                // The export puts the extension of the chosen format.
+                self.backdrop
+                    .start_export(Some(dir.join(file_name(&name, "mp4"))), None);
+                self.making_video = true;
+                self.notice.info(self.tr.t("lib-making-video"));
+            }
+            Err(err) => {
+                log::warn!("make video: {err}");
+                self.notice.problem(self.tr.t("plugins-export-failed"));
+            }
+        }
+    }
+
+    /// Sends the video just encoded into the library.
+    pub(in crate::app) fn poll_made_video(&mut self) {
+        if !self.making_video || self.backdrop.exporting() {
+            return;
+        }
+        self.making_video = false;
+        // Not the offer of a folder: the file is in the library.
+        self.backdrop.take_export_offer();
+        match self.backdrop.take_export_reveal() {
+            Some(path) => self.import_files(vec![Batch::files(vec![path])], None, After::Made),
+            None => {
+                let why = match self.backdrop.export_failure() {
+                    Some(key) => self.tr.t(key),
+                    None => self.tr.t("plugins-export-failed"),
+                };
+                self.notice.problem(why);
+            }
+        }
+    }
+
     /// Sends a painted picture into the library.
     pub(in crate::app) fn poll_making(&mut self, ctx: &egui::Context) {
         let Some(making) = &self.making else {
@@ -100,8 +152,8 @@ mod tests {
 
     #[test]
     fn the_file_is_named_after_the_fundo() {
-        assert_eq!(file_name("Aurora 2"), "Aurora 2.png");
-        assert_eq!(file_name("../Céu: noite"), "Céu  noite.png");
-        assert_eq!(file_name(" "), "fundo.png");
+        assert_eq!(file_name("Aurora 2", "png"), "Aurora 2.png");
+        assert_eq!(file_name("../Céu: noite", "png"), "Céu  noite.png");
+        assert_eq!(file_name(" ", "mp4"), "fundo.mp4");
     }
 }

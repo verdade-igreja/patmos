@@ -428,6 +428,8 @@ pub struct PatmosApp {
     imports: imports::Imports,
     /// The still picture of a fundo animado being painted.
     making: Option<make_from::Making>,
+    /// The export running is a video for the library.
+    making_video: bool,
     /// Paints the shipped stills beside the window.
     generated: generated::GeneratedStills,
     /// Run templates and runs the Roteiro page read last.
@@ -868,6 +870,7 @@ impl PatmosApp {
             writer: db_writer::DbWriter::start(Arc::clone(&library)),
             imports: imports::Imports::start(Arc::clone(&library)),
             making: None,
+            making_video: false,
             generated: generated::GeneratedStills::new(),
             setup_reads: None,
             library,
@@ -1076,6 +1079,7 @@ impl eframe::App for PatmosApp {
         self.pump_generated(ui.ctx());
         self.backdrop.poll_export();
         self.note_made_video();
+        self.poll_made_video();
         self.offer_finished_export();
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));

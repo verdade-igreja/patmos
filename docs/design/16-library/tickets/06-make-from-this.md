@@ -29,3 +29,7 @@ the actions of the other kinds, where a made file came from, "Ligado a", "Export
 
 2026-12-31 (Claude): "Variação" opens the editor on a new fundo that starts as the chosen one;
 "Salvar" cannot write over the first. The two buttons read "Imagem" and "Variação".
+
+2026-12-31 (Claude): "Vídeo" runs the editor's export (with the sizes chosen there) into the
+library; the button shows how far it is, and only a finished file comes in. Still to do: the
+progress on the tile, the frame measure with something on air.

@@ -115,7 +115,7 @@ pub(super) fn pane(
                 row,
                 kind,
                 state.kind == Library::All,
-                state.playing,
+                (state.playing, state.video_percent),
                 out,
             );
         });
@@ -243,7 +243,7 @@ fn item(
     row: &Row<'_>,
     kind: Library,
     all: bool,
-    playing: Option<&FundoPicture>,
+    (playing, video_percent): (Option<&FundoPicture>, Option<u32>),
     out: &mut Out,
 ) {
     let theme = ui.theme();
@@ -333,17 +333,28 @@ fn item(
             let ink = theme.text.soft;
             patmos_kit::paint_text(ui, heading, &shown, font, ink, Align2::LEFT_CENTER);
             let other = button.translate(Vec2::new(side.x + gap, 0.0));
+            let under = button.translate(Vec2::new(0.0, side.y + gap));
+            // While it is being made the button says how far.
+            let video = video_percent
+                .map_or_else(|| tr.t("lib-make-video"), |percent| format!("{percent} %"));
             let makes = [
                 (
                     button,
-                    "lib-make-image",
+                    tr.t("lib-make-image"),
                     "library-make-image",
                     Control::MakeImage,
                     Intent::MakeImage(row.key),
                 ),
                 (
                     other,
-                    "lib-make-variation",
+                    video,
+                    "library-make-video",
+                    Control::MakeVideo,
+                    Intent::MakeVideo(row.key),
+                ),
+                (
+                    under,
+                    tr.t("lib-make-variation"),
                     "library-vary",
                     Control::Vary,
                     Intent::Vary(row.key),
@@ -351,12 +362,13 @@ fn item(
             ];
             for (at, label, id, control, asked) in makes {
                 let mut child = place(ui, at, id);
-                if Button::new(&tr.t(label))
-                    .variant(Variant::Outline)
-                    .width(Width::Fixed(side.x / m.scale))
-                    .show(&mut child, m, id)
-                    .intent
-                    .is_some()
+                if at.bottom() <= rect.bottom()
+                    && Button::new(&label)
+                        .variant(Variant::Outline)
+                        .width(Width::Fixed(side.x / m.scale))
+                        .show(&mut child, m, id)
+                        .intent
+                        .is_some()
                 {
                     out.intents.push(asked);
                 }

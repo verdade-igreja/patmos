@@ -14,29 +14,11 @@ Design first; nothing is built.
   text is dragged, and "Usar só desta vez" / "Atualizar o modelo" / "Salvar como novo".
 - **Open:** does "for this time only" mean one section of the run order, or the whole service?
 
-## Images fill the output screen
-
-**Taken** by the session on the Linux computer, 2026-12-31.
-
-- An image of another size should fill the output screen by default. Today the default is `fit`
-  (`media.encaixe` and `deck_slides.encaixe` in `patmos-library`), so it letterboxes.
-- The choice must be easy to make for a whole deck at once, and for one image from its right click.
-  Start from what `patmos_core::Encaixe` and the deck editor already do.
-
 ## Desfazer on every editing screen
 
 "Desfazer" stands beside "Voltar" on the song page and the text look page. Every other screen that
 edits something needs it too (run order templates, the fundo editor, and the rest), and any change
 made there must be undoable.
-
-## Previews in the output's shape
-
-**Taken** by the session on the Linux computer, 2026-12-31.
-
-Every preview of what the screen will show takes the output monitor's shape. Done for the song
-slides, the fundo and text look editors, Programa, the announcement preview and the background
-file preview. Still to check: the video, image and announcement stage in the centre column, and the
-deck's cards, which keep a 16:9 frame.
 
 ## One library
 

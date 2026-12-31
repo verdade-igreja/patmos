@@ -509,7 +509,16 @@ impl PatmosApp {
             [Pick::Song(..) | Pick::Media(_) | Pick::Deck(_)]
         );
         let one_deck = matches!(panel.picked.as_slice(), [Pick::Deck(_)]);
-        let preview = if kind == RunLibrary::Songs {
+        // On "Tudo" the one song chosen is previewed as on Letras.
+        let alone = match (kind, self.library_panel.picked.as_slice()) {
+            (RunLibrary::All, [Pick::Song(song, _)]) => Some(*song),
+            _ => None,
+        };
+        // Once, not every frame: it reads the marked version.
+        if alone.is_some() && alone != self.library_panel.detail {
+            self.show_song(alone);
+        }
+        let preview = if kind == RunLibrary::Songs || alone.is_some() {
             self.detail_data()
         } else {
             None
@@ -1988,6 +1997,27 @@ mod tests {
         (0..data.listed.len())
             .filter_map(|index| app.library_row(&data, index))
             .collect()
+    }
+
+    #[test]
+    fn a_song_chosen_on_tudo_has_its_preview_in_the_panel() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let song = add_song(&app, "Um");
+        app.reload_summaries().expect("summaries");
+        app.floating.open_topic(Topic::Library);
+        app.library_data(&ctx).expect("a library is open");
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Of(
+                RunLibrary::Songs,
+                Box::new(view::LibraryIntent::Click(song.0)),
+            )],
+            None,
+            &ctx,
+        );
+        let data = app.library_data(&ctx).expect("a library is open");
+        assert!(data.preview.is_some());
+        assert_eq!(app.library_panel.detail, Some(song));
     }
 
     #[test]

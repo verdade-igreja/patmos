@@ -44,3 +44,5 @@ The right side belongs to the chosen item, of any kind. Replaces the song previe
   fixtures have no lyrics, so this was not seen drawn.
 - 2026-12-31: `choosing_in_the_library_changes_nothing_on_the_output` covers a click, the arrows and
   typing on "Tudo" with a song on air.
+- 2026-12-31: a song chosen alone on "Tudo" has the same preview as on "Letras" (versions, slides,
+  "Editar", "•••"). The design draws the picture above the lyrics there; the preview has none.

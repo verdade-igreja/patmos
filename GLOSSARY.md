@@ -138,6 +138,11 @@ _Avoid_: Autoplay, auto-advance, karaoke mode
 A correction to a song's text made by the operator during an event, kept and synchronised later.
 _Avoid_: Hotfix, quick edit
 
+**Cópia de segurança** (backup; `backup` in code):
+One file with the library's database and media, without access keys or paired phones, that
+Configurações writes and restores.
+_Avoid_: Export, sync
+
 ## Interface
 
 **Encaixe**:

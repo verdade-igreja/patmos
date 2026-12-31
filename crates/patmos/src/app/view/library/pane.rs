@@ -6,6 +6,7 @@ use patmos_kit::{
     self, Button, Metrics, TextRole, ThemeExt, Variant, Width, place, radius, size, space,
 };
 
+use super::super::FundoPicture;
 use super::super::run_order::Library;
 use super::{Control, Intent, Out, PLAIN_KEY, Row, State, choose_reason, song_detail, wall};
 use crate::i18n::Tr;
@@ -114,6 +115,7 @@ pub(super) fn pane(
                 row,
                 kind,
                 state.kind == Library::All,
+                state.playing,
                 out,
             );
         });
@@ -241,12 +243,19 @@ fn item(
     row: &Row<'_>,
     kind: Library,
     all: bool,
+    playing: Option<&FundoPicture>,
     out: &mut Out,
 ) {
     let theme = ui.theme();
     let h = (rect.width() * 9.0 / 16.0).min(rect.height());
     let picture = Rect::from_min_size(rect.min, Vec2::new(rect.width(), h));
     wall::paint_picture(ui, picture, m, row);
+    if kind == Library::Looks
+        && let Some(moving) = playing
+    {
+        super::super::fundo::paint_picture(ui, picture, m, moving);
+        out.controls.push((Control::PlayingLook, picture));
+    }
     let name = Rect::from_min_size(
         Pos2::new(rect.left(), picture.bottom() + m.space(space::MD)),
         Vec2::new(rect.width(), m.px(size::CONTROL)),

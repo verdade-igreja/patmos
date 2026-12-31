@@ -41,3 +41,6 @@ left with the fundos only, so choosing, the panel and the menu are the same.
 
 2026-12-31 (Claude): after Excluir (from the Library or the strip) "Desfazer" puts the fundo back
 where it stood, on the songs and roteiro items that wore it too.
+
+2026-12-31 (Claude): the panel plays the chosen fundo animado, and only that one, at about 30
+pictures a second. The frame measure with a video on air is still to do.

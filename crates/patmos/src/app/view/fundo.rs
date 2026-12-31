@@ -2721,7 +2721,7 @@ fn ring(ui: &egui::Ui, metrics: Metrics, rect: Rect, on: bool, hit: &egui::Respo
     );
 }
 
-pub(super) fn paint_picture(ui: &egui::Ui, rect: Rect, metrics: Metrics, picture: &Picture) {
+pub(crate) fn paint_picture(ui: &egui::Ui, rect: Rect, metrics: Metrics, picture: &Picture) {
     if rect.width() <= 1.0 || rect.height() <= 1.0 {
         return;
     }

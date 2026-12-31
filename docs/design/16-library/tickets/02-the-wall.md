@@ -27,3 +27,10 @@ Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `til
 ## Notes from implementation
 
 - 2026-12-31: the kit widget for the kinds is built (`patmos_kit::kinds`, gallery page "Menus"). The wall in `view/library.rs` is next.
+- 2026-12-31: "Tudo" is the wall (`view/library/wall.rs`): every kind but the fundos animados in one
+  grid, by last use, with the found line, "No roteiro", "+", the arrows, Shift, Ctrl/Cmd, Enter and
+  the right-click menus. The grouped rows and "Ver todas" are gone. Still to do: the kinds line
+  (with Imagens and Vídeos apart) in place of the tabs, the wall on the other kinds, the list view
+  and the two view buttons, the order menu with collections and colour, and the fit and look checks
+  against the draft's PNGs. A song's picture is its first lines as text, laid out by egui's cache,
+  not a picture drawn once.

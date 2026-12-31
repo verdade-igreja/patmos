@@ -1121,6 +1121,9 @@ text-models-locked = A aparência Padrão não pode ser alterada nem excluída. 
 
 lib-used = No roteiro
 lib-used-again = No roteiro · +1
+lib-kind-song = Letra
+lib-kind-slides = Slides
+lib-kind-announcement = Anúncio
 lib-in-run = No roteiro
 lib-upload = Escolher nova mídia do computador
 
@@ -1129,7 +1132,6 @@ lib-use-background = Usar como fundo do roteiro
 lib-tab-all = Tudo
 lib-hint-all = Clique para escolher; Ctrl ou Shift escolhem vários.
 lib-all-empty = A biblioteca está vazia
-lib-show-all = Ver todas as { $count }
 lib-tab-songs = Músicas
 lib-tab-slides = Slides
 lib-tab-media = Mídia

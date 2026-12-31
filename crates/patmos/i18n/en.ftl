@@ -1115,6 +1115,9 @@ text-models-locked = The default text look cannot be changed or deleted. Create 
 
 lib-used = In run order
 lib-used-again = In run order · +1
+lib-kind-song = Lyrics
+lib-kind-slides = Slides
+lib-kind-announcement = Announcement
 lib-in-run = In the run order
 lib-upload = Choose new media from the computer
 
@@ -1123,7 +1126,6 @@ lib-use-background = Use as the run order background
 lib-tab-all = All
 lib-hint-all = Click to choose; Ctrl or Shift choose several.
 lib-all-empty = The library is empty
-lib-show-all = Show all { $count }
 lib-tab-songs = Songs
 lib-tab-slides = Slides
 lib-tab-media = Media

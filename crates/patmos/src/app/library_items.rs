@@ -3,7 +3,7 @@
 //! Pure: [`find`] works on the [`Entry`]s it is given and on the songs `SongIndex` found, so it is
 //! tested without a library. An entry is folded once, when it is made: a search only compares.
 
-// The wall of ticket 16-02 draws it; until then only the tests call it.
+// The kinds, the filters and "Por nome" wait for the rest of ticket 16-02.
 #![allow(dead_code)]
 
 use std::collections::HashMap;

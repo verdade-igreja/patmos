@@ -6,7 +6,7 @@ use patmos_kit::Icon;
 use super::super::Screen;
 use super::super::today_panels::{Over, paint, topic, with_live};
 use super::pen::FRAMES;
-use crate::app::view::{self, Busy, Floating, LibraryGroup, LibraryRow, RunLibrary};
+use crate::app::view::{self, Busy, Floating, LibraryRow, RunLibrary};
 use crate::i18n::Tr;
 
 pub(in crate::app::design) const SCREEN: Screen = Screen {
@@ -41,16 +41,16 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         names.extend(if en {
             [
                 ("Supper: the order", "6 images"),
-                ("supper-table.jpg", "Image"),
-                ("supper-bread.jpg", "Image"),
+                ("supper-table.jpg", ""),
+                ("supper-bread.jpg", ""),
                 ("supper-hall.mp4", "0:42"),
                 ("Supper this Sunday, 7 pm", "Top · Still · 30 s"),
             ]
         } else {
             [
                 ("Ceia: a ordem", "6 imagens"),
-                ("ceia-mesa.jpg", "Imagem"),
-                ("ceia-pao.jpg", "Imagem"),
+                ("ceia-mesa.jpg", ""),
+                ("ceia-pao.jpg", ""),
                 ("ceia-salao.mp4", "0:42"),
                 ("Ceia neste domingo, às 19h", "Em cima · Parado · 30 s"),
             ]
@@ -60,6 +60,13 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         .iter()
         .enumerate()
         .map(|(index, (title, detail))| LibraryRow {
+            kind: match index {
+                0..3 => RunLibrary::Songs,
+                3 => RunLibrary::Slides,
+                7 => RunLibrary::Announcements,
+                _ => RunLibrary::Media,
+            },
+            slide: title,
             key: index as i64,
             title,
             detail,
@@ -74,13 +81,6 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
             live: false,
         })
         .collect();
-    let group = |kind, shown, total| LibraryGroup { kind, shown, total };
-    let groups = [
-        group(RunLibrary::Songs, 3, 4),
-        group(RunLibrary::Slides, 1, 1),
-        group(RunLibrary::Media, 3, 5),
-        group(RunLibrary::Announcements, 1, 1),
-    ];
     let targets = [if en { "Singing" } else { "Louvor" }.to_owned()];
     let kind = if all {
         RunLibrary::All
@@ -96,7 +96,6 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         worn: &[],
         reveal: None,
         select_search: false,
-        groups: if all { &groups } else { &[] },
         found: Some([11, 4, 1, 5, 1]),
         kind,
         targets: &targets,

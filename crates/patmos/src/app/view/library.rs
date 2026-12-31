@@ -15,6 +15,8 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
 //! application: marking, targets and adding are the application's.
 
+mod wall;
+
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use patmos_kit::ThemeExt;
 
@@ -66,17 +68,12 @@ const TAB_UNDERLINE: f32 = 2.0;
 /// A tab says how many it found up to this many, then [`MANY`].
 const MANY_FROM: usize = 999;
 const MANY: &str = "999+";
-/// One kind of "Tudo": its first rows, and how many there are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Group {
-    pub kind: Library,
-    /// How many of the rows are of this kind. The rows come in the order of the groups.
-    pub shown: usize,
-    pub total: usize,
-}
-
 /// One row of a list, or one tile of Mídia.
 pub(crate) struct Row<'a> {
+    /// What the row is of. The wall of "Tudo" has every kind.
+    pub kind: Library,
+    /// The words on the first slide of a song or an announcement, for its picture.
+    pub slide: &'a str,
     /// Opaque to the view: a song id, a media id or the index of a deck.
     pub key: i64,
     pub title: &'a str,
@@ -154,8 +151,6 @@ pub(crate) struct State<'a> {
     pub reveal: Option<usize>,
     /// With [`Self::focus_search`]: select the text, so typing replaces it.
     pub select_search: bool,
-    /// "Tudo": what the rows are of, in order. Empty on the other tabs.
-    pub groups: &'a [Group],
     /// How many each tab found, while something is typed.
     pub found: Option<[usize; TABS.len()]>,
     /// Mídia: the collections, how many files each holds, and how many files there are.
@@ -265,12 +260,12 @@ pub(crate) enum Intent {
 pub(crate) enum Control {
     Target,
     Tab(usize),
-    /// "Ver todas as n" of a kind in "Tudo".
-    ShowAll(usize),
     Search,
     /// The button of an empty list.
     EmptyAction,
     Row(usize),
+    /// The "+" of a tile of the wall.
+    TileAdd(usize),
     NewSong,
     /// "Modelos de letra…", after "Nova música".
     TextLook,
@@ -654,7 +649,8 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         return;
     }
     match state.kind {
-        Library::All => everything(ui, rest, m, tr, state, out),
+        Library::All if state.rows.len() == 0 => rows(ui, rest, m, tr, state, &[], out),
+        Library::All => wall::wall(ui, rest, m, tr, state, out),
         Library::Songs | Library::Slides => list_and_preview(ui, rest, m, tr, state, out),
         Library::Media => media(ui, rest, m, tr, state, out),
         Library::Announcements => announcements_body(ui, rest, m, tr, state, out),
@@ -1078,130 +1074,6 @@ fn rows(
     out.intents.extend(intents);
 }
 
-/// "Tudo": the best rows of each kind under its name, with the way to the rest.
-fn everything(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    m: Metrics,
-    tr: &Tr,
-    state: &State<'_>,
-    out: &mut Out,
-) {
-    if state.groups.is_empty() {
-        rows(ui, rect, m, tr, state, &[], out);
-        return;
-    }
-    let mut child = place(ui, rect, "library-everything");
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    let mut shown: Vec<(Control, Rect)> = Vec::new();
-    let mut intents: Vec<Intent> = Vec::new();
-    patmos_kit::scroll_y(&mut child, "library-everything-scroll", |ui| {
-        let theme = ui.theme();
-        // The scroll bar has its own room: "Ver todas" is at the right edge.
-        let width = ui.available_width() - m.space(space::LG);
-        let row_h = m.px(LIST_ROW_H);
-        let head_h = m.px(size::CONTROL_SM);
-        let mut index = 0;
-        let list = arrows_id(state.kind);
-        let scope = ui.scope_id();
-        let moved = arrows::moved(ui, list, state.rows.len(), 1, |at| {
-            scope.with(("library-row", at))
-        });
-        if let Some(moved) = moved {
-            choose_moved(state, moved, &mut intents);
-        }
-        let moved = moved.map(|moved| moved.to);
-        for (at, group) in state.groups.iter().enumerate() {
-            let height = head_h + row_h * group.shown as f32 + m.space(space::SM);
-            let (block, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-            let head = Rect::from_min_size(block.min, Vec2::new(width, head_h));
-            patmos_kit::paint_text(
-                ui,
-                head,
-                &tr.t(tab_label(group.kind)),
-                m.strong(TextRole::Small),
-                theme.text.soft,
-                Align2::LEFT_CENTER,
-            );
-            if group.total > group.shown {
-                let label = tr.t_count("lib-show-all", group.total);
-                let font = m.strong(TextRole::Small);
-                let wide = ui
-                    .painter()
-                    .layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE)
-                    .size()
-                    .x
-                    + 2.0 * m.space(space::SM);
-                let link = Rect::from_min_max(
-                    Pos2::new((head.right() - wide).max(head.left()), head.top()),
-                    head.max,
-                );
-                let response = clickable(
-                    ui,
-                    link,
-                    ui.scope_id().with(("library-show-all", at)),
-                    &label,
-                );
-                if response.hovered() {
-                    ui.painter().rect_filled(
-                        link,
-                        egui::CornerRadius::same(m.radius(radius::SM)),
-                        theme.surface.hover,
-                    );
-                }
-                patmos_kit::paint_text(
-                    ui,
-                    link,
-                    &label,
-                    font,
-                    theme.accent.light,
-                    Align2::CENTER_CENTER,
-                );
-                focus_ring(ui, link, m, m.radius(radius::SM), &response);
-                if response.clicked() {
-                    intents.push(Intent::Tab(group.kind));
-                }
-                shown.push((Control::ShowAll(at), link));
-            }
-            for line in 0..group.shown {
-                let rect = Rect::from_min_size(
-                    Pos2::new(block.left(), head.bottom() + row_h * line as f32),
-                    Vec2::new(width, row_h),
-                );
-                if state.reveal == Some(index) || moved == Some(index) {
-                    // The first of a kind comes with its name.
-                    let sight = if line == 0 { head.union(rect) } else { rect };
-                    ui.scroll_to_rect(sight, None);
-                }
-                let mut asked = Vec::new();
-                state.rows.row(index, &mut |row| {
-                    paint_row(
-                        ui,
-                        rect,
-                        m,
-                        tr,
-                        state,
-                        group.kind,
-                        (index, 1),
-                        row,
-                        &mut asked,
-                        &mut shown,
-                    );
-                });
-                intents.extend(asked.into_iter().map(|intent| match intent {
-                    Intent::Add => Intent::Add,
-                    intent => Intent::Of(group.kind, Box::new(intent)),
-                }));
-                shown.push((Control::Row(index), rect));
-                index += 1;
-            }
-        }
-    });
-    out.across = 1;
-    out.controls.extend(shown);
-    out.intents.extend(intents);
-}
-
 fn kind_icon(kind: Library) -> Icon {
     match kind {
         Library::All | Library::Songs => Icon::MusicNote,
@@ -1432,15 +1304,7 @@ fn paint_row(
     focus_ring(ui, rect, m, m.radius(radius::MD), &response);
     let pad = m.space(space::MD);
     let mut left = rect.left() + pad;
-    if state.kind == Library::All {
-        // One shape for every kind, so the names line up.
-        let at = Rect::from_center_size(
-            Pos2::new(left + m.px(size::ICON) * 0.5, rect.center().y),
-            Vec2::splat(m.px(size::ICON)),
-        );
-        paint_icon(ui, at, kind_icon(kind), m, theme.text.soft);
-        left = at.right() + pad;
-    } else if let Some(swatch) = row.swatch {
+    if let Some(swatch) = row.swatch {
         let h = rect.height() - 2.0 * m.space(space::SM);
         let (w, h) = patmos_core::thumbnail_size(h, row.pixels, h * 2.0);
         let thumb =
@@ -2099,13 +1963,12 @@ fn choose_moved(state: &State<'_>, moved: arrows::Moved, intents: &mut Vec<Inten
         });
     });
     // In "Tudo" a key is one of its kind's.
-    let mut before = 0;
-    let kind = state.groups.iter().find(|group| {
-        before += group.shown;
-        moved.to < before
-    });
+    let mut kind = None;
+    if state.kind == Library::All {
+        state.rows.row(moved.to, &mut |row| kind = Some(row.kind));
+    }
     intents.extend(asked.into_iter().map(|intent| match kind {
-        Some(group) => Intent::Of(group.kind, Box::new(intent)),
+        Some(kind) => Intent::Of(kind, Box::new(intent)),
         None => intent,
     }));
 }
@@ -2403,6 +2266,8 @@ mod tests {
 
     fn row<'a>(key: i64, title: &'a str, on: bool) -> Row<'a> {
         Row {
+            kind: Library::Songs,
+            slide: "",
             found: None,
             key,
             title,
@@ -2423,7 +2288,6 @@ mod tests {
             worn: &[],
             reveal: None,
             select_search: false,
-            groups: &[],
             found: None,
             kind,
             targets,
@@ -2937,43 +2801,45 @@ mod tests {
     }
 
     #[test]
-    fn everything_groups_the_rows_and_each_says_its_kind() {
+    fn a_tile_says_its_kind_and_its_plus_adds_it() {
         let targets = ["Louvor".to_owned()];
-        let rows = [
-            row(7, "Ceia do Rei", true),
-            row(8, "Santa ceia", false),
-            row(3, "ceia-mesa.jpg", false),
-        ];
-        let groups = [
-            Group {
-                kind: Library::Songs,
-                shown: 2,
-                total: 4,
-            },
-            Group {
-                kind: Library::Media,
-                shown: 1,
-                total: 1,
-            },
-        ];
-        let mut page = state(Library::All, &rows, &targets);
-        page.groups = &groups;
-        page.search = "ceia";
-        page.found = Some([5, 4, 0, 1, 0]);
+        let mut media = row(3, "ceia-mesa.jpg", false);
+        media.kind = Library::Media;
+        let rows = [row(7, "Ceia do Rei", true), media];
+        let page = state(Library::All, &rows, &targets);
         assert_eq!(
-            click(&page, Control::Row(2)),
+            click(&page, Control::Row(1)),
             [Intent::Of(Library::Media, Box::new(Intent::Click(3)))]
         );
+        // "+" comes with the pointer: the chosen tile only adds.
+        let ctx = egui::Context::default();
+        let laid = frame(&ctx, "pt-BR", &page, Vec::new());
+        let at = center(&laid, Control::Row(0));
+        let over = frame(&ctx, "pt-BR", &page, vec![egui::Event::PointerMoved(at)]);
+        let plus = center(&over, Control::TileAdd(0));
+        let _ = frame(&ctx, "pt-BR", &page, vec![egui::Event::PointerMoved(plus)]);
         assert_eq!(
-            click(&page, Control::ShowAll(0)),
-            [Intent::Tab(Library::Songs)]
+            frame(&ctx, "pt-BR", &page, click_at(plus)).intents,
+            [Intent::Add]
         );
-        assert!(
-            render(&page)
-                .iter()
-                .all(|(control, _)| *control != Control::ShowAll(1)),
-            "all the files are in sight"
-        );
+        // No rectangle follows the pointer or the choice.
+        let other = [row(7, "Ceia do Rei", false), row(8, "Santa ceia", true)];
+        let quiet = state(Library::All, &other, &targets);
+        for control in [Control::Row(0), Control::Row(1)] {
+            assert_eq!(rect_of(&page, control), rect_of(&quiet, control));
+        }
+    }
+
+    #[test]
+    fn only_the_tiles_in_sight_are_built() {
+        let targets = [String::new()];
+        let many: Vec<Row<'_>> = (0..5000).map(|key| row(key, "Música", false)).collect();
+        let page = state(Library::All, &many, &targets);
+        let built = render(&page)
+            .iter()
+            .filter(|(control, _)| matches!(control, Control::Row(_)))
+            .count();
+        assert!(built > 0 && built < 80, "{built}");
     }
 
     #[test]

@@ -253,6 +253,12 @@ impl SongIndex {
             .collect()
     }
 
+    /// The first `n` sung lines of the song at `at`: what its first slide says.
+    pub fn first_lines(&self, at: usize, n: usize) -> impl Iterator<Item = &str> {
+        let lines = self.entries.get(at).map(|entry| &entry.lyrics.lines);
+        lines.into_iter().flatten().take(n).map(AsRef::as_ref)
+    }
+
     /// The line of the song at `at` that answers `query`: where the phrase starts, else the line
     /// with the most of its words.
     pub fn line(&self, at: usize, query: &str) -> Option<FoundLine> {

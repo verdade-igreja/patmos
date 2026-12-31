@@ -46,3 +46,5 @@ The right side belongs to the chosen item, of any kind. Replaces the song previe
   typing on "Tudo" with a song on air.
 - 2026-12-31: a song chosen alone on "Tudo" has the same preview as on "Letras" (versions, slides,
   "Editar", "•••"). The design draws the picture above the lyrics there; the preview has none.
+- 2026-12-31: `every_kind_fits_the_small_windows_in_both_languages` covers the fit at 1280x680 and
+  960x510, wall and list, in both languages (menus closed).

@@ -2074,18 +2074,29 @@ mod tests {
 
     /// One frame on `ctx`, so a menu opened on a previous frame stays open.
     fn frame(ctx: &egui::Context, lang: &str, state: &State<'_>, events: Vec<egui::Event>) -> Out {
+        frame_at(ctx, lang, state, events, SCREEN, area())
+    }
+
+    fn frame_at(
+        ctx: &egui::Context,
+        lang: &str,
+        state: &State<'_>,
+        events: Vec<egui::Event>,
+        screen: Vec2,
+        page: Rect,
+    ) -> Out {
         let tr = Tr::new(lang);
         let mut out = None;
         ctx.run_ui(
             egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
                 events,
                 ..Default::default()
             },
             |ui| {
                 arrows::take(ui.ctx());
-                let metrics = super::super::window_metrics(SCREEN, super::super::SizeChoice::Auto);
-                let parts = super::super::page::parts(area(), metrics, true);
+                let metrics = super::super::window_metrics(screen, super::super::SizeChoice::Auto);
+                let parts = super::super::page::parts(page, metrics, true);
                 out = Some(show(ui, parts, metrics, &tr, state));
             },
         )
@@ -2329,6 +2340,70 @@ mod tests {
                         area().contains_rect(rect),
                         "{kind:?} {lang}: {control:?} at {rect:?} leaves the page"
                     );
+                }
+            }
+        }
+    }
+
+    /// The room the window gives a page at `size`.
+    fn page_area(size: Vec2) -> Rect {
+        use super::super::shell::{Busy, Centre, OpenItem, Visibility};
+        let metrics = super::super::window_metrics(size, super::super::SizeChoice::Auto);
+        super::super::shell::regions(
+            Rect::from_min_size(Pos2::ZERO, size),
+            Visibility {
+                panel: true,
+                live_monitor: true,
+                strip: true,
+                graph: false,
+                fundos: true,
+                fundos_rows: 1,
+                preview: false,
+            },
+            metrics,
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::None,
+                page: true,
+                fundos_expanded: false,
+            },
+        )
+        .editor
+    }
+
+    #[test]
+    fn every_kind_fits_the_small_windows_in_both_languages() {
+        let targets = ["Louvor".to_owned()];
+        let rows = [
+            row(1, "Casa aberta", true),
+            row(2, "Mesa do meio-dia", false),
+        ];
+        for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let page = page_area(size);
+            for kind in [
+                Library::All,
+                Library::Songs,
+                Library::Media,
+                Library::Slides,
+            ] {
+                for as_list in [false, true] {
+                    let mut shown = state(kind, &rows, &targets);
+                    shown.as_list = as_list;
+                    shown.marked = 1;
+                    shown.chosen = Some(0);
+                    shown.plain = true;
+                    for lang in ["pt-BR", "en"] {
+                        let ctx = egui::Context::default();
+                        let _ = frame_at(&ctx, lang, &shown, Vec::new(), size, page);
+                        let out = frame_at(&ctx, lang, &shown, Vec::new(), size, page);
+                        assert!(out.controls.iter().any(|(c, _)| *c == Control::Add));
+                        for (control, rect) in out.controls {
+                            assert!(
+                                page.expand(0.5).contains_rect(rect),
+                                "{size:?} {kind:?} list {as_list} {lang}: {control:?} at {rect:?} leaves {page:?}"
+                            );
+                        }
+                    }
                 }
             }
         }

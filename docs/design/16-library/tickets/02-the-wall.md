@@ -38,3 +38,5 @@ Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `til
   Mídia is gone). Mídia opened from a menu shows both and lights neither.
 - 2026-12-31: the order button of "Tudo" has "Usados há pouco" and "Por nome". "Uma coleção…",
   "Uma cor…" and the button on the other kinds are still to do.
+- 2026-12-31: "Tudo" has the list view and its two buttons, and keeps the view after a restart
+  (`ui_library_list`). The other kinds have no buttons yet.

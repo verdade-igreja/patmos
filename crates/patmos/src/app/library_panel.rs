@@ -154,6 +154,7 @@ pub(in crate::app) struct LibraryData {
     collection: Option<usize>,
     filter: usize,
     by_name: bool,
+    as_list: bool,
     naming: Option<String>,
     search: String,
     marked: usize,
@@ -257,6 +258,7 @@ impl LibraryData {
             collection: self.collection,
             filter: self.filter,
             by_name: self.by_name,
+            as_list: self.as_list,
             naming: self.naming.as_deref(),
             marked: self.marked,
             locked: self.locked,
@@ -543,6 +545,7 @@ impl PatmosApp {
             collection,
             filter,
             by_name,
+            as_list: self.ui.state.library_list,
             naming,
             search: self.search.clone(),
             marked,
@@ -672,6 +675,7 @@ impl PatmosApp {
                 }
                 Intent::Plain => self.library_plain(ctx),
                 Intent::ByName(by_name) => self.library_panel.by_name = by_name,
+                Intent::AsList(as_list) => self.ui.state.library_list = as_list,
                 Intent::Filter(filter) => {
                     self.library_panel.filter = filter.min(2);
                     self.library_panel.picked.clear();

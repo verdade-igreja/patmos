@@ -121,6 +121,7 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         fundo_action: None,
         playing: None,
         video_percent: None,
+        links: &[],
         focus_search: true,
         preview: None,
         hint: &hint,

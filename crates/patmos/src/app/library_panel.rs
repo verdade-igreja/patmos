@@ -7,6 +7,8 @@
 //! sections only), so the "first empty slot" and "empty slot moves on" rules of the mock have
 //! nothing to apply to here.
 
+mod links;
+
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -73,6 +75,8 @@ pub(in crate::app) struct LibraryPanel {
     looks_only: bool,
     /// The fundo animado moving in the panel, and since when.
     playing: Option<(u64, Instant)>,
+    /// The fundo animado each made file came from.
+    made_from: HashMap<MediaId, u64>,
     pub(in crate::app) picked: Vec<Pick>,
     /// Where Shift+click chooses from: the key of the last row clicked.
     anchor: Option<i64>,
@@ -205,6 +209,9 @@ pub(in crate::app) struct LibraryData {
     focus_search: bool,
     preview: Option<super::song_detail::DetailData>,
     playing: Option<view::FundoPicture>,
+    /// "Ligado a": the names, and what each one chooses.
+    links: Vec<String>,
+    link_picks: Vec<Pick>,
     video_percent: Option<u32>,
     hint: String,
     plain: bool,
@@ -322,6 +329,7 @@ impl LibraryData {
                 .as_ref()
                 .map(super::song_detail::DetailData::state),
             playing: self.playing.as_ref(),
+            links: &self.links,
             video_percent: self.video_percent,
             hint: &self.hint,
             plain: self.plain,
@@ -622,6 +630,13 @@ impl PatmosApp {
             picked_len
         };
         let chosen = self.chosen_row(kind, &listed);
+        let (links, link_picks) = chosen
+            .filter(|_| marked == 1)
+            .and_then(|at| listed.get(at))
+            .map(|row| self.links_of(row.kind, row.key))
+            .unwrap_or_default()
+            .into_iter()
+            .unzip();
         let reveal = self.library_panel.reveal.take();
         let select_search = std::mem::take(&mut self.library_panel.select_search);
         let panel = &self.library_panel;
@@ -672,6 +687,8 @@ impl PatmosApp {
             focus_search: self.focus_search,
             preview,
             playing,
+            links,
+            link_picks,
             video_percent: self.backdrop.export_percent().filter(|_| self.making_video),
             hint,
             plain,
@@ -745,7 +762,12 @@ impl PatmosApp {
             log::warn!("decks: {err}");
             Vec::new()
         });
+        let made_from = library.made_from().unwrap_or_else(|err| {
+            log::warn!("made from: {err}");
+            HashMap::new()
+        });
         drop(library);
+        self.library_panel.made_from = made_from;
         self.library_panel.playlists = playlists;
         self.library_panel.members = members;
         self.library_panel.decks = decks;
@@ -792,6 +814,15 @@ impl PatmosApp {
                         self.library_panel.collection = None;
                     }
                     self.floating.open_topic(topic_of(kind));
+                }
+                Intent::Link(at) => {
+                    let linked = data.and_then(|data| data.link_picks.get(at)).cloned();
+                    if let Some(pick) = linked {
+                        // "Tudo" has every kind.
+                        self.floating.open_topic(Topic::Library);
+                        self.library_panel.looks_only = false;
+                        self.show_brought(vec![pick]);
+                    }
                 }
                 Intent::Plain => self.library_plain(ctx),
                 Intent::Undo => self.undo_announcement(ctx),
@@ -902,7 +933,6 @@ impl PatmosApp {
                     }
                 }
                 Intent::MakeLyrics(key) => self.make_lyrics_over(MediaId(key)),
-                Intent::NewVersion(key) => self.make_version_of(patmos_library::SongId(key)),
                 Intent::CopyAnnouncement(key) => self.copy_library_announcement(key),
                 Intent::MakeSlides(key) => self.make_slides_from(MediaId(key)),
                 Intent::CopyDeck(key) => {
@@ -1764,7 +1794,7 @@ impl PatmosApp {
 
     /// Goes to the files just brought: they are chosen and in view on the page that asked.
     /// Chooses what was just made, on "Tudo" with every kind, and offers to take it back.
-    pub(in crate::app) fn finish_made(&mut self, picks: Vec<Pick>) {
+    pub(in crate::app) fn finish_made(&mut self, picks: Vec<Pick>, look: u64) {
         let Some(&Pick::Media(made)) = picks.first() else {
             return;
         };
@@ -1777,6 +1807,11 @@ impl PatmosApp {
                 log::warn!("name of a made image: {err}");
             }
         }
+        let kept = lock_library(&self.library).set_made_from(made, look);
+        if let Err(err) = kept {
+            log::warn!("origin of a made file: {err}");
+        }
+        self.refresh_library_lists();
         self.library_panel.looks_only = false;
         self.show_brought(picks);
         self.offer_made_undo(made);
@@ -2615,20 +2650,17 @@ mod tests {
     }
 
     #[test]
-    fn an_announcement_is_copied_and_lyrics_get_a_new_version() {
+    fn an_announcement_is_copied() {
         let mut app = app();
         let ctx = eframe::egui::Context::default();
         app.floating.open_topic(view::Topic::Library);
-        let (id, song) = {
+        let id = {
             let mut library = lock_library(&app.library);
             let id = library.add_announcement("Retiro").unwrap();
             library
                 .update_announcement(id, "Retiro", "Sábado, 8h")
                 .unwrap();
-            let song = library
-                .add_song(&patmos_core::Song::from_pasted("Santo", "Santo é o Senhor"))
-                .unwrap();
-            (id, song)
+            id
         };
         app.copy_library_announcement(id);
         let texts = |app: &PatmosApp| -> Vec<(String, String)> {
@@ -2639,9 +2671,29 @@ mod tests {
         assert_eq!(texts(&app)[0].1, "Sábado, 8h");
         app.apply_notice_action(&ctx);
         assert_eq!(texts(&app).len(), 1);
-        app.make_version_of(song);
-        let versions = lock_library(&app.library).versions(song).unwrap();
-        assert_eq!(versions.len(), 2);
+    }
+
+    #[test]
+    fn a_picture_is_linked_to_its_fundo_and_to_the_slides_of_it() {
+        let mut app = app();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Ceia.png");
+        image::save_buffer(&path, &[7; 16], 2, 2, image::ExtendedColorType::Rgba8).unwrap();
+        app.floating.open_topic(view::Topic::Library);
+        let look = app.backdrop.all_tiles()[0].id;
+        app.import_files(vec![Batch::files(vec![path])], None, After::Made(look));
+        app.finish_imports();
+        let picture = app.media.iter().find(|m| m.name == "Ceia").unwrap().id;
+        app.make_slides_from(picture);
+        let kinds: Vec<Pick> = app
+            .links_of(RunLibrary::Media, picture.0)
+            .into_iter()
+            .map(|(_, pick)| pick)
+            .collect();
+        assert!(matches!(kinds[..], [Pick::Look(id), Pick::Deck(_)] if id == look));
+        let of_look = app.links_of(RunLibrary::Looks, i64::try_from(look).unwrap());
+        assert_eq!(of_look[0].1, Pick::Media(picture));
+        assert_eq!(app.links_of(RunLibrary::Slides, 0)[0].0, "Ceia");
     }
 
     #[test]
@@ -2652,7 +2704,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Aurora.png");
         image::save_buffer(&path, &[7; 16], 2, 2, image::ExtendedColorType::Rgba8).unwrap();
-        app.import_files(vec![Batch::files(vec![path])], None, After::Made);
+        app.import_files(vec![Batch::files(vec![path])], None, After::Made(3));
         app.finish_imports();
         let named: Vec<_> = app.media.iter().map(|m| m.name.clone()).collect();
         let made = app.media.iter().find(|m| m.name == "Aurora");

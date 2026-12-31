@@ -191,6 +191,8 @@ pub(crate) struct State<'a> {
     pub preview: Option<song_detail::State<'a>>,
     /// The chosen fundo animado, moving, for the panel.
     pub playing: Option<&'a super::FundoPicture>,
+    /// "Ligado a": what the chosen item goes with.
+    pub links: &'a [String],
     /// How far the video being made for the library is.
     pub video_percent: Option<u32>,
     /// The foot's left line: what is chosen, or how the page works.
@@ -238,10 +240,10 @@ pub(crate) enum Intent {
     MakeVideo(i64),
     /// "Slides" on the chosen picture.
     MakeSlides(i64),
-    /// "Nova versão" on the chosen lyrics.
-    NewVersion(i64),
     /// "Cópia" of the chosen announcement.
     CopyAnnouncement(i64),
+    /// A name under "Ligado a", by its place there.
+    Link(usize),
     /// "Letra" on the chosen picture or video.
     MakeLyrics(i64),
     /// "Cópia" of the chosen slides, by their index.
@@ -341,7 +343,7 @@ pub(crate) enum Control {
     MakeVideo,
     MakeSlides,
     MakeLyrics,
-    NewVersion,
+    Link,
     CopyDeck,
     Vary,
     /// "Mostrar tudo" in the order menu.
@@ -2377,6 +2379,7 @@ mod tests {
             fundo_action: None,
             playing: None,
             video_percent: None,
+            links: &[],
             focus_search: false,
             preview: None,
             hint: "Clique numa música para ver",

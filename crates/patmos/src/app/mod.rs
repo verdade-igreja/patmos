@@ -430,6 +430,9 @@ pub struct PatmosApp {
     making: Option<make_from::Making>,
     /// The export running is a video for the library.
     making_video: bool,
+    /// The fundo animado the picture and the video in the making are of.
+    image_of: u64,
+    video_of: u64,
     /// Paints the shipped stills beside the window.
     generated: generated::GeneratedStills,
     /// Run templates and runs the Roteiro page read last.
@@ -871,6 +874,8 @@ impl PatmosApp {
             imports: imports::Imports::start(Arc::clone(&library)),
             making: None,
             making_video: false,
+            image_of: 0,
+            video_of: 0,
             generated: generated::GeneratedStills::new(),
             setup_reads: None,
             library,

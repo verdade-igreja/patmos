@@ -58,7 +58,7 @@ pub(in crate::app) enum After {
     /// More images for a deck of the run order.
     AppendToDeck { item: ItemId },
     /// Made here from something in the library: chosen on the wall, with "Desfazer".
-    Made,
+    Made(u64),
 }
 
 /// What was asked, kept beside the job until it is done.
@@ -605,8 +605,8 @@ impl super::PatmosApp {
         if left_out {
             self.notice.info(self.tr.t("drop-deck-video"));
         }
-        if matches!(ask.after, After::Made) {
-            self.finish_made(picks);
+        if let After::Made(look) = ask.after {
+            self.finish_made(picks, look);
             return;
         }
         if matches!(ask.after, After::Stay) {
@@ -633,7 +633,7 @@ impl super::PatmosApp {
             return;
         }
         match ask.after {
-            After::Stay | After::AddToPlaylist { .. } | After::Made => {}
+            After::Stay | After::AddToPlaylist { .. } | After::Made(_) => {}
             After::AddToRunOrder { target } => {
                 let chosen = std::mem::replace(&mut self.library_target, target);
                 self.add_picks(picks.clone());

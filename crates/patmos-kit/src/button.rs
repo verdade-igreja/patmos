@@ -357,7 +357,7 @@ pub fn menu_detail_item(
             ui,
             above,
             label,
-            metrics.font(TextRole::Body),
+            metrics.strong(TextRole::Body),
             colors.text,
             Align2::LEFT_CENTER,
         );

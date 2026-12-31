@@ -1,6 +1,6 @@
 # 93 The roteiro starts folded, with its own small header
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -46,3 +46,7 @@ Today every section starts open (`view/run_order.rs`: "A missing key is an open 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built on the six recommendations. Sections start folded; a small header "Seções" + "+ Seção" is first in the list and "Nova seção" left the panel's "⋯", which has "Manter só uma seção aberta" (on at first, kept in the library's settings). The whole header row folds; a double click no longer renames. A folded section has a "+" beside its "⋯". The section on air opens once when it goes on air, and can be folded again. A new or revealed row opens its section.
+
+Not checked: a real projector, Windows, a volunteer on a long roteiro.

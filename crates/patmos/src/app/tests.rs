@@ -3096,7 +3096,7 @@ fn turning_the_backdrop_off_does_not_put_a_roteiro_video_live() {
 }
 
 #[test]
-fn turning_the_backdrop_off_returns_the_still_that_was_showing() {
+fn turning_the_backdrop_off_does_not_bring_back_the_still_it_replaced() {
     let ctx = egui::Context::default();
     let temp = tempfile::tempdir().expect("temp dir");
     let file = temp.path().join("still.png");
@@ -3122,15 +3122,16 @@ fn turning_the_backdrop_off_returns_the_still_that_was_showing() {
     app.apply_settings(&ctx, vec![super::view::SettingsIntent::BackdropTile(1)]);
     tick(&mut app, &ctx);
     assert!(app.backdrop.on);
-    assert_eq!(live_picture(&app).2, key_before);
+    assert_eq!(app.background_override, None);
 
     app.apply_settings(&ctx, vec![super::view::SettingsIntent::BackdropOff]);
     settle();
     tick(&mut app, &ctx);
     let (live_after, output_after, key_after) = live_picture(&app);
     assert_eq!(live_after, Some(song));
-    assert_eq!(key_after, key_before);
-    assert_eq!(output_after, output_before);
+    assert_ne!(key_after, key_before);
+    assert_eq!(key_after, patmos_core::BackgroundKey::BUILT_IN);
+    assert_ne!(output_after, output_before);
 }
 
 #[test]

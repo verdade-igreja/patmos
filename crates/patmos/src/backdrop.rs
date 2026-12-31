@@ -1528,8 +1528,12 @@ impl State {
         self.stills.have(recipe)
     }
 
+    pub(crate) fn can_delete(&self, id: u64) -> bool {
+        self.book.entry(id).is_some() && self.book.live_id() != Some(id)
+    }
+
     pub(crate) fn ask_delete(&mut self, id: u64) {
-        if self.book.entry(id).is_some() && self.book.live_id() != Some(id) {
+        if self.can_delete(id) {
             self.deleting = Some(id);
         }
     }

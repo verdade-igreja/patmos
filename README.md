@@ -64,7 +64,8 @@ falls back to black and the error is shown in the status line.
 Keys, from either window, with no modifiers and no key repeat. Right, Space and Page Down move to
 the next slide; Left and Page Up move to the previous slide; B or F3 toggles black; T or F2 toggles
 clear text; G or F4 toggles clear background; 1–9 go to that section; A toggles auto mode; F5
-freezes the output (or lifts the freeze); F6 takes the announcements off the screen. F2 and F4 work
+freezes the output (or lifts the freeze); F6 takes the announcements off the screen; F8 clears
+everything off the output. F2 and F4 work
 on a song only. A live video takes Space to play or pause, Home to restart, Left and Right to seek
 5 seconds, and B or F3 for black; the other keys do nothing for it. Keys do nothing while a text
 field has focus, or while a dialog or a floating panel is open. Holding a key moves one slide. The

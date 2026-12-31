@@ -53,7 +53,8 @@ the output. With it off, a single click puts a slide on the output.
 _Avoid_: Rehearsal mode, safe mode
 
 **Background**:
-The image or video shown behind the text of a slide on the output.
+The image or video shown behind the text of a slide on the output. It lasts only while Patmos is
+open: no choice of background, a modelo's included, is there the next time.
 _Avoid_: Backdrop (that is the name of a separate project), wallpaper
 
 **Background override**:
@@ -149,6 +150,10 @@ _Avoid_: fit mode, crop, scale
 Holds the picture on the output while the operator keeps working on the screen. Only the picture
 freezes: a live video keeps its sound.
 _Avoid_: Pause, stop
+
+**Limpar tudo** (clear all; F8):
+Takes the item, the background and the announcements off the output. "Desfazer" puts them back.
+_Avoid_: Encerrar, End, Esconder tudo
 
 **Painel flutuante** (floating panel):
 A panel opened from the Configurações menu or another menu, over the operator window, such as the

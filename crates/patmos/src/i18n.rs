@@ -266,6 +266,8 @@ mod tests {
         assert_eq!(tr.t("previous"), "← Anterior");
         assert_eq!(tr.t("next"), "Próximo →");
         assert_eq!(tr.t("black"), "Preto (B)");
+        assert_eq!(tr.t("shortcut-reset"), "Limpar tudo");
+        assert_eq!(tr.t("reset-done"), "Tudo saiu da tela");
         assert_eq!(tr.t("song-graph"), "Grafo da música");
         assert_eq!(tr.t("arrangement"), "Arranjo");
         assert_eq!(tr.t("unsynced"), "não enviado");
@@ -334,6 +336,8 @@ mod tests {
         assert_eq!(tr.t("library-search"), "Search the whole library");
         assert_eq!(tr.t("previous"), "← Previous");
         assert_eq!(tr.t("next"), "Next →");
+        assert_eq!(tr.t("shortcut-reset"), "Clear all");
+        assert_eq!(tr.t("reset-done"), "Everything left the screen");
         assert_eq!(tr.t("song-graph"), "Song graph");
         assert_eq!(tr.t("video-play"), "Play");
         assert_eq!(tr.t("video-pause"), "Pause");

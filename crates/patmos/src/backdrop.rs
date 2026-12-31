@@ -315,11 +315,10 @@ struct Stored {
 
 impl State {
     pub(crate) fn load(library: &Library) -> Self {
-        let on = matches!(library.setting(KEY_ON).ok().flatten().as_deref(), Some("1"));
         let mut state = if let Some(json) = library.setting(KEY_BOOK).ok().flatten()
             && let Ok(stored) = serde_json::from_str::<Stored>(&json)
         {
-            Self::from_stored(on, stored)
+            Self::from_stored(false, stored)
         } else {
             let look = library
                 .setting(KEY_LOOK)
@@ -329,7 +328,7 @@ impl State {
                 .unwrap_or(0_usize);
             let look = look.min(patmos_backdrop::LOOKS.len().saturating_sub(1));
             Self::from_stored(
-                on,
+                false,
                 Stored {
                     book: Book::seeded(look),
                     filter: FILTER_ALL,
@@ -2253,7 +2252,10 @@ mod tests {
         );
         state.store(&mut library).expect("store");
         let loaded = State::load(&library);
-        assert!(loaded.on);
+        assert!(
+            !loaded.on,
+            "the look is kept, but it is not on again by itself"
+        );
         assert!((loaded.book.live().brightness - 0.12).abs() < 1e-5);
     }
 
@@ -3248,6 +3250,10 @@ mod tests {
             .set_setting("backdrop_book", &stored.to_string())
             .expect("book");
         let mut state = State::load(&library);
+        assert!(
+            !state.on,
+            "an animated background does not come back after a restart"
+        );
         assert_eq!(state.live_name().as_deref(), Some("Minha"));
         assert_eq!(state.book.live_id(), Some(7));
         assert!(state.book.entry(7).expect("Minha").favorite);

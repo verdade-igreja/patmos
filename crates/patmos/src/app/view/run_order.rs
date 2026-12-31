@@ -5,11 +5,11 @@
 //! ([`step_index`], [`step_visible`], [`drop_index`], [`shapes`], [`place`]), so they are tested
 //! without a window.
 //!
-//! A section folds: its caret hides the rows under it, and nothing else. Adding into a section is
-//! the plus on that header. The fold is view-local memory keyed by the section's id; the run
-//! order never hears of it. Hidden
-//! rows are not placed, but every placed row keeps its index in the whole list, so the indices in
-//! [`Intent::MoveTo`] and [`DropAt`] stay those of the whole list.
+//! A section folds: its caret hides the rows under it, and nothing else. A missing fold key is a
+//! folded section. Adding into a folded section is the plus on that header; an open one has its
+//! "Adicionar" row. The fold is view-local memory keyed by the section's id; the run order never
+//! hears of it. Hidden rows are not placed, but every placed row keeps its index in the whole
+//! list, so the indices in [`Intent::MoveTo`] and [`DropAt`] stay those of the whole list.
 //!
 //! Nothing here moves the column's own rectangles: [`parts`] and [`place`] depend only on the
 //! column, the row kinds and the folds, never on the selection or what is live. A folded header
@@ -33,6 +33,10 @@ const RUN_TOOLBAR_H: f32 = 46.0;
 /// One line. The height does not depend on the title.
 const RUN_ROW_H: f32 = 32.0;
 const RUN_SECTION_H: f32 = 28.0;
+/// The small header above the first section: "Seções" and "+ Seção".
+const RUN_HEAD_H: f32 = 28.0;
+/// Room for "+ Seção" in both languages, so the label never moves the word beside it.
+const RUN_HEAD_ADD_W: f32 = 88.0;
 const RUN_ADD_H: f32 = 26.0;
 const RUN_ROW_GAP: f32 = 3.0;
 const RUN_INDENT: f32 = 14.0;
@@ -201,6 +205,9 @@ pub(crate) struct State<'a> {
     pub pick: &'a Pick<i64>,
     /// What the check before the service found.
     pub ready: ready::Ready<'a>,
+    /// "Manter só uma seção aberta": opening one folds the others. On until the operator turns
+    /// it off. The choice is a library setting, not view memory.
+    pub one_open: bool,
 }
 
 /// A library the "+" buttons open.
@@ -268,6 +275,8 @@ pub(crate) enum Intent {
     /// Asks first ([`Confirm::Overwrite`]).
     OverwriteTemplate,
     Close,
+    /// The "⋯" option "Manter só uma seção aberta". The app stores it.
+    OneOpen,
     /// The section header's name, committed when its editor loses focus.
     RenameSection {
         id: i64,
@@ -1017,7 +1026,7 @@ fn moves_of(ui: &mut egui::Ui, state: &State<'_>, index: usize) -> Option<Moves>
             row.kind == Kind::Section
                 && ui
                     .data_mut(|data| data.get_persisted::<bool>(fold_key(base, row.id)))
-                    .unwrap_or(false)
+                    .unwrap_or(true)
         })
         .collect();
     let shapes = shapes(&sections, state.locked, &folded);
@@ -1072,6 +1081,8 @@ pub(crate) struct Placement {
     pub first: Option<Rect>,
     /// The "Adicionar" row after the rows of a run order with no section.
     pub loose: Option<Rect>,
+    /// The small header above the first section.
+    pub sections: Rect,
     pub height: f32,
 }
 
@@ -1096,6 +1107,11 @@ pub(crate) fn place(
     let gap = metrics.px(RUN_ROW_GAP);
     let indent = metrics.px(RUN_INDENT);
     let mut y = origin.y;
+    let sections = Rect::from_min_size(
+        Pos2::new(origin.x, y),
+        Vec2::new(width, metrics.px(RUN_HEAD_H)),
+    );
+    y = sections.bottom() + gap;
     let hint = shapes.is_empty().then(|| {
         let rect = Rect::from_min_size(
             Pos2::new(origin.x, y),
@@ -1150,6 +1166,7 @@ pub(crate) fn place(
         hint,
         first,
         loose,
+        sections,
         height: y - origin.y,
     }
 }
@@ -1161,18 +1178,30 @@ pub(crate) fn place(
 pub(crate) struct RowParts {
     /// The row's menu, [`space::XXS`] in from the right.
     pub dots: Option<Rect>,
+    /// The folded section's "+", left of the "⋯". The room stays when the section is open.
+    pub plus: Option<Rect>,
 }
 
 /// The slots of `row`. `section` is an ordinary section header (not the announcements);
-/// `montar` is an open run order.
-pub(crate) fn row_parts(row: Rect, section: bool, montar: bool, metrics: Metrics) -> RowParts {
+/// `montar` is an open run order. `header` is any section header, announcements included: its
+/// "+" keeps its room whether the section is folded or open.
+pub(crate) fn row_parts(
+    row: Rect,
+    section: bool,
+    montar: bool,
+    header: bool,
+    metrics: Metrics,
+) -> RowParts {
     let side = metrics.px(patmos_kit::size::CONTROL_SM).min(row.height());
     let inset = metrics.space(space::XXS);
     let top = row.top() + ((row.height() - side) * 0.5).max(0.0);
     let left = row.right() - inset - side;
+    let dots =
+        (montar || section).then(|| Rect::from_min_size(Pos2::new(left, top), Vec2::splat(side)));
+    let plus_left = dots.map_or(left, |dots| dots.left() - side);
     RowParts {
-        dots: (montar || section)
-            .then(|| Rect::from_min_size(Pos2::new(left, top), Vec2::splat(side))),
+        dots,
+        plus: header.then(|| Rect::from_min_size(Pos2::new(plus_left, top), Vec2::splat(side))),
     }
 }
 
@@ -1214,6 +1243,7 @@ pub(crate) fn show(
                 hint: None,
                 first: None,
                 loose: None,
+                sections: Rect::NOTHING,
                 height: 0.0,
             },
             #[cfg(test)]
@@ -1620,25 +1650,21 @@ pub(crate) struct EventEntry {
     pub intent: Intent,
     pub label: &'static str,
     pub enabled: bool,
+    /// A tick beside the label, for the one-open option. `None` on every other entry.
+    pub check: Option<bool>,
 }
 
-/// The event menu for this state, top to bottom: new section (not when locked), save as
-/// template, overwrite template, and close last (only when the run order can close). The lock is
-/// its own button in the header.
+/// The event menu for this state, top to bottom: save as template, overwrite template, the
+/// one-open option, and close last (only when the run order can close). The lock is its own
+/// button in the header. "Nova seção" lives on the list header.
 pub(crate) fn event_entries(state: &State<'_>) -> Vec<EventEntry> {
     let entry = |intent, label, enabled| EventEntry {
         intent,
         label,
         enabled,
+        check: None,
     };
     let mut entries = Vec::new();
-    if !state.locked {
-        entries.push(entry(
-            Intent::NewSection { after: None },
-            "run-new-section",
-            true,
-        ));
-    }
     entries.push(entry(
         Intent::SaveAsTemplate,
         "run-save-template",
@@ -1649,6 +1675,12 @@ pub(crate) fn event_entries(state: &State<'_>) -> Vec<EventEntry> {
         "run-overwrite-template",
         state.template.is_some(),
     ));
+    entries.push(EventEntry {
+        intent: Intent::OneOpen,
+        label: "run-one-section",
+        enabled: true,
+        check: Some(state.one_open),
+    });
     if state.can_close {
         entries.push(entry(Intent::Close, "run-close", true));
     }
@@ -1721,17 +1753,93 @@ fn list_scope(column: Id) -> Id {
     column.with("list")
 }
 
-/// Where the fold of the section `id` is kept. A missing key is an open section.
+/// Where the fold of the section `id` is kept. The stored bool means folded. A missing key is a
+/// folded section.
 fn fold_key(list: Id, id: i64) -> Id {
     list.with(("folded", id))
 }
 
-/// Folds or opens the section `id` of the column [`show`] draws next in `ui`. Design screens use
-/// it to draw a folded section.
-#[cfg(feature = "design")]
+/// Whether the section `id` is folded. A missing key is folded.
+fn folded_now(ui: &egui::Ui, list: Id, id: i64) -> bool {
+    ui.data_mut(|data| data.get_persisted::<bool>(fold_key(list, id)))
+        .unwrap_or(true)
+}
+
+/// Folds or opens the section `id` of the column [`show`] draws next in `ui`. Design screens and
+/// tests use it to draw an open or folded section.
+#[cfg(any(test, feature = "design"))]
 pub(crate) fn set_folded(ui: &egui::Ui, id: i64, folded: bool) {
     let key = fold_key(list_scope(column_scope(ui.scope_id())), id);
     ui.data_mut(|data| data.insert_persisted(key, folded));
+}
+
+/// Opens `id` and, when `one_open`, folds every other section.
+fn open_section(ui: &egui::Ui, list: Id, rows: &[Row<'_>], id: i64, one_open: bool) {
+    ui.data_mut(|data| {
+        data.insert_persisted(fold_key(list, id), false);
+        if one_open {
+            for row in rows {
+                if row.kind == Kind::Section && row.id != id {
+                    data.insert_persisted(fold_key(list, row.id), true);
+                }
+            }
+        }
+    });
+}
+
+/// The section that holds the live item, when that item sits under a header.
+fn live_section(rows: &[Row<'_>]) -> Option<i64> {
+    let mut current = None;
+    for row in rows {
+        if row.kind == Kind::Section {
+            current = Some(row.id);
+        } else if shows_live(row) {
+            return current;
+        }
+    }
+    None
+}
+
+/// The section header above the row `id`, if it sits under one.
+fn section_of(rows: &[Row<'_>], id: i64) -> Option<i64> {
+    let mut current = None;
+    for row in rows {
+        if row.kind == Kind::Section {
+            current = Some(row.id);
+        }
+        if row.id == id {
+            return if row.kind == Kind::Section {
+                Some(row.id)
+            } else {
+                current
+            };
+        }
+    }
+    None
+}
+
+fn live_seen_id(list: Id) -> Id {
+    list.with("live-seen")
+}
+
+fn live_last_id(list: Id) -> Id {
+    list.with("live-last")
+}
+
+fn live_wait_id(list: Id) -> Id {
+    list.with("live-wait")
+}
+
+/// A name is being typed in a section header.
+fn naming(ui: &egui::Ui, rows: &[Row<'_>]) -> bool {
+    rows.iter().any(|row| {
+        if row.kind != Kind::Section {
+            return false;
+        }
+        let id = ui.scope_id().with(("run-row", row.id));
+        ui.data(|data| data.get_temp::<bool>(id.with("editing")))
+            .unwrap_or(false)
+    })
 }
 
 /// The event header: the event's name and a "⋯" menu with the run order's actions. Returns the
@@ -1851,6 +1959,7 @@ fn toolbar(
                 .enabled(entry.enabled)
                 .separator(close)
                 .purpose(purpose)
+                .check(entry.check)
                 .show();
             placed.push((entry.intent.clone(), response.rect));
             if response.intent.is_some() {
@@ -2045,19 +2154,6 @@ fn list(
     let drag_key = base.with("dragging");
     let dragging: Option<i64> = ui.data(|data| data.get_temp(drag_key)).flatten();
     let fold_key = |id: i64| fold_key(base, id);
-    // A missing key is an open section. The fold outlives the frame and the run order's rows.
-    let folded: Vec<bool> = state
-        .rows
-        .iter()
-        .map(|row| {
-            row.kind == Kind::Section
-                && ui
-                    .data_mut(|data| data.get_persisted(fold_key(row.id)))
-                    .unwrap_or(false)
-        })
-        .collect();
-    let shapes = shapes(&sections, state.locked, &folded);
-    let visible: Vec<bool> = shapes.iter().map(|shape| shape.visible).collect();
     let pad = metrics.space(space::XS);
     let inner = area.shrink2(Vec2::new(pad, pad));
     let mut list_ui = ui.new_child(
@@ -2075,6 +2171,15 @@ fn list(
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(&mut list_ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
+            apply_opens(ui, base, state, dragging);
+            // A missing key is a folded section. The fold outlives the frame and the run order's rows.
+            let folded: Vec<bool> = state
+                .rows
+                .iter()
+                .map(|row| row.kind == Kind::Section && folded_now(ui, base, row.id))
+                .collect();
+            let shapes = shapes(&sections, state.locked, &folded);
+            let visible: Vec<bool> = shapes.iter().map(|shape| shape.visible).collect();
             // Content coordinates follow the scroll offset: place relative to the content's top.
             let origin = ui.max_rect().min + Vec2::splat(pad);
             let moved = place(
@@ -2138,9 +2243,17 @@ fn list(
             let stamp = key.with("frame");
             if data.get_temp::<u64>(stamp) != Some(frame) {
                 data.insert_temp(stamp, frame);
-                // The stored bool means folded. A missing key is an open section.
-                let folded = data.get_persisted::<bool>(key).unwrap_or(false);
-                data.insert_persisted(key, !folded);
+                // The stored bool means folded. A missing key is a folded section.
+                let folded = data.get_persisted::<bool>(key).unwrap_or(true);
+                let now = !folded;
+                data.insert_persisted(key, now);
+                if !now && state.one_open {
+                    for row in state.rows {
+                        if row.kind == Kind::Section && row.id != id {
+                            data.insert_persisted(fold_key(row.id), true);
+                        }
+                    }
+                }
             }
         }
     });
@@ -2158,6 +2271,64 @@ fn reveal_id() -> Id {
 /// The next frame scrolls the run order so that this row shows.
 pub(crate) fn reveal_run_row(ctx: &egui::Context, id: i64) {
     ctx.data_mut(|data| data.insert_temp(reveal_id(), id));
+}
+
+/// Opens what this frame must show: a new section, a revealed row, the live section once.
+/// A name being typed or a drag holds the live open until that ends.
+fn apply_opens(ui: &egui::Ui, list: Id, state: &State<'_>, dragging: Option<i64>) {
+    if let Some(id) = state.name_edit {
+        open_section(ui, list, state.rows, id, state.one_open);
+    }
+    if let Some(id) = ui.data(|data| data.get_temp::<i64>(reveal_id()))
+        && let Some(section) = section_of(state.rows, id)
+    {
+        open_section(ui, list, state.rows, section, state.one_open);
+    }
+    let current = live_section(state.rows);
+    let seen = ui
+        .data(|data| data.get_temp::<bool>(live_seen_id(list)))
+        .unwrap_or(false);
+    let last = ui.data(|data| data.get_temp::<Option<i64>>(live_last_id(list)));
+    let waiting = naming(ui, state.rows) || dragging.is_some() || state.name_edit.is_some();
+    if !seen {
+        ui.data_mut(|data| {
+            data.insert_temp(live_seen_id(list), true);
+            data.insert_temp(live_last_id(list), current);
+        });
+        if let Some(id) = current {
+            let stored = ui.data_mut(|data| data.get_persisted::<bool>(fold_key(list, id)));
+            if stored.is_none() {
+                if waiting {
+                    ui.data_mut(|data| data.insert_temp(live_wait_id(list), id));
+                } else {
+                    open_section(ui, list, state.rows, id, state.one_open);
+                }
+            }
+        }
+        return;
+    }
+    if current != last.flatten() {
+        if waiting {
+            if let Some(id) = current {
+                ui.data_mut(|data| data.insert_temp(live_wait_id(list), id));
+            } else {
+                ui.data_mut(|data| {
+                    data.remove::<i64>(live_wait_id(list));
+                    data.insert_temp(live_last_id(list), current);
+                });
+            }
+            return;
+        }
+        ui.data_mut(|data| data.insert_temp(live_last_id(list), current));
+        if let Some(id) = current {
+            open_section(ui, list, state.rows, id, state.one_open);
+        }
+        return;
+    }
+    if !waiting && let Some(id) = ui.data_mut(|data| data.remove_temp::<i64>(live_wait_id(list))) {
+        ui.data_mut(|data| data.insert_temp(live_last_id(list), Some(id)));
+        open_section(ui, list, state.rows, id, state.one_open);
+    }
 }
 
 /// Everything one pass over the rows needs.
@@ -2269,6 +2440,7 @@ impl Cx<'_, '_> {
         if let Some(first) = self.placement.first {
             self.first_song(first);
         }
+        self.sections_head();
         for index in 0..self.state.rows.len() {
             self.row(index, pointer);
         }
@@ -2337,7 +2509,13 @@ impl Cx<'_, '_> {
         };
         let hovered = inside(placed.row);
         let montar = !self.state.locked;
-        let parts = row_parts(placed.row, section && !row.special, montar, metrics);
+        let parts = row_parts(
+            placed.row,
+            section && !row.special,
+            montar,
+            section,
+            metrics,
+        );
         let moves = montar.then(|| Moves {
             up: step_visible(self.visible, index, true),
             down: step_visible(self.visible, index, false),
@@ -2441,10 +2619,13 @@ impl Cx<'_, '_> {
             left = tile.right() + metrics.space(space::SM);
         }
 
-        // Right edge of the title. The autoplay mark, the live dot and the announcement button
+        // Right edge of the title. The autoplay mark, the live dot, the "+" and the "⋯"
         // keep their own slots, shown or not.
-        let mut right =
-            parts.dots.map_or(placed.row.right(), |slot| slot.left()) - metrics.space(space::XS);
+        let mut right = parts
+            .plus
+            .or(parts.dots)
+            .map_or(placed.row.right(), |slot| slot.left())
+            - metrics.space(space::XS);
         if let Some(auto) = row.auto {
             let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size()));
             let mark = self.tr.t("run-auto-mark");
@@ -2525,6 +2706,22 @@ impl Cx<'_, '_> {
                 });
             } else if several {
                 self.choose(Gesture::Click(row.id));
+            } else if section && !choosing {
+                // A plain click on the whole header folds it. "+" and "⋯" keep their own clicks.
+                let on_plus = parts.plus.is_some_and(|plus| {
+                    response
+                        .interact_pointer_pos()
+                        .is_some_and(|pos| plus.contains(pos))
+                });
+                let on_dots = parts.dots.is_some_and(|dots| {
+                    response
+                        .interact_pointer_pos()
+                        .is_some_and(|pos| dots.contains(pos))
+                });
+                if !on_plus && !on_dots {
+                    *self.toggled = Some(row.id);
+                    self.ui.ctx().request_repaint();
+                }
             }
         } else if self.enabled && !section && response.clicked() {
             // A click leaves the keyboard on the row: Delete and Ctrl/Cmd with an arrow act on it.
@@ -2538,6 +2735,31 @@ impl Cx<'_, '_> {
         if self.enabled {
             self.keyboard(index, &response);
             autoplay = self.menu(index, &response, on_name, None, moves);
+        }
+
+        // The "+" of a folded section, beside the "⋯". Open: not drawn, the room stays.
+        // Locked: not offered. The announcements section opens its tab, as its "Adicionar" does.
+        if let Some(plus) = parts.plus
+            && self.folded[index]
+            && montar
+        {
+            let tip = self.tr.t("run-section-add");
+            let usable = self.enabled;
+            let button = patmos_kit::IconButton::new(patmos_kit::Icon::Plus, &tip)
+                .variant(patmos_kit::Variant::Ghost)
+                .size(patmos_kit::Size::Sm)
+                .enabled(usable);
+            let (pressed, _) = place_button(self.ui, metrics, plus, id.with("plus"), button);
+            if usable && pressed {
+                if row.special {
+                    self.intents.push(Intent::OpenAnnouncements);
+                } else {
+                    egui::Popup::toggle_id(self.ui.ctx(), id.with("plus-menu"));
+                }
+            }
+            if usable && !row.special {
+                self.plus_menu(plus, id, row.id);
+            }
         }
 
         // The "⋯" is drawn last, so it wins the pointer.
@@ -2692,8 +2914,8 @@ impl Cx<'_, '_> {
             .data(|data| data.get_temp(edit_key))
             .unwrap_or(false);
         // The section just created opens its name on this frame, with the whole name selected,
-        // and so does Renomear in its menu. A double click on the quiet label opens it too. A
-        // later frame does not take focus again.
+        // and so does Renomear in its menu. A double click does nothing more than two clicks.
+        // A later frame does not take focus again.
         let menu_arm = self
             .ui
             .data_mut(|data| data.remove_temp::<bool>(id.with("name-arm")))
@@ -2704,7 +2926,7 @@ impl Cx<'_, '_> {
         if state.name_edit == Some(row.id) {
             self.ui.data_mut(|data| data.insert_temp(new_key, true));
         }
-        let mut take_focus = arm;
+        let take_focus = arm;
         if arm {
             editing = true;
         }
@@ -2731,10 +2953,11 @@ impl Cx<'_, '_> {
                 });
                 return false;
             }
-            if !hit.double_clicked() {
-                return hit.secondary_clicked();
+            if hit.clicked() {
+                *self.toggled = Some(row.id);
+                self.ui.ctx().request_repaint();
             }
-            take_focus = true;
+            return hit.secondary_clicked();
         }
         let key = id.with("name");
         let mut draft: String = self
@@ -2957,6 +3180,92 @@ impl Cx<'_, '_> {
     /// The dashed "Adicionar" row of a section (`section`), or of a run order with no section
     /// (`None`). It opens Música, Mídia, Slide and Seção under it; in the announcements section
     /// (`special`) it opens Biblioteca on the Anúncios tab instead.
+    /// The small header above the first section: "Seções" and "+ Seção". Locked: the word stays
+    /// and the button is not offered.
+    fn sections_head(&mut self) {
+        let rect = self.placement.sections;
+        let metrics = self.metrics;
+        let add_w = metrics.px(RUN_HEAD_ADD_W).min(rect.width());
+        let add = Rect::from_min_size(
+            Pos2::new(rect.right() - add_w, rect.top()),
+            Vec2::new(add_w, rect.height()),
+        );
+        let title = Rect::from_min_max(
+            Pos2::new(rect.left() + metrics.space(space::SM), rect.top()),
+            Pos2::new(
+                (add.left() - metrics.space(space::XS)).max(rect.left()),
+                rect.bottom(),
+            ),
+        );
+        patmos_kit::paint_text(
+            self.ui,
+            title,
+            &self.tr.t("run-sections"),
+            metrics.strong(patmos_kit::TextRole::Small),
+            self.ui.theme().text.soft,
+            Align2::LEFT_CENTER,
+        );
+        if self.state.locked {
+            return;
+        }
+        let label = self.tr.t("run-sections-add");
+        let mut child = patmos_kit::place(self.ui, add, "run-sections-add");
+        let pressed = Button::new(&label)
+            .variant(Variant::Secondary)
+            .size(patmos_kit::Size::Sm)
+            .icon(Icon::Plus)
+            .width(Width::Fixed(add_w / metrics.scale))
+            .enabled(self.enabled)
+            .show(&mut child, metrics, "run-sections-add")
+            .intent
+            .is_some();
+        if pressed {
+            self.intents.push(Intent::NewSection { after: None });
+        }
+    }
+
+    /// The same entries as "Adicionar", opened from the "+" of a folded section.
+    fn plus_menu(&mut self, rect: Rect, id: Id, section: i64) {
+        let menu_id = id.with("plus-menu");
+        if !egui::Popup::is_id_open(self.ui.ctx(), menu_id) {
+            return;
+        }
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let theme = self.ui.theme();
+        let mut picked = None;
+        patmos_kit::Menu::new(RUN_ADD_MENU_W).show(
+            egui::Popup::new(menu_id, self.ui.ctx().clone(), rect, self.ui.layer_id())
+                .open_memory(None)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
+            metrics,
+            &theme,
+            |body| {
+                for (library, key) in [
+                    (Library::Songs, "run-add-song"),
+                    (Library::Media, "run-add-media"),
+                    (Library::Slides, "run-add-slide"),
+                ] {
+                    if body.item(&tr.t(key)).show().intent.is_some() {
+                        picked = Some(Intent::Add {
+                            section: Some(section),
+                            library,
+                        });
+                        body.close();
+                    }
+                }
+                let new = body.item(&tr.t("run-add-section")).separator(true).show();
+                if new.intent.is_some() {
+                    picked = Some(Intent::NewSection {
+                        after: Some(section),
+                    });
+                    body.close();
+                }
+            },
+        );
+        self.intents.extend(picked);
+    }
+
     /// "Adicionar música", while the run order is empty: the songs of the library.
     fn first_song(&mut self, rect: Rect) {
         let mut child = patmos_kit::place(self.ui, rect, "run-first-song");

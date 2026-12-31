@@ -54,10 +54,18 @@ pub enum Icon {
     MusicNote,
     Image,
     Power,
+    Megaphone,
+    Waves,
+    SquaresFour,
+    Rows,
+    Sliders,
+    Shuffle,
+    FilmStrip,
+    Export,
 }
 
 impl Icon {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 50] = [
         Self::Close,
         Self::Check,
         Self::CaretDown,
@@ -100,6 +108,14 @@ impl Icon {
         Self::MusicNote,
         Self::Image,
         Self::Power,
+        Self::Megaphone,
+        Self::Waves,
+        Self::SquaresFour,
+        Self::Rows,
+        Self::Sliders,
+        Self::Shuffle,
+        Self::FilmStrip,
+        Self::Export,
     ];
 
     /// The icon's codepoint in the Phosphor font.
@@ -147,6 +163,14 @@ impl Icon {
             Self::MusicNote => '\u{e33c}',
             Self::Image => '\u{e2ca}',
             Self::Power => '\u{e3da}',
+            Self::Megaphone => '\u{e324}',
+            Self::Waves => '\u{e6de}',
+            Self::SquaresFour => '\u{e464}',
+            Self::Rows => '\u{e5a2}',
+            Self::Sliders => '\u{e434}',
+            Self::Shuffle => '\u{e422}',
+            Self::FilmStrip => '\u{e792}',
+            Self::Export => '\u{e4c0}',
         }
     }
 
@@ -195,6 +219,14 @@ impl Icon {
             Self::MusicNote => "music-note",
             Self::Image => "image",
             Self::Power => "power",
+            Self::Megaphone => "megaphone",
+            Self::Waves => "waves",
+            Self::SquaresFour => "squares-four",
+            Self::Rows => "rows",
+            Self::Sliders => "sliders-horizontal",
+            Self::Shuffle => "shuffle",
+            Self::FilmStrip => "film-strip",
+            Self::Export => "export",
         }
     }
 }

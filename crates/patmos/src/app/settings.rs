@@ -317,6 +317,7 @@ impl PatmosApp {
                 Intent::BackdropNew => self.backdrop.new_background(),
                 Intent::BackdropTile(id) => {
                     if self.backdrop.click_tile(id) {
+                        self.set_background_override(None, ctx);
                         self.store_backdrop();
                         self.asked_background_on_air(ctx);
                     }
@@ -335,6 +336,7 @@ impl PatmosApp {
                         self.backdrop.put_live(&name);
                         self.store_backdrop();
                     }
+                    self.set_background_override(None, ctx);
                     self.asked_background_on_air(ctx);
                 }
                 Intent::BackdropEdit(id) => self.backdrop.open_editor(id),

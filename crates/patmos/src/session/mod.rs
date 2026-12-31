@@ -337,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn load_session_restores_a_background_override_and_drops_it_when_the_event_is_gone() {
+    fn load_session_forgets_every_saved_background() {
         let today = date(2026, 11, 28);
         let path = std::env::temp_dir().join(format!("patmos-override-{}.png", std::process::id()));
         image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
@@ -347,30 +347,31 @@ mod tests {
         let media = library.import_media(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         let event = library.create_event("2026-11-28", "Culto").unwrap();
+        let song = library
+            .add_song(&Song::from_pasted("Graça", "Graça que me alcançou"))
+            .unwrap();
+        let item = library.add_item(event, song).unwrap();
+        library.set_event_background(event, Some(media)).unwrap();
+        library.set_item_background(item, Some(media)).unwrap();
+        let (look, mut template) = library.templates().unwrap().remove(0);
+        template.background = Some(patmos_core::MediaKey(media.0));
+        library.update_template(look, &template).unwrap();
         let mut saved = state(event);
         saved.live_item = None;
         saved.background_override = Some(media);
         library.save_state(&saved).unwrap();
 
         let session = load_session(library, today, "ignored").unwrap();
-        assert_eq!(session.event.id, event);
-        assert_eq!(session.background_override, Some(media));
-
-        let mut library = session.library;
-        let mut gone = state(EventId(999));
-        gone.background_override = Some(media);
-        library.save_state(&gone).unwrap();
-        let replaced = load_session(library, today, "Novo").unwrap();
-        assert_eq!(replaced.background_override, None);
+        assert_eq!(session.background_override, None);
+        let library = session.library;
+        assert_eq!(library.event_background(event).unwrap(), None);
+        assert_eq!(library.item_background(item).unwrap(), None);
+        assert_eq!(library.templates().unwrap()[0].1.background, None);
         assert_eq!(
-            replaced
-                .library
-                .load_state()
-                .unwrap()
-                .unwrap()
-                .background_override,
+            library.load_state().unwrap().unwrap().background_override,
             None
         );
+        assert_eq!(library.media().unwrap().len(), 1, "the file stays");
     }
 
     #[test]

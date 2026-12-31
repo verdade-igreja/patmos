@@ -17,6 +17,7 @@ mod main_screen;
 mod monitors;
 mod monitors_built;
 mod monitors_today;
+mod offscreen;
 mod plugins;
 mod plugins_built;
 mod run_order;
@@ -112,6 +113,7 @@ fn registry() -> &'static [Screen] {
         ux::fundos_built::SCREEN,
         ux::fixed::SCREEN,
         ux::fit::SCREEN,
+        ux::library::SCREEN,
     ]
 }
 
@@ -127,6 +129,13 @@ pub(super) fn look_preview_recipe() -> patmos_backdrop::Recipe {
         .find(|look| look.id == "rays")
         .map(|look| look.recipe.clone())
         .unwrap_or_default()
+}
+
+/// Saves the PNGs of `name` without opening a window, for a machine someone is working on.
+pub(crate) fn save_without_window(name: &str, dir: &Path) -> Result<(), String> {
+    let shown = screen_indices(name)?;
+    std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    offscreen::save(&shown, dir)
 }
 
 /// Opens the design window. `all` walks every screen. An unknown name exits the process.
@@ -216,16 +225,21 @@ struct Here {
     frame: &'static Frame,
 }
 
+/// How many PNGs the screens in `shown` make.
+fn shot_count(shown: &[usize]) -> usize {
+    shown
+        .iter()
+        .map(|index| {
+            let screen = &registry()[*index];
+            screen.states.len() * screen.frames.len()
+        })
+        .sum::<usize>()
+        * LANGS.len()
+}
+
 impl DesignApp {
     fn total(&self) -> usize {
-        self.shown
-            .iter()
-            .map(|index| {
-                let screen = &registry()[*index];
-                screen.states.len() * screen.frames.len()
-            })
-            .sum::<usize>()
-            * LANGS.len()
+        shot_count(&self.shown)
     }
 
     fn current(&self) -> Here {

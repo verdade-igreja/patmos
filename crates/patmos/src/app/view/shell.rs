@@ -2936,6 +2936,7 @@ mod tests {
                 ready: Default::default(),
                 projection: true,
                 pick: &super::run_order::NO_PICK,
+                one_open: true,
             },
             open_item: None,
             song: None,
@@ -3145,7 +3146,11 @@ mod tests {
         assert!(regions.bottom.height() > 0.5);
 
         let parts = super::run_order::parts(regions.run_order, metrics);
-        let row = Pos2::new(parts.list.left() + 24.0, parts.list.top() + 20.0);
+        // The first row is under the list's "Seções" header.
+        let row = Pos2::new(
+            parts.list.left() + 24.0,
+            parts.list.top() + metrics.px(55.0),
+        );
         let roteiro = click_frame(&ctx, size, centre, &input, row);
         assert!(
             roteiro

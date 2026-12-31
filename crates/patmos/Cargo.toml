@@ -9,10 +9,12 @@ description = "Patmos operator window and output window."
 
 [features]
 # Operator screens drawn from fixtures: `--design <screen>`. Off in the shipping app.
-design = ["patmos-kit/shots"]
+design = ["patmos-kit/shots", "dep:pollster"]
 
 [dependencies]
 patmos-backdrop = { path = "../patmos-backdrop" }
+# The design harness waits for its own GPU device when it draws without a window.
+pollster = { version = "1", optional = true }
 patmos-core = { path = "../patmos-core" }
 patmos-kit = { path = "../patmos-kit" }
 patmos-library = { path = "../patmos-library" }

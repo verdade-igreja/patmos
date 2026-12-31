@@ -7,6 +7,7 @@ pub(super) mod fit_built;
 pub(super) mod fixed;
 pub(super) mod fundos;
 pub(super) mod fundos_built;
+pub(super) mod library;
 pub(super) mod new_song;
 pub(super) mod new_song_built;
 pub(super) mod panels;

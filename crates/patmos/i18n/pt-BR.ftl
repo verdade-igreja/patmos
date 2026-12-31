@@ -1139,6 +1139,7 @@ lib-tab-media = Mídia
 lib-tab-announce = Anúncios
 lib-pane-background = Usar como fundo
 lib-create = Criar
+lib-look-deleted = Fundo “{ $name }” excluído
 lib-tab-looks = Fundos animados
 lib-looks-empty = Nenhum fundo animado guardado. Use “Criar” para fazer um.
 lib-nothing-named = Nada com “{ $name }”

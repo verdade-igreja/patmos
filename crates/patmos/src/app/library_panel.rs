@@ -2397,6 +2397,25 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_fundo_animado_comes_back_with_desfazer() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let id = app
+            .backdrop
+            .all_tiles()
+            .into_iter()
+            .find(|tile| app.backdrop.can_delete(tile.id))
+            .expect("a look that can be deleted")
+            .id;
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropDelete(id)]);
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropDeleteAnswer(true)]);
+        assert!(!app.backdrop.has_look(id));
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+        app.apply_notice_action(&ctx);
+        assert!(app.backdrop.has_look(id));
+    }
+
+    #[test]
     fn a_song_chosen_on_tudo_has_its_preview_in_the_panel() {
         let mut app = app();
         let ctx = eframe::egui::Context::default();

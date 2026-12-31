@@ -379,9 +379,16 @@ impl PatmosApp {
                 }
                 Intent::BackdropDelete(id) => self.backdrop.ask_delete(id),
                 Intent::BackdropDeleteAnswer(confirm) => {
+                    let asked = self.backdrop.deleting().filter(|_| confirm);
+                    let kept = asked.and_then(|id| self.capture_look(id));
                     self.backdrop.answer_delete(confirm);
                     self.store_backdrop();
                     self.drop_deleted_looks(ctx);
+                    if let Some(kept) = kept
+                        && asked.is_some_and(|id| !self.backdrop.has_look(id))
+                    {
+                        self.offer_look_undo(kept);
+                    }
                 }
                 Intent::BackdropMovement { index, scene } => {
                     self.backdrop.set_movement(index, scene);

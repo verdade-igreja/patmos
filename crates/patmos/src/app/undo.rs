@@ -27,6 +27,8 @@ pub(in crate::app) enum UndoOffer {
     Deck,
     /// Put back a media collection that was deleted.
     Collection,
+    /// Put back a fundo animado that was deleted.
+    Look,
     /// Keep the edited deck only in this run order.
     CopyDeck,
     /// Open the run order a service of Emet filled.
@@ -69,6 +71,16 @@ pub(in crate::app) enum UndoStep {
     Reset(ResetCapture),
     Fundo(crate::backdrop::EditorCapture),
     Collection(patmos_library::PlaylistCapture),
+    Look(Box<LookCapture>),
+}
+
+/// A deleted fundo animado, and what wore it.
+#[derive(Clone)]
+pub(in crate::app) struct LookCapture {
+    at: usize,
+    entry: patmos_backdrop::Entry,
+    items: Vec<ItemId>,
+    songs: Vec<SongId>,
 }
 
 /// What was behind the text, and on air, before the search used a fundo.
@@ -233,6 +245,7 @@ impl PatmosApp {
             Some(UndoOffer::Deck) => self.undo_deck(ctx),
             Some(UndoOffer::Recording) => self.undo_discarded_recording(),
             Some(UndoOffer::Collection) => self.undo_collection(),
+            Some(UndoOffer::Look) => self.undo_deleted_look(ctx),
             Some(UndoOffer::CopyDeck) => self.copy_deck_here(ctx),
             Some(UndoOffer::OpenRun(event)) => {
                 self.retract_offer();
@@ -257,6 +270,7 @@ impl PatmosApp {
             Some(UndoStep::Run(_)) => self.undo_run(ctx),
             Some(UndoStep::DeletedRun(..)) => self.undo_deleted_run(ctx),
             Some(UndoStep::Collection(_)) => self.undo_collection(),
+            Some(UndoStep::Look(_)) => self.undo_deleted_look(ctx),
             None => {}
         }
     }
@@ -281,6 +295,51 @@ impl PatmosApp {
         );
         self.push_undo(UndoStep::Collection(kept));
         self.offer(notice, UndoOffer::Collection);
+    }
+
+    /// What "Desfazer" needs to bring `id` back, taken before it is deleted.
+    pub(in crate::app) fn capture_look(&self, id: u64) -> Option<LookCapture> {
+        let (at, entry) = self.backdrop.kept_at(id)?;
+        let items = self.item_looks.iter().filter(|(_, look)| **look == id);
+        let songs = self
+            .song_backgrounds
+            .iter()
+            .filter(|(_, own)| **own == patmos_library::SongBackground::Look(id));
+        Some(LookCapture {
+            at,
+            entry,
+            items: items.map(|(item, _)| *item).collect(),
+            songs: songs.map(|(song, _)| *song).collect(),
+        })
+    }
+
+    pub(in crate::app) fn offer_look_undo(&mut self, kept: LookCapture) {
+        let name = super::settings::display_name(&self.tr, &kept.entry.name);
+        let notice = self.tr.t_args("lib-look-deleted", &[("name", name)]);
+        self.push_undo(UndoStep::Look(Box::new(kept)));
+        self.offer(notice, UndoOffer::Look);
+    }
+
+    fn undo_deleted_look(&mut self, ctx: &eframe::egui::Context) {
+        let Some(UndoStep::Look(kept)) = self.undo.last().cloned() else {
+            return;
+        };
+        self.undo.pop();
+        self.retract_offer();
+        let id = kept.entry.id;
+        if !self.backdrop.restore_look(kept.at, kept.entry) {
+            return;
+        }
+        self.store_backdrop();
+        for item in kept.items {
+            self.item_looks.insert(item, id);
+        }
+        for song in kept.songs {
+            let look = patmos_library::SongBackground::Look(id);
+            self.set_library_song_background(song, Some(look), ctx);
+        }
+        self.wear_item_looks();
+        self.sync_background(ctx);
     }
 
     fn undo_collection(&mut self) {

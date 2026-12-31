@@ -37,3 +37,6 @@ Today a background is of the run order or of one item in it (`items.background_m
 - One assertion of the earlier tests changed with the type of `bg_choosing`; what they check did not.
 - Tests of `patmos` and `patmos-library`, clippy and format were run, not the whole `scripts/check.sh`.
 
+- 2026-12-31: a song with an image of its own is drawn over it on the wall and, on "Tudo", in the
+  panel. Still to do: a video's or a fundo animado's picture (both stay black), the panel's preview on
+  Letras, and "Trocar…" in the panel.

@@ -132,6 +132,7 @@ struct RowData {
     on: bool,
     in_run: bool,
     swatch: Option<Swatch>,
+    behind: Option<Swatch>,
     pixels: Option<[u32; 2]>,
     lists: Vec<bool>,
     file: bool,
@@ -207,6 +208,14 @@ pub(in crate::app) struct LibraryRows<'a> {
     data: &'a LibraryData,
 }
 
+fn shown_swatch(swatch: &Swatch) -> view::RunSwatch<'_> {
+    match swatch {
+        Swatch::Image(texture) => view::RunSwatch::Image(texture),
+        Swatch::Film => view::RunSwatch::Film,
+        Swatch::Pending => view::RunSwatch::Pending,
+    }
+}
+
 impl view::LibraryRowSource for LibraryRows<'_> {
     fn len(&self) -> usize {
         self.data.listed.len()
@@ -226,11 +235,8 @@ impl view::LibraryRowSource for LibraryRows<'_> {
             tags: &row.tags,
             on: row.on,
             in_run: row.in_run,
-            swatch: row.swatch.as_ref().map(|swatch| match swatch {
-                Swatch::Image(texture) => view::RunSwatch::Image(texture),
-                Swatch::Film => view::RunSwatch::Film,
-                Swatch::Pending => view::RunSwatch::Pending,
-            }),
+            swatch: row.swatch.as_ref().map(shown_swatch),
+            behind: row.behind.as_ref().map(shown_swatch),
             lists: &row.lists,
             file: row.file,
             pixels: row.pixels,
@@ -1267,6 +1273,7 @@ impl PatmosApp {
             on: false,
             in_run: false,
             swatch: None,
+            behind: None,
             pixels: None,
             lists: Vec::new(),
             file: false,
@@ -1302,7 +1309,15 @@ impl PatmosApp {
                     .first_lines(row.at, 2)
                     .collect::<Vec<_>>()
                     .join("\n");
+                // A look has no still picture yet, so only an image or a video shows.
+                let behind = match self.song_backgrounds.get(&summary.id) {
+                    Some(patmos_library::SongBackground::Media(media)) => self
+                        .background_source(Some(*media))
+                        .map(|media| self.swatch_for(media)),
+                    _ => None,
+                };
                 RowData {
+                    behind,
                     slide: if slide.is_empty() {
                         summary.title.clone()
                     } else {

@@ -89,6 +89,8 @@ pub(crate) struct Row<'a> {
     pub in_run: bool,
     /// A media row shows its thumbnail.
     pub swatch: Option<Swatch<'a>>,
+    /// A song with an image of its own behind it: its words are drawn over this.
+    pub behind: Option<Swatch<'a>>,
     /// Stored pixel size of a media file. Nothing is a 16:9 thumbnail.
     pub pixels: Option<[u32; 2]>,
     /// Mídia only: whether the file is in each collection of [`State::playlists`].
@@ -2192,6 +2194,7 @@ mod tests {
             on,
             in_run: false,
             swatch: None,
+            behind: None,
             pixels: None,
             lists: &[],
             file: false,

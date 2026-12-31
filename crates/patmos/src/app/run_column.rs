@@ -64,6 +64,7 @@ pub(in crate::app) struct RunData {
     pick: patmos_core::Pick<i64>,
     checks: Vec<(String, bool)>,
     projection: bool,
+    one_open: bool,
 }
 
 impl RunData {
@@ -130,6 +131,7 @@ impl RunData {
             name_edit,
             projection: self.projection,
             pick: &self.pick,
+            one_open: self.one_open,
         }
     }
 }
@@ -215,6 +217,7 @@ impl super::PatmosApp {
                 .map(|check| (check.label.clone(), check.done))
                 .collect(),
             projection: self.church_sees_output(),
+            one_open: self.ui.state.one_section,
             pick: {
                 // A chosen row that left the run order is not chosen any more.
                 let here = |id: &i64| self.items.iter().any(|item| item.id().0 == *id);
@@ -389,6 +392,7 @@ impl super::PatmosApp {
                 | RunIntent::CheckRemove(_)
                 | RunIntent::CheckAdd(_)) => self.change_checklist(intent),
                 RunIntent::NewSection { after } => self.add_run_section(after.map(ItemId)),
+                RunIntent::OneOpen => self.ui.state.one_section = !self.ui.state.one_section,
                 RunIntent::CancelSection(id) => self.cancel_run_section(ItemId(id), ctx),
                 RunIntent::SaveAsTemplate => self.open_template_from_run(),
                 RunIntent::OverwriteTemplate => self.run_pending = Some(RunPending::Overwrite),

@@ -829,6 +829,14 @@ const MIGRATIONS: &[Migration] = &[
     ALTER TABLE songs ADD COLUMN background_look INTEGER;
     ",
     },
+    // The fundo animado a file was made from, by its number. It is not deleted with the fundo,
+    // so there is no foreign key.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    ALTER TABLE media ADD COLUMN made_from INTEGER;
+    ",
+    },
 ];
 
 /// SQLite library: songs, events, the run order, media, templates, timings, paired remotes and

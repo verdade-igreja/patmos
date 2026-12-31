@@ -6,11 +6,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use eframe::egui;
-use patmos_library::{MediaId, MediaKind, SongId};
+use patmos_library::{MediaId, MediaKind};
 
 use super::imports::{After, Batch};
 use super::library_panel::Pick;
-use super::song_detail::EditorRequest;
 use super::{library_notice, lock_library};
 
 /// The picture being made: the path of its file, or why there is none.
@@ -75,6 +74,7 @@ impl super::PatmosApp {
         match spawned {
             Ok(_) => {
                 self.making = Some(making);
+                self.image_of = id;
                 self.notice.info(self.tr.t("lib-making-image"));
             }
             Err(err) => log::warn!("make image: {err}"),
@@ -97,6 +97,7 @@ impl super::PatmosApp {
                 self.backdrop
                     .start_export(Some(dir.join(file_name(&name, "mp4"))), None);
                 self.making_video = true;
+                self.video_of = id;
                 self.notice.info(self.tr.t("lib-making-video"));
             }
             Err(err) => {
@@ -115,7 +116,10 @@ impl super::PatmosApp {
         // Not the offer of a folder: the file is in the library.
         self.backdrop.take_export_offer();
         match self.backdrop.take_export_reveal() {
-            Some(path) => self.import_files(vec![Batch::files(vec![path])], None, After::Made),
+            Some(path) => {
+                let look = self.video_of;
+                self.import_files(vec![Batch::files(vec![path])], None, After::Made(look));
+            }
             None => {
                 let why = match self.backdrop.export_failure() {
                     Some(key) => self.tr.t(key),
@@ -203,19 +207,6 @@ impl super::PatmosApp {
         }
     }
 
-    /// "Nova versão" on lyrics: the song page on a copy of the song's first version.
-    pub(in crate::app) fn make_version_of(&mut self, song: SongId) {
-        let versions = lock_library(&self.library).versions(song);
-        match versions {
-            Ok(versions) => {
-                if let Some(first) = versions.first() {
-                    self.ask_editor(EditorRequest::NewVersion { from: first.id });
-                }
-            }
-            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
-        }
-    }
-
     fn make_deck(&mut self, name: &str, images: &[MediaId]) {
         let made = lock_library(&self.library).create_deck(name, images);
         match made {
@@ -239,7 +230,10 @@ impl super::PatmosApp {
         };
         self.making = None;
         match made {
-            Ok(path) => self.import_files(vec![Batch::files(vec![path])], None, After::Made),
+            Ok(path) => {
+                let look = self.image_of;
+                self.import_files(vec![Batch::files(vec![path])], None, After::Made(look));
+            }
             Err(err) => {
                 log::warn!("make image: {err}");
                 self.notice.problem(self.tr.t("lib-make-image-failed"));

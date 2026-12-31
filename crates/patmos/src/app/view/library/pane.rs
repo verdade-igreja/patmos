@@ -115,13 +115,78 @@ pub(super) fn pane(
                 row,
                 kind,
                 state.kind == Library::All,
-                (state.playing, state.video_percent),
+                (state.playing, state.video_percent, state.links),
                 out,
             );
         });
     } else {
         line(ui, content, m, &tr.t("lib-pick-item"));
     }
+}
+
+/// The heading "Ligado a" under `top` and a button for each name, as many as fit. Returns
+/// where it ends; with nothing linked there is no heading.
+fn linked(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    top: f32,
+    m: Metrics,
+    tr: &Tr,
+    (links, make_lines): (&[String], usize),
+    out: &mut Out,
+) -> f32 {
+    if links.is_empty() {
+        return top;
+    }
+    let gap = m.space(space::SM);
+    let height = m.px(size::CONTROL);
+    let heading = Rect::from_min_size(
+        Pos2::new(rect.left(), top + m.space(space::LG)),
+        Vec2::new(rect.width(), m.px(size::HELP_H)),
+    );
+    let mut next = Pos2::new(rect.left(), heading.bottom() + m.space(space::XS));
+    // The actions of "Criar a partir deste" come first: the names take what they leave.
+    let head = m.space(space::LG) + m.px(size::HELP_H) + m.space(space::XS);
+    let lines = make_lines as f32;
+    let floor = if make_lines == 0 {
+        rect.bottom()
+    } else {
+        rect.bottom() - head - lines * height - (lines - 1.0) * gap
+    };
+    if next.y + height > floor {
+        return top;
+    }
+    let font = m.font(TextRole::Small);
+    let words = tr.t("lib-linked-to");
+    let shown = patmos_kit::ellipsize(ui, &words, font.clone(), heading.width());
+    let ink = ui.theme().text.soft;
+    patmos_kit::paint_text(ui, heading, &shown, font, ink, Align2::LEFT_CENTER);
+    let mut bottom = next.y + height;
+    let column = (rect.width() - gap) / 2.0;
+    for (at, name) in links.iter().enumerate() {
+        if at > 0 && at % 2 == 0 {
+            next = Pos2::new(rect.left(), bottom + gap);
+        }
+        if next.y + height > floor {
+            break;
+        }
+        let place_of = Rect::from_min_size(next, Vec2::new(column, height));
+        let id = ("library-link", at);
+        let mut child = place(ui, place_of, id);
+        if Button::new(name)
+            .variant(Variant::Outline)
+            .width(Width::Fixed(column / m.scale))
+            .show(&mut child, m, id)
+            .intent
+            .is_some()
+        {
+            out.intents.push(Intent::Link(at));
+        }
+        out.controls.push((Control::Link, place_of));
+        bottom = place_of.bottom();
+        next.x += column + gap;
+    }
+    bottom
 }
 
 /// The heading "Criar a partir deste" under `top` and its buttons, as many as fit.
@@ -289,7 +354,7 @@ fn item(
     row: &Row<'_>,
     kind: Library,
     all: bool,
-    (playing, video_percent): (Option<&FundoPicture>, Option<u32>),
+    (playing, video_percent, links): (Option<&FundoPicture>, Option<u32>, &[String]),
     out: &mut Out,
 ) {
     let theme = ui.theme();
@@ -410,12 +475,6 @@ fn item(
                 vec![lyrics]
             }
         }
-        Library::Songs => vec![(
-            tr.t("lib-make-version"),
-            "library-make-version",
-            Control::NewVersion,
-            wrap(Intent::NewVersion(row.key)),
-        )],
         Library::Announcements => vec![(
             tr.t("lib-make-copy"),
             "library-make-copy",
@@ -430,8 +489,10 @@ fn item(
         )],
         _ => Vec::new(),
     };
+    let lines = makes.len().div_ceil(2);
+    let top = linked(ui, rect, under.bottom(), m, tr, (links, lines), out);
     if !makes.is_empty() {
-        make_buttons(ui, rect, under.bottom(), m, tr, makes, out);
+        make_buttons(ui, rect, top, m, tr, makes, out);
         return;
     }
     // How a song or an announcement begins. A song with no words has its title there.

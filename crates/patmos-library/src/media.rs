@@ -211,6 +211,38 @@ impl Library {
         Ok(contained_media_path(&self.media_dir(), &media.path))
     }
 
+    /// Keeps the fundo animado that `media` was made from.
+    pub fn set_made_from(&mut self, media: MediaId, look: u64) -> Result<(), LibraryError> {
+        let look = i64::try_from(look).map_err(|_| LibraryError::NotFound)?;
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE media SET made_from = ?1 WHERE id = ?2",
+                params![look, media.0],
+            )
+            .map_err(sqlite)?;
+        super::ensure_changed(changed)
+    }
+
+    /// The fundo animado of each file that was made from one. The fundo may be gone.
+    pub fn made_from(&self) -> Result<HashMap<MediaId, u64>, LibraryError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT id, made_from FROM media WHERE made_from IS NOT NULL")
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))
+            .map_err(sqlite)?;
+        let mut made = HashMap::new();
+        for row in rows {
+            let (id, look) = row.map_err(sqlite)?;
+            if let Ok(look) = u64::try_from(look) {
+                made.insert(MediaId(id), look);
+            }
+        }
+        Ok(made)
+    }
+
     /// Every media row, newest first. The same `added_at` second keeps the higher id first.
     pub fn media(&self) -> Result<Vec<Media>, LibraryError> {
         let mut stmt = self

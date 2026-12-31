@@ -8,7 +8,10 @@ use egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
 use super::tokens::{TextRole, radius, size, space};
-use super::{Button, Metrics, Size, Variant, Width};
+use super::{Button, Icon, Metrics, Size, Variant, Width, paint_icon};
+
+/// Room for "99 of 99" beside the buttons.
+const COUNT_W: f32 = 64.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeIntent {
@@ -36,6 +39,8 @@ pub struct Notice<'a> {
     pub tone: NoticeTone,
     /// Label of an optional button across the bottom. The card stays the same height.
     pub action: Option<&'a str>,
+    /// How many wait, such as "1 of 3". It stands left of the buttons.
+    pub count: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,12 +101,14 @@ pub fn notice(
             colors.text,
             Align2::CENTER_CENTER,
         );
+        // The count's room is kept with or without one, so the button never moves.
+        let count_room = metrics.px(COUNT_W) + metrics.px(space::SM);
         let button = Rect::from_min_max(
             Pos2::new(
                 rect.left() + pad,
                 rect.bottom() - pad - metrics.px(size::CONTROL_SM),
             ),
-            Pos2::new(rect.right() - pad, rect.bottom() - pad),
+            Pos2::new(rect.right() - pad - count_room, rect.bottom() - pad),
         );
         let mut action_rect = None;
         let mut action_pressed = false;
@@ -128,30 +135,52 @@ pub fn notice(
         let beside_close = close.left() - metrics.px(space::XS);
         let top = rect.top() + pad;
         let bottom = button.top() - metrics.px(space::SM);
+        let mut left = rect.left() + pad;
+        if notice.tone == NoticeTone::Warning {
+            let area = Rect::from_min_size(
+                Pos2::new(left, top),
+                Vec2::splat(metrics.px(size::CONTROL_SM)),
+            );
+            let color = ui.theme().emphasis;
+            paint_icon(ui, area, Icon::Warning, metrics, color);
+            left = area.right() + metrics.px(space::XS);
+        }
         let (detail, area) = match notice.text.split_once('\n') {
             Some((title, detail)) => {
                 let line = Rect::from_min_max(
-                    Pos2::new(rect.left() + pad, top),
+                    Pos2::new(left, top),
                     Pos2::new(beside_close, top + metrics.px(size::CONTROL_SM)),
                 );
                 let font = metrics.strong(TextRole::Body);
                 draw::paint_text(ui, line, title, font, color, Align2::LEFT_CENTER);
                 let area = Rect::from_min_max(
-                    Pos2::new(line.left(), close.bottom() + metrics.px(space::XS)),
-                    Pos2::new(button.right(), bottom),
+                    Pos2::new(rect.left() + pad, close.bottom() + metrics.px(space::XS)),
+                    Pos2::new(rect.right() - pad, bottom),
                 );
                 (detail, area)
             }
             None => {
-                let area = Rect::from_min_max(
-                    Pos2::new(rect.left() + pad, top),
-                    Pos2::new(beside_close, bottom),
-                );
+                let area =
+                    Rect::from_min_max(Pos2::new(left, top), Pos2::new(beside_close, bottom));
                 (notice.text, area)
             }
         };
         if draw::paint_wrapped(ui, area, detail, metrics.font(TextRole::Body), color) {
             body.on_hover_text(notice.text);
+        }
+        if let Some(count) = notice.count {
+            let area = Rect::from_min_max(
+                Pos2::new(rect.right() - pad - metrics.px(COUNT_W), button.top()),
+                button.right_bottom() + Vec2::new(count_room, 0.0),
+            );
+            draw::paint_text(
+                ui,
+                area,
+                count,
+                metrics.font(TextRole::Small),
+                ui.theme().text.muted,
+                Align2::RIGHT_CENTER,
+            );
         }
         NoticeResponse {
             rect,

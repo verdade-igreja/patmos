@@ -1,6 +1,6 @@
 # 87 A fundo animado for one song
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 20
@@ -23,3 +23,11 @@ Ticket 20 lets a song have its own background, but only an image or a video. `it
 - docs/speed.md is followed: the second look does not stop the first while its shader compiles.
 - Screenshots compared with ticket 20's.
 - `scripts/check.sh` passes.
+
+## Built
+
+- Under the rule that no background survives a restart, a song's own look is kept only while Patmos is open, in memory (`item_looks`), as its own file already is in effect. The library stores nothing: there is no new column, and a run order copied or made from a template does not carry it (nor, today, a song's own file). Undoing the removal of a song brings the row back with its look.
+- "Fundo desta música…", "Usar só em <música>" (now on looks too) and "Usar o do roteiro" work as for files. While the open song has its own file or look, a click on any tile changes that song's. The tile of its look says it is the song's.
+- A look is carried in the background's key, so two looks, or a look and a still, dissolve with the old one full under the new one. All saved looks are compiled at start and a song's look is asked for again whenever the output picks what to paint; a shader that is not ready yet is the one case that shows black for that song until it is.
+- Deleting a look already asked first; the question now says when a song wears it. The look on the projector for the whole run order still cannot be deleted.
+- Screenshots: the design screen of ticket 20 (`ux-background-built`) is unchanged by this.

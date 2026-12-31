@@ -39,6 +39,9 @@ pub(crate) fn media_background_key(id: MediaId) -> BackgroundKey {
 
 /// The library id stored in `key`, when `key` is a media image.
 pub(crate) fn media_id_from_key(key: BackgroundKey) -> Option<MediaId> {
+    if key.look_id().is_some() {
+        return None;
+    }
     let key = key.plain();
     if key == BackgroundKey::BUILT_IN || key == FLAG_BACKGROUND {
         return None;

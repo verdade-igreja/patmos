@@ -36,6 +36,7 @@ pub(crate) use backup::KEY_KEPT;
 pub(crate) use modals::song_problem_text;
 mod native_menu;
 mod new_song;
+mod notices;
 mod obs;
 mod output_frame;
 mod output_mode;
@@ -416,7 +417,12 @@ pub struct PatmosApp {
     generated: generated::GeneratedStills,
     /// Run templates and runs the Roteiro page read last.
     setup_reads: Option<run_setup::SetupReads>,
-    notice: Option<String>,
+    notice: notices::Notices,
+    /// Images, videos and decks opened from the library without a row in the run order: the
+    /// one in the centre and the one on air.
+    outside_rows: Vec<patmos_library::RunItem>,
+    /// The pointer was on the notice bar in the last frame.
+    notice_hovered: bool,
     /// The notice bar offers "Mostrar na pasta" for the last finished export.
     export_folder_notice: bool,
     /// Undo steps, newest last. Memory only: not saved. Opening another run order drops every
@@ -478,6 +484,9 @@ pub struct PatmosApp {
     media: Vec<Media>,
     event_background: Option<MediaId>,
     item_backgrounds: HashMap<ItemId, MediaId>,
+    /// The fundo animado look an item wears as its own. Never both this and a file above, and
+    /// neither outlives the session.
+    item_looks: HashMap<ItemId, u64>,
     /// "Fundo desta música…" was picked: the next tile clicked in Fundos is that song's own.
     bg_choosing: Option<ItemId>,
     /// One media in front of every item. `None` follows the chain. Cleared on event switch.
@@ -488,6 +497,8 @@ pub struct PatmosApp {
     bg_search: String,
     /// Fundos fills the middle column. Memory only: a restart starts docked.
     bg_expanded: bool,
+    /// Where the operator put Programa.
+    programa: view::Programa,
     /// The player opened by "Pré-visualizar" on a background video.
     bg_preview: Option<backgrounds_panel::BackgroundPreview>,
     find_any: find_any::FindAny,
@@ -592,7 +603,7 @@ impl PatmosApp {
     #[must_use]
     pub fn with_output_mode(mut self, mode: OutputMode) -> Self {
         if mode == OutputMode::WindowedNoMonitor && !self.program_only() {
-            self.notice = Some(self.tr.t("notice-one-screen"));
+            self.notice.problem(self.tr.t("notice-one-screen"));
         }
         self
     }
@@ -674,6 +685,14 @@ impl PatmosApp {
                 Err(err) => (TemplateStore::empty(), Some(library_notice(&tr, &err))),
             };
         let ui = ui_state::UiStore::load(&session.library, session.preview_mode);
+        let setting = |key| session.library.setting(key).ok().flatten();
+        let programa = view::Programa {
+            place: setting("ui_programa")
+                .map(|text| view::ProgramaPlace::parse(&text))
+                .unwrap_or_default(),
+            window: setting("ui_programa_window").and_then(|text| view::parse_window(&text)),
+            closed: false,
+        };
         let made_videos = backgrounds_panel::made_videos(&session.library);
         // Off by default: the output starts empty, and what was live at close stays off it.
         let resume = ui.state.resume_live;
@@ -709,10 +728,15 @@ impl PatmosApp {
         let crash_notice = crash.as_ref().map(|offer| crash_notice(&tr, offer));
         let notice = recovery_notice
             .filter(|_| resume)
-            .map(|reason| tr.t(reason.fluent_id()))
-            .or(crash_notice)
-            .or(library_error)
-            .or(template_error);
+            .map(|reason| tr.t(reason.fluent_id()));
+        let mut notice_queue = notices::Notices::default();
+        // The last one put shows first.
+        for text in [template_error, library_error, crash_notice, notice]
+            .into_iter()
+            .flatten()
+        {
+            notice_queue.problem(text);
+        }
         let (live, selection, shown, mut live_state, _) = restored_start(restored, max_lines);
         let live_song = live.and_then(|_| shown.as_ref().map(|shown| shown.song.clone()));
         let restore_paused =
@@ -870,7 +894,9 @@ impl PatmosApp {
             ui,
             preview: None,
             saved: None,
-            notice,
+            notice: notice_queue,
+            notice_hovered: false,
+            outside_rows: Vec::new(),
             export_folder_notice: false,
             undo: Vec::new(),
             deck_copy: None,
@@ -903,11 +929,13 @@ impl PatmosApp {
             media: Vec::new(),
             event_background: None,
             item_backgrounds: HashMap::new(),
+            item_looks: HashMap::new(),
             bg_choosing: None,
             background_override,
             bg_lists: backgrounds_panel::BackgroundLists::default(),
             bg_search: String::new(),
             bg_expanded: false,
+            programa,
             bg_preview: None,
             find_any: find_any::FindAny::default(),
             used_fundo: None,
@@ -958,19 +986,15 @@ impl PatmosApp {
         let lost = app.restore_open();
         let draft_lost = app.ui.draft_unreadable() || announce_draft_lost;
         let reason = lost.or(draft_lost.then_some("recovery-draft-lost"));
-        if let Some(reason) = reason
-            && app.notice.is_none()
-        {
-            app.notice = Some(app.tr.t(reason));
+        if let Some(reason) = reason {
+            app.notice.problem(app.tr.t(reason));
         }
         app.refresh_timings();
         if start_auto {
             app.arm_auto(Instant::now());
         }
-        if let Err(err) = app.refresh_media()
-            && app.notice.is_none()
-        {
-            app.notice = Some(library_notice(&app.tr, &err));
+        if let Err(err) = app.refresh_media() {
+            app.notice.problem(library_notice(&app.tr, &err));
         }
         app.load_saved_screen();
         app.videos.enqueue_probes(&app.media);
@@ -1312,6 +1336,15 @@ impl PatmosApp {
                 auto_mode::format_auto_left(&self.tr, ms)
             })
             .unwrap_or_default();
+        let now = ui.input(|input| input.time);
+        let has_action = self.notice_action_label().is_some();
+        if let Some(wait) = self.notice.tick(now, self.notice_hovered, has_action) {
+            ui.ctx().request_repaint_after(wait);
+        }
+        let notice_count = (self.notice.len() > 1).then(|| {
+            self.tr
+                .t_args("notice-count", &[("total", self.notice.len().to_string())])
+        });
         // The words stay while F3 still has something hidden.
         let black_waiting = with_shared(&self.shared, |shared| {
             shared.black_waiting &= shared::output_blacked(shared);
@@ -1408,7 +1441,22 @@ impl PatmosApp {
             .as_ref()
             .map(viewer::ViewerData::cards)
             .unwrap_or_default();
+        let fundo_side = self.bg_expanded.then(|| self.plugins_page(ui.ctx()));
         let library_rows = library_data.as_ref().map(|data| self.library_rows(data));
+        let add_in = self.open_is_outside().then(|| {
+            let section = self
+                .library_target
+                .and_then(|target| {
+                    self.items.iter().find_map(|item| match item {
+                        RunItem::Section(section) if section.id == target && !section.special => {
+                            Some(section.name.clone())
+                        }
+                        _ => None,
+                    })
+                })
+                .unwrap_or_else(|| self.tr.t("new-song-end"));
+            self.tr.t_args("lib-add-in", &[("section", section)])
+        });
         let input = view::FrameIn {
             bar: view::BarState {
                 kind,
@@ -1451,7 +1499,11 @@ impl PatmosApp {
                 },
             },
             notice: notice_text,
-            notice_warning: notice_warning || self.crash_notice_action().is_some(),
+            notice_warning: notice_warning || self.notice.is_problem(),
+            notice_count: notice_count.as_deref(),
+            add_in: add_in.as_deref(),
+            fundo_side: fundo_side.as_ref(),
+            programa: self.programa,
             notice_action: notice_action.as_deref(),
             progress: progress
                 .as_ref()
@@ -1514,6 +1566,29 @@ impl PatmosApp {
             self.paint_live_in(ui, rect, false, true);
         }
         self.paint_song_pictures(ui, painted.song_pictures, song_chosen);
+        // The floating Programa goes over the pictures painted above.
+        let mut programa_asked = painted.programa;
+        if let Some(at) = painted.floating_programa {
+            let metrics = view::window_metrics(ui.max_rect().size(), self.ui.state.size);
+            let window = view::show_programa(
+                ui,
+                &at,
+                self.programa.window,
+                metrics,
+                &self.tr,
+                &input.monitors,
+            );
+            programa_asked.extend(window.intents);
+            if let Some(rect) = window.picture {
+                self.paint_live_in(ui, rect, true, projection_open);
+                let hidden = input.bar.projection_hidden;
+                let free = self.recording.is_none();
+                if view::show_projection(ui, rect, metrics, &self.tr, hidden, free) {
+                    projection_clicked = true;
+                }
+            }
+        }
+        self.apply_programa(programa_asked);
         let mut actions = Vec::new();
         for intent in &painted.live_rows {
             match *intent {
@@ -1526,6 +1601,7 @@ impl PatmosApp {
             }
         }
         self.apply_background_intents(painted.backgrounds, &mut actions, ui.ctx());
+        self.apply_settings(ui.ctx(), painted.fundo_side);
         self.apply_find_any(painted.find_any, ui.ctx());
         for intent in painted.bg_preview {
             match intent {
@@ -1594,6 +1670,10 @@ impl PatmosApp {
         if !seeking {
             self.video_seek = None;
         }
+        self.notice_hovered = painted.notice_hovered;
+        if painted.add_outside {
+            self.add_open_outside();
+        }
         if painted.notice_action {
             self.apply_notice_action(ui.ctx());
         }
@@ -1641,6 +1721,8 @@ impl PatmosApp {
     /// What the centre has open now: the selection and the slide previewed in it.
     fn current_open(&self) -> Option<ui_state::OpenRef> {
         let (kind, id) = match self.selection? {
+            // A file outside the run order is gone at the next start.
+            Selection::Item(item) if item.is_outside_file() => return None,
             Selection::Item(item) => (ui_state::OpenKind::Item, item.0),
             Selection::Song(song) => (ui_state::OpenKind::Song, song.0),
         };
@@ -1687,7 +1769,7 @@ impl PatmosApp {
                     err
                 }
             };
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
     }
 
@@ -1956,8 +2038,8 @@ impl PatmosApp {
             let title = self.song_title(song.song);
             return Some(self.tr.t_args("live-outside", &[("title", title)]));
         }
-        let item = self.items.iter().find(|item| item.id() == id)?;
-        Some(match item {
+        let item = self.row_of(id)?;
+        let title = match item {
             RunItem::Song(song) => self.song_title(song.song),
             RunItem::Video(video) => self
                 .media
@@ -1980,6 +2062,11 @@ impl PatmosApp {
                 .unwrap_or_else(|| self.tr.t("run-item-image")),
             RunItem::Section(section) => section.name.clone(),
             RunItem::Announcement(_) => self.tr.t("run-item-announcement"),
+        };
+        Some(if id.is_outside() {
+            self.tr.t_args("live-outside", &[("title", title)])
+        } else {
+            title
         })
     }
 
@@ -2005,9 +2092,13 @@ impl PatmosApp {
 
     fn toggle_flag(&mut self, flag: Flag) {
         match flag {
-            Flag::Panel => self.ui.state.visibility.panel = !self.ui.state.visibility.panel,
+            Flag::Panel => {
+                self.ui.state.visibility.panel = !self.ui.state.visibility.panel;
+                self.programa.closed = false;
+            }
             Flag::Live => {
                 self.ui.state.visibility.live_monitor = !self.ui.state.visibility.live_monitor;
+                self.programa.closed = false;
             }
             Flag::Graph => self.ui.state.visibility.graph = !self.ui.state.visibility.graph,
             Flag::Fundos => {
@@ -2016,6 +2107,31 @@ impl PatmosApp {
             }
         }
         // Written by `persist_ui` at the end of this frame.
+    }
+
+    /// Where Programa goes. A change is saved when it happens, a drag when it ends.
+    fn apply_programa(&mut self, intents: Vec<view::ProgramaIntent>) {
+        for intent in intents {
+            // Choosing a minimized panel opens it, or nothing would seem to happen.
+            if let view::ProgramaIntent::Place(place) = intent {
+                let visibility = self.ui.state.visibility;
+                if place == view::ProgramaPlace::Panel && !visibility.live_monitor {
+                    self.toggle_flag(Flag::Live);
+                } else if place == view::ProgramaPlace::Under && !visibility.panel {
+                    self.toggle_flag(Flag::Panel);
+                }
+            }
+            self.programa.apply(intent, self.ui.state.visibility);
+            if matches!(intent, view::ProgramaIntent::Window(_)) {
+                continue;
+            }
+            self.writer
+                .set_setting("ui_programa", self.programa.place.key().to_owned());
+            if let Some(window) = self.programa.window {
+                self.writer
+                    .set_setting("ui_programa_window", view::window_text(window));
+            }
+        }
     }
 
     fn toggle_preview(&mut self) {
@@ -2028,18 +2144,34 @@ impl PatmosApp {
     }
 
     fn close_notice(&mut self) {
-        if self.notice.is_some() {
-            self.notice = None;
+        let Some(closed) = self.notice.as_deref().map(str::to_owned) else {
+            // The black words first, then the background's error.
+            if !with_shared(&self.shared, |shared| {
+                std::mem::take(&mut shared.black_waiting)
+            }) {
+                self.background_error_hidden = true;
+            }
+            return;
+        };
+        // Only what the closed notice offered ends with it.
+        if self.export_folder_notice && closed == self.tr.t("plugins-export-done") {
             self.export_folder_notice = false;
+        }
+        if self.undo_notice.as_ref() == Some(&closed) {
             self.undo_offer = None;
             self.undo_notice = None;
-            self.church_offer = None;
-            self.drop_crash_offer();
-        } else if !with_shared(&self.shared, |shared| {
-            std::mem::take(&mut shared.black_waiting)
-        }) {
-            self.background_error_hidden = true;
         }
+        if closed == self.tr.t("notice-new-screen") {
+            self.church_offer = None;
+        }
+        if self
+            .crash
+            .as_ref()
+            .is_some_and(|offer| closed == crash_notice(&self.tr, offer))
+        {
+            self.drop_crash_offer();
+        }
+        self.notice.take();
     }
 
     /// "Voltar ao ar" only while the crash notice itself is on the bar.
@@ -2056,10 +2188,8 @@ impl PatmosApp {
         if !self.crash_offer && self.crash.is_none() {
             return;
         }
-        if let Some(offer) = self.crash.as_ref()
-            && self.notice.as_deref() == Some(crash_notice(&self.tr, offer).as_str())
-        {
-            self.notice = None;
+        if let Some(offer) = self.crash.as_ref() {
+            self.notice.retract(&crash_notice(&self.tr, offer));
         }
         self.crash_offer = false;
         self.crash = None;
@@ -2071,7 +2201,7 @@ impl PatmosApp {
             return;
         };
         self.crash_offer = false;
-        self.notice = None;
+        self.notice.retract(&crash_notice(&self.tr, &offer));
         let outside = outside::saved(&lock_library(&self.library), offer.item)
             .map(|song| (song.item.song, song.item.version));
         if outside.is_none() && !self.items.iter().any(|row| row.id() == offer.item) {
@@ -2121,7 +2251,7 @@ impl PatmosApp {
     /// After a successful export, offer "Mostrar na pasta" on the notice bar.
     pub(crate) fn offer_finished_export(&mut self) {
         if self.backdrop.take_export_offer() {
-            self.notice = Some(self.tr.t("plugins-export-done"));
+            self.notice.info(self.tr.t("plugins-export-done"));
             self.export_folder_notice = true;
         }
     }
@@ -2133,7 +2263,7 @@ impl PatmosApp {
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
             log::warn!("reveal the exported video: {err}");
-            self.notice = Some({
+            self.notice.problem({
                 log::warn!("show in folder: {err}");
                 self.tr.t("show-in-folder-failed")
             });
@@ -2174,9 +2304,7 @@ impl PatmosApp {
         match self.selection {
             Some(Selection::Song(_)) => view::OpenItem::Song,
             Some(Selection::Item(id)) => self
-                .items
-                .iter()
-                .find(|item| item.id() == id)
+                .row_of(id)
                 .map(|item| match item {
                     RunItem::Song(_) => view::OpenItem::Song,
                     RunItem::Deck(_) => view::OpenItem::Deck,
@@ -2318,13 +2446,13 @@ impl PatmosApp {
                 self.shown = None;
                 self.preview = None;
                 self.slide_edit = None;
-                self.notice = Some(self.tr.t("notice-song"));
+                self.notice.problem(self.tr.t("notice-song"));
             }
             Err(err) => {
                 self.shown = None;
                 self.preview = None;
                 self.slide_edit = None;
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }
@@ -2366,7 +2494,7 @@ impl PatmosApp {
         let resolved = self.look_of(Some(item));
         let max_lines = resolved.template.max_lines;
         let Some(mut playback) = Playback::new(&shown.song, &shown.arrangement, max_lines) else {
-            self.notice = Some(self.tr.t("notice-no-slides"));
+            self.notice.problem(self.tr.t("notice-no-slides"));
             return;
         };
         self.stop_auto_because_another_item();
@@ -2465,7 +2593,7 @@ impl PatmosApp {
         });
         SessionState {
             event: self.event.id,
-            live_item: self.live,
+            live_item: self.live.filter(|live| !live.is_outside_file()),
             position,
             clear,
             preview_mode: self.preview_mode,
@@ -2504,7 +2632,10 @@ impl PatmosApp {
     }
 
     fn settle_selection(&mut self) {
-        let next = kept_selection(self.selection, &self.items, &self.summaries);
+        let next = match self.selection {
+            Some(Selection::Item(id)) if id.is_outside_file() => self.selection,
+            _ => kept_selection(self.selection, &self.items, &self.summaries),
+        };
         if next != self.selection {
             self.selection = next;
             self.shown = None;
@@ -2611,6 +2742,24 @@ impl PatmosApp {
         if self.close_fundo_card_on_escape(ui) {
             return true;
         }
+        // In the editor Esc leaves the name field, then the screen it is on.
+        if self.backdrop.editing()
+            && (self.floating.sheet() == Some(view::Sheet::Fundo)
+                || self.floating.topic() == Some(view::Topic::Plugins))
+            && !self.backdrop.modelos_open()
+            && (self.backdrop.name_edit().is_some()
+                || self.backdrop.editor_tab() != crate::backdrop::EditorTab::Start)
+        {
+            if escape(ui) {
+                if self.backdrop.name_edit().is_some() {
+                    self.backdrop.set_name_edit(None);
+                } else {
+                    self.backdrop
+                        .set_editor_tab(crate::backdrop::EditorTab::Start);
+                }
+            }
+            return true;
+        }
         // Modelos replaces the editor body: Esc returns to the editor before the sheet closes.
         if self.backdrop.modelos_open() {
             if escape(ui) {
@@ -2691,7 +2840,7 @@ impl PatmosApp {
                 .as_ref()
                 .is_some_and(|page| page.confirm_discard);
             if self.floating.sheet().is_some() {
-                self.notice = Some(self.tr.t("find-under-sheet"));
+                self.notice.info(self.tr.t("find-under-sheet"));
             } else if song_open {
                 self.open_slide_find();
             } else if !asking && !view::open_text_find(ui.ctx(), self.page) {
@@ -2965,14 +3114,14 @@ impl PatmosApp {
     /// item plays `song`. An arrangement with no rows ends the live item.
     fn reload_after_library_write(&mut self, ctx: &egui::Context, song: SongId) {
         if let Err(err) = self.reload_lists() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         self.prune_song(song);
         match self.selection {
             Some(Selection::Song(id)) if id == song => {
                 self.load_song(id, self.plain_version_of(id), None);
             }
-            Some(Selection::Item(id)) if self.items.iter().any(|item| item.id() == id) => {
+            Some(Selection::Item(id)) if self.row_of(id).is_some() => {
                 self.select_item(id);
             }
             _ => {}
@@ -2990,7 +3139,7 @@ impl PatmosApp {
             return;
         };
         if self.video_item(live).is_some() {
-            if !self.items.iter().any(|item| item.id() == live) {
+            if self.row_of(live).is_none() {
                 self.end_live(ctx);
             }
             return;
@@ -3003,7 +3152,7 @@ impl PatmosApp {
         let song = match loaded {
             Ok(song) => song,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 self.end_live(ctx);
                 return;
             }

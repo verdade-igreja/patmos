@@ -100,6 +100,22 @@ impl BackgroundKey {
     /// Set on the picture a song has of its own. The `--background` key has every bit set, so
     /// the top bit tells the two apart.
     const OWN: u64 = 1 << 62;
+    /// With [`Self::OWN`]: the item wears a fundo animado look of its own, and the rest of the
+    /// key is the look's id.
+    const LOOK: u64 = 1 << 61;
+
+    /// The key of an item that wears the fundo animado look `id`.
+    pub const fn look(id: u64) -> Self {
+        Self(Self::OWN | Self::LOOK | id)
+    }
+
+    pub const fn look_id(self) -> Option<u64> {
+        if self.is_own() && self.0 & Self::LOOK != 0 {
+            Some(self.0 & (Self::LOOK - 1))
+        } else {
+            None
+        }
+    }
 
     /// The same picture, as the live item's own background. It is not covered by the generated
     /// background, which belongs to the whole run order.

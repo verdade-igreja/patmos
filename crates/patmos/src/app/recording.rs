@@ -275,7 +275,7 @@ impl PatmosApp {
             return;
         };
         if shown.rows.is_empty() {
-            self.notice = Some(self.tr.t("notice-no-slides"));
+            self.notice.problem(self.tr.t("notice-no-slides"));
             return;
         }
         let Some((song, item)) = self.shown_scope() else {
@@ -284,7 +284,7 @@ impl PatmosApp {
         let existing = match super::lock_library(&self.library).timing(song, item) {
             Ok(timing) => timing,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return;
             }
         };
@@ -450,7 +450,7 @@ impl PatmosApp {
             if item.is_some() {
                 self.forget_run();
             }
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         self.recording = None;
@@ -476,7 +476,7 @@ impl PatmosApp {
         {
             self.recording = Some(session);
             self.bg_expanded = false;
-            self.notice = None;
+            self.notice.retract(&self.tr.t("record-discarded"));
         }
     }
 

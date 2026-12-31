@@ -1,6 +1,6 @@
 # 28 Say when an edit changes the wall
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
@@ -23,3 +23,13 @@ Aparência da letra and the song page save by themselves and the live output fol
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+No harness draft was made first: the owner said to decide and keep going.
+
+- The amber tag is in the page's foot, where "Salvo" stands, not in the header: at 960x510 the header cannot hold the title, the tag and the switch.
+- The switch "Mudar só quando eu terminar" stands beside "Pronto", only while the look is on air (or while it is on). Its place is kept, so nothing moves. While held the tag says "No ar: muda em \"Pronto\"".
+- Held covers every saved model until the page closes ("Pronto", "Voltar", Esc): choosing another model while holding does not let the first one through early. The library is written as usual; only the output (and the operator's slide list) keeps the old look.
+- On air means a song's text is on the output with that look, through the item, the song's model or the run order.
+- The song page shows the tag when the version on the page is the one on air. It has no switch.

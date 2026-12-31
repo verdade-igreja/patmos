@@ -203,7 +203,7 @@ fn a_change_that_reaches_a_locked_run_order_says_so() {
         .expect("lock");
     let abertura = fx.item("Abertura");
     fx.run(RunIntent::Remove(abertura.0));
-    let notice = fx.app.notice.clone().expect("notice");
+    let notice = fx.app.notice.as_deref().expect("notice").to_owned();
     assert!(notice.contains("Depois"), "{notice}");
     assert!(notice.contains("Abertura"), "{notice}");
     assert_eq!(fx.app.undo_offer, Some(UndoOffer::Run));
@@ -213,7 +213,14 @@ fn a_change_that_reaches_a_locked_run_order_says_so() {
     // An edit of this run order's own rows says nothing of it.
     let grande = fx.item("Grande");
     fx.run(RunIntent::Remove(grande.0));
-    assert!(!fx.app.notice.clone().expect("notice").contains("Depois"));
+    assert!(
+        !fx.app
+            .notice
+            .as_deref()
+            .expect("notice")
+            .to_owned()
+            .contains("Depois")
+    );
 }
 
 #[test]
@@ -225,7 +232,7 @@ fn a_locked_run_order_refuses_the_pin_and_the_removal() {
         RunIntent::Unpin(fx.welcome.0),
         RunIntent::Remove(fx.welcome.0),
     ] {
-        fx.app.notice = None;
+        fx.app.notice.clear();
         fx.run(intent);
         assert!(fx.app.notice.is_some());
         assert!(fx.app.run_data().confirm.is_none());

@@ -410,14 +410,10 @@ pub(crate) enum Intent {
     BackdropApplyModelo(usize),
     /// Ctrl+Z: the draft from before the last look or the last draw.
     BackdropUndoModelo,
-    /// "Sortear": a random look within calm limits. The projector stays.
-    BackdropSortear,
-    /// Toggle the movement lock.
-    BackdropLockMove,
-    /// Toggle the colours lock.
-    BackdropLockColours,
-    /// Toggle the settings lock.
-    BackdropLockSettings,
+    /// Open or leave the name field in the editor's head.
+    BackdropNameEdit(bool),
+    /// The name as typed there, not yet kept.
+    BackdropNameText(String),
     BackdropName(String),
     BackdropSave,
     /// "Salvar como novo": the draft becomes a new look.
@@ -428,12 +424,6 @@ pub(crate) enum Intent {
     EmetKey(String),
     EmetConnect,
     EmetDisconnect,
-    EmetPick(usize),
-    /// Lyrics, media and the run order of the chosen service.
-    EmetUse,
-    EmetLyricsOnly,
-    /// "Comparar" the report's song at this place.
-    EmetCompare(usize),
 }
 
 /// A control the page drew, for the headless tests.
@@ -529,11 +519,15 @@ pub(crate) enum Control {
     BackdropModelosSearch,
     BackdropKeepColours,
     BackdropModelo(usize),
-    BackdropSortear,
     BackdropUndo,
-    BackdropLockMove,
-    BackdropLockColours,
-    BackdropLockSettings,
+    BackdropStyle(usize),
+    BackdropColourBar,
+    BackdropColour(usize),
+    BackdropDone,
+    BackdropSettings,
+    BackdropNameEdit,
+    BackdropNameSave,
+    BackdropNameCancel,
     BackdropName,
     BackdropSave,
     BackdropSaveNew,
@@ -548,13 +542,8 @@ pub(crate) enum Control {
     EmetKey,
     EmetConnect,
     EmetDisconnect,
-    EmetList,
-    EmetService(usize),
-    EmetUse,
-    EmetLyricsOnly,
     /// One row of the grouped list.
     Nav(usize),
-    EmetCompare(usize),
 }
 
 pub(crate) struct Out {
@@ -592,20 +581,18 @@ pub(crate) enum Row {
     Phone,
     Obs,
     Emet,
-    Plugins,
     Language,
     Updates,
     Backup,
 }
 
 impl Row {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Output,
         Self::Sound,
         Self::Phone,
         Self::Obs,
         Self::Emet,
-        Self::Plugins,
         Self::Language,
         Self::Updates,
         Self::Backup,
@@ -623,7 +610,6 @@ impl Row {
             Self::Phone => Topic::Phone,
             Self::Obs => Topic::Obs,
             Self::Emet => Topic::Emet,
-            Self::Plugins => Topic::Plugins,
             Self::Language => Topic::Language,
             Self::Updates => Topic::Updates,
             Self::Backup => Topic::Backup,
@@ -637,7 +623,6 @@ impl Row {
             Self::Phone => "floating-phone",
             Self::Obs => "floating-obs",
             Self::Emet => "floating-emet",
-            Self::Plugins => "floating-plugins",
             Self::Language => "floating-language",
             Self::Updates => "floating-updates",
             Self::Backup => "floating-backup",
@@ -654,7 +639,8 @@ pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
         Topic::Phone => Row::Phone,
         Topic::Obs => Row::Obs,
         Topic::Emet => Row::Emet,
-        Topic::Plugins => Row::Plugins,
+        // The fundo animado page has no row: Fundos does what it did.
+        Topic::Plugins => Row::Output,
         Topic::Language => Row::Language,
         Topic::Updates => Row::Updates,
         Topic::Backup => Row::Backup,
@@ -699,7 +685,7 @@ impl RowMark {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Nav {
     pub chosen: Row,
-    pub marks: [RowMark; 9],
+    pub marks: [RowMark; 8],
 }
 
 impl Nav {
@@ -746,10 +732,7 @@ pub(crate) fn alert_color(theme: &patmos_kit::Theme, alert: Alert) -> Option<Col
 
 const GROUPS: [(&str, &[Row]); 3] = [
     ("settings-group-screens", &[Row::Output, Row::Sound]),
-    (
-        "settings-group-links",
-        &[Row::Phone, Row::Obs, Row::Emet, Row::Plugins],
-    ),
+    ("settings-group-links", &[Row::Phone, Row::Obs, Row::Emet]),
     (
         "settings-group-system",
         &[Row::Language, Row::Updates, Row::Backup],
@@ -3131,8 +3114,6 @@ mod tests {
             lights,
             light_names,
             scheme: None,
-            light2: None,
-            light3: None,
             export: ExportNote::Idle,
             export_card: None,
             other: None,
@@ -3176,9 +3157,21 @@ mod tests {
             live: true,
             can_overwrite: true,
             can_undo: false,
-            lock_move: false,
-            lock_colours: false,
-            lock_settings: false,
+            starts: (0..3)
+                .map(|scene| super::super::FundoStyle {
+                    scene,
+                    name: format!("Cena {scene}"),
+                    on: scene == 2,
+                    picture: super::super::FundoPicture::Stand {
+                        field: color("#001b37"),
+                        light: color("#d48c64"),
+                    },
+                })
+                .collect(),
+            name_edit: None,
+            colours: ["#001b37", "#1d5f8a", "#d48c64", "#ec9c6c"].map(color),
+            colour_name: "Suas cores".to_owned(),
+            style_name: "Raios de luz".to_owned(),
         });
         page
     }
@@ -3304,7 +3297,7 @@ mod tests {
     fn the_editor_adds_and_removes_movements_up_to_three() {
         let mut page = plugins_editor();
         if let Page::Plugins(inner) = &mut page {
-            inner.editor.as_mut().expect("editor").tab = 2;
+            inner.editor.as_mut().expect("editor").tab = 4;
         }
         let shown = controls_of(&page);
         assert!(
@@ -3325,7 +3318,7 @@ mod tests {
         let Page::Plugins(inner) = &mut full else {
             unreachable!("plugins");
         };
-        inner.editor.as_mut().expect("editor").tab = 2;
+        inner.editor.as_mut().expect("editor").tab = 4;
         inner.editor.as_mut().expect("editor").movements = vec![2, 0, 1];
         let rects = |page: &Page| {
             let ctx = fresh();
@@ -3349,7 +3342,7 @@ mod tests {
     #[test]
     fn choosing_another_movement_does_not_move_any_rectangle() {
         let layers = |chosen: usize, amount: f32| {
-            let mut page = plugins_editor_tab(2);
+            let mut page = plugins_editor_tab(4);
             let Page::Plugins(inner) = &mut page else {
                 unreachable!("plugins");
             };
@@ -3425,7 +3418,7 @@ mod tests {
 
     #[test]
     fn camadas_scene_picker_changes_the_chosen_overlay() {
-        let mut page = plugins_editor_tab(2);
+        let mut page = plugins_editor_tab(4);
         let Page::Plugins(inner) = &mut page else {
             unreachable!("plugins");
         };
@@ -3448,7 +3441,7 @@ mod tests {
 
     #[test]
     fn a_look_with_five_movements_lists_them_all_and_can_remove_the_extras() {
-        let mut page = plugins_editor_tab(2);
+        let mut page = plugins_editor_tab(4);
         let Page::Plugins(inner) = &mut page else {
             unreachable!("plugins");
         };
@@ -3480,14 +3473,12 @@ mod tests {
         let page = plugins_editor();
         let shown = controls_of(&page);
         for control in [
-            Control::BackdropTabs,
-            Control::BackdropMovement(0),
+            Control::BackdropStyle(0),
+            Control::BackdropColourBar,
             Control::BackdropBrightness,
             Control::BackdropSpeed,
-            Control::BackdropVignette,
-            Control::BackdropGrain,
-            Control::BackdropName,
-            Control::BackdropExport,
+            Control::BackdropSettings,
+            Control::BackdropNameEdit,
         ] {
             assert!(shown.contains(&control), "{control:?}");
         }
@@ -3495,33 +3486,62 @@ mod tests {
             !shown.contains(&Control::BackdropTile(1)),
             "the grid gives way"
         );
-        assert_eq!(
-            click(&page, center(Control::BackdropBack)),
-            [Intent::BackdropBack]
+        assert!(
+            !shown.contains(&Control::BackdropExport),
+            "the first screen does not export"
         );
+        for (control, intent) in [
+            (Control::BackdropBack, Intent::BackdropBack),
+            (Control::BackdropSave, Intent::BackdropSave),
+            (Control::BackdropSaveNew, Intent::BackdropSaveNew),
+            (Control::BackdropEditorUse, Intent::BackdropEditorUse),
+            (Control::BackdropModelos, Intent::BackdropModelos),
+            (Control::BackdropNameEdit, Intent::BackdropNameEdit(true)),
+            (Control::BackdropColourBar, Intent::BackdropTab(1)),
+            (Control::BackdropSettings, Intent::BackdropTab(2)),
+            (
+                Control::BackdropStyle(0),
+                Intent::BackdropMovement { index: 0, scene: 0 },
+            ),
+        ] {
+            assert_eq!(click(&page, center(control)), [intent], "{control:?}");
+        }
+        let settings = plugins_editor_tab(2);
+        let shown = controls_of(&settings);
+        for control in [
+            Control::BackdropTabs,
+            Control::BackdropVignette,
+            Control::BackdropGrain,
+            Control::BackdropDone,
+        ] {
+            assert!(shown.contains(&control), "{control:?}");
+        }
         assert_eq!(
-            click(&page, center(Control::BackdropSave)),
-            [Intent::BackdropSave]
-        );
-        assert_eq!(
-            click(&page, center(Control::BackdropSaveNew)),
-            [Intent::BackdropSaveNew]
-        );
-        assert_eq!(
-            click(&page, center(Control::BackdropEditorUse)),
-            [Intent::BackdropEditorUse]
-        );
-        assert_eq!(
-            click(&page, center(Control::BackdropExport)),
+            click(&settings, center(Control::BackdropExport)),
             [Intent::BackdropExport(None)]
         );
         assert_eq!(
-            click(&page, center(Control::BackdropTap)),
+            click(&settings, center(Control::BackdropTap)),
             [Intent::BackdropTap]
         );
         assert_eq!(
-            click(&page, center(Control::BackdropModelos)),
-            [Intent::BackdropModelos]
+            click(&settings, center(Control::BackdropDone)),
+            [Intent::BackdropTab(0)]
+        );
+        let mut naming = plugins_editor_tab(2);
+        if let Page::Plugins(inner) = &mut naming {
+            inner.editor.as_mut().expect("editor").name_edit = Some("Noite".to_owned());
+        }
+        assert_eq!(
+            click(&naming, center(Control::BackdropNameSave)),
+            [
+                Intent::BackdropName("Noite".to_owned()),
+                Intent::BackdropNameEdit(false)
+            ]
+        );
+        assert_eq!(
+            click(&naming, center(Control::BackdropNameCancel)),
+            [Intent::BackdropNameEdit(false)]
         );
         let modelos = plugins_editor_modelos();
         let shown = controls_of(&modelos);
@@ -3546,22 +3566,6 @@ mod tests {
             kept.contains(&Intent::BackdropKeepColours(true)),
             "{kept:?}"
         );
-        assert_eq!(
-            click(&page, center(Control::BackdropSortear)),
-            [Intent::BackdropSortear]
-        );
-        assert_eq!(
-            click(&page, center(Control::BackdropLockMove)),
-            [Intent::BackdropLockMove]
-        );
-        assert_eq!(
-            click(&page, center(Control::BackdropLockColours)),
-            [Intent::BackdropLockColours]
-        );
-        assert_eq!(
-            click(&page, center(Control::BackdropLockSettings)),
-            [Intent::BackdropLockSettings]
-        );
         let mut open = plugins_editor();
         if let Page::Plugins(inner) = &mut open {
             inner.export_card = Some(super::super::FundoExportCard {
@@ -3582,38 +3586,15 @@ mod tests {
     }
 
     #[test]
-    fn with_all_three_locks_on_sortear_is_disabled() {
-        let mut page = plugins_editor();
-        let Page::Plugins(inner) = &mut page else {
-            unreachable!("plugins");
-        };
-        let editor = inner.editor.as_mut().expect("editor");
-        editor.lock_move = true;
-        editor.lock_colours = true;
-        editor.lock_settings = true;
-        assert!(
-            click(&page, center(Control::BackdropSortear)).is_empty(),
-            "Sortear sends nothing when every group is locked"
-        );
-        assert_eq!(
-            click(&page, center(Control::BackdropLockMove)),
-            [Intent::BackdropLockMove],
-            "a lock still toggles"
-        );
-    }
-
-    #[test]
     fn undo_is_dimmed_until_there_is_something_to_take_back() {
-        let mut page = plugins_editor();
-        assert!(click(&page, center(Control::BackdropUndo)).is_empty());
+        let mut page = plugins_editor_modelos();
+        let undo = Intent::BackdropUndoModelo;
+        assert!(!click(&page, center(Control::BackdropUndo)).contains(&undo));
         let Page::Plugins(inner) = &mut page else {
             unreachable!("plugins");
         };
         inner.editor.as_mut().expect("editor").can_undo = true;
-        assert_eq!(
-            click(&page, center(Control::BackdropUndo)),
-            [Intent::BackdropUndoModelo]
-        );
+        assert!(click(&page, center(Control::BackdropUndo)).contains(&undo));
     }
 
     fn export_open(projector: bool) -> Page {
@@ -3717,9 +3698,9 @@ mod tests {
                     .1
             })
         };
-        let basico = chrome(0);
-        assert_eq!(chrome(1), basico, "Cores moved the chrome");
-        assert_eq!(chrome(2), basico, "Camadas moved the chrome");
+        let settings = chrome(2);
+        assert_eq!(chrome(3), settings, "Cores moved the chrome");
+        assert_eq!(chrome(4), settings, "Camadas moved the chrome");
     }
 
     fn editor_with_output(size: Option<[u32; 2]>) -> Page {
@@ -3912,7 +3893,7 @@ mod tests {
 
     #[test]
     fn cores_shows_the_schemes_and_three_lights_and_outra_opens_the_picker() {
-        let page = plugins_editor_tab(1);
+        let page = plugins_editor_tab(3);
         let shown = controls_of(&page);
         for index in 0..16 {
             assert!(
@@ -3920,41 +3901,25 @@ mod tests {
                 "scheme {index} missing"
             );
         }
-        for control in [
-            Control::BackdropFields,
-            Control::BackdropLights,
-            Control::BackdropLight2,
-            Control::BackdropLight3,
-        ] {
-            assert!(shown.contains(&control), "{control:?}");
-        }
         assert_eq!(
             click(&page, center(Control::BackdropScheme(0))),
             [Intent::BackdropScheme(0)]
         );
-        let other = |control: Control| {
-            move |controls: &[(Control, Rect)]| {
-                let row = controls
-                    .iter()
-                    .find(|(found, _)| *found == control)
-                    .unwrap_or_else(|| panic!("{control:?}"))
-                    .1;
-                Pos2::new(row.right() - 8.0, row.center().y)
-            }
-        };
-        assert_eq!(
-            click(&page, other(Control::BackdropLights)),
-            [Intent::BackdropOther(crate::backdrop::Slot::Light)]
-        );
-        assert_eq!(
-            click(&page, other(Control::BackdropLight2)),
-            [Intent::BackdropOther(crate::backdrop::Slot::Light2)]
-        );
+        use crate::backdrop::Slot;
+        for (index, slot) in [Slot::Field, Slot::Light, Slot::Light2, Slot::Light3]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(
+                click(&page, center(Control::BackdropColour(index))),
+                [Intent::BackdropOther(slot)]
+            );
+        }
     }
 
     #[test]
     fn the_picker_drag_asks_to_change_the_draft_colour() {
-        let mut page = plugins_editor_tab(1);
+        let mut page = plugins_editor_tab(3);
         let Page::Plugins(inner) = &mut page else {
             unreachable!("plugins");
         };
@@ -4013,7 +3978,7 @@ mod tests {
             for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
                 let (rect, metrics) = body_of(size, Slot::SheetWide);
                 let tr = Tr::new(language);
-                for tab in [0, 1, 2] {
+                for tab in 0..5 {
                     let Page::Plugins(mut page) = plugins_editor_tab(tab) else {
                         unreachable!("plugins");
                     };
@@ -4183,39 +4148,23 @@ mod tests {
         );
     }
 
-    fn emet_service(name: &str, next: bool) -> super::super::emet::ServiceIn {
-        super::super::emet::ServiceIn {
-            name: name.to_owned(),
-            when: "dom 20 dez · 19:00".to_owned(),
-            next,
-        }
-    }
-
     fn emet_page() -> Page {
         Page::Emet(EmetIn {
-            compare: Vec::new(),
             connection: super::super::emet::Connection::Yes {
                 church: "Igreja Central".to_owned(),
                 host: "emet.example.org".to_owned(),
             },
-            services: (0..8)
-                .map(|index| emet_service(&format!("Culto {index}"), index == 0))
-                .collect(),
-            chosen: Some(0),
             status: super::super::emet::Line::Quiet("Última vez: hoje às 14:02.".to_owned()),
         })
     }
 
     fn emet_connect(key: &str, busy: bool) -> Page {
         Page::Emet(EmetIn {
-            compare: Vec::new(),
             connection: super::super::emet::Connection::Not {
                 address: "https://emet.example.org".to_owned(),
                 key: key.to_owned(),
                 busy,
             },
-            services: Vec::new(),
-            chosen: None,
             status: super::super::emet::Line::None,
         })
     }
@@ -4234,7 +4183,6 @@ mod tests {
         for control in [Control::EmetBase, Control::EmetKey, Control::EmetConnect] {
             assert!(shown.contains(&control), "{control:?}");
         }
-        assert!(!shown.contains(&Control::EmetUse));
         assert!(
             click(&empty, center(Control::EmetConnect)).is_empty(),
             "no key, no connect"
@@ -4254,63 +4202,21 @@ mod tests {
     }
 
     #[test]
-    fn the_connected_page_picks_a_service_and_uses_it() {
+    fn the_connected_page_only_holds_the_connection() {
         let page = emet_page();
-        let shown = controls_of(&page);
-        for control in [
-            Control::EmetDisconnect,
-            Control::EmetList,
-            Control::EmetService(0),
-            Control::EmetService(1),
-            Control::EmetLyricsOnly,
-            Control::EmetUse,
-        ] {
-            assert!(shown.contains(&control), "{control:?}");
-        }
-        assert!(
-            !shown.contains(&Control::EmetKey),
-            "the stored key is never shown"
-        );
-        assert_eq!(click(&page, center(Control::EmetUse)), [Intent::EmetUse]);
-        assert_eq!(
-            click(&page, center(Control::EmetLyricsOnly)),
-            [Intent::EmetLyricsOnly]
-        );
-        assert_eq!(
-            click(&page, center(Control::EmetService(1))),
-            [Intent::EmetPick(1)]
-        );
+        assert_eq!(controls_of(&page), [Control::EmetDisconnect]);
         assert_eq!(
             click(&page, center(Control::EmetDisconnect)),
             [Intent::EmetDisconnect]
         );
-
-        let mut none = emet_page();
-        emet_inner(&mut none).chosen = None;
-        assert!(click(&none, center(Control::EmetUse)).is_empty());
-
         let mut working = emet_page();
         emet_inner(&mut working).status =
             super::super::emet::Line::Working("Baixando a mídia… 2 de 3".to_owned(), 0.6);
-        assert!(click(&working, center(Control::EmetUse)).is_empty());
-        assert!(click(&working, center(Control::EmetService(1))).is_empty());
         assert!(click(&working, center(Control::EmetDisconnect)).is_empty());
-
-        let mut empty = emet_page();
-        emet_inner(&mut empty).services.clear();
-        emet_inner(&mut empty).chosen = None;
-        for control in [Control::EmetList, Control::EmetUse, Control::EmetDisconnect] {
-            assert_eq!(
-                rect_of(&page, control),
-                rect_of(&empty, control),
-                "{control:?} stays put whatever the list holds"
-            );
-            assert_eq!(
-                rect_of(&page, control),
-                rect_of(&working, control),
-                "{control:?} stays put while it works"
-            );
-        }
+        assert_eq!(
+            rect_of(&page, Control::EmetDisconnect),
+            rect_of(&working, Control::EmetDisconnect)
+        );
     }
 
     /// The Emet page does not scroll: its last control ends inside the body at both sizes.
@@ -4319,7 +4225,7 @@ mod tests {
         for language in ["pt-BR", "en"] {
             for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
                 for (page, last) in [
-                    (emet_page(), Control::EmetUse),
+                    (emet_page(), Control::EmetDisconnect),
                     (emet_connect("chave", false), Control::EmetConnect),
                 ] {
                     let (rect, metrics) = page_area(size);
@@ -4416,7 +4322,7 @@ mod tests {
                 let (rect, metrics) = page_area(size);
                 let body = content_rect(rect, metrics);
                 let tr = Tr::new(language);
-                let nav = Nav::quiet(Row::Plugins);
+                let nav = Nav::quiet(Row::Output);
                 let page = plugins(true);
                 let ctx = fresh();
                 let mut controls = Vec::new();
@@ -4524,8 +4430,8 @@ mod tests {
             ("plugins off", plugins(false)),
             ("plugins export", plugins_export()),
             ("plugins editor", plugins_editor()),
-            ("plugins editor cores", plugins_editor_tab(1)),
-            ("plugins editor camadas", plugins_editor_tab(2)),
+            ("plugins editor cores", plugins_editor_tab(3)),
+            ("plugins editor camadas", plugins_editor_tab(4)),
             ("plugins editor modelos", plugins_editor_modelos()),
             ("emet", emet_page()),
         ];

@@ -89,6 +89,7 @@ pub(in crate::app) struct NewSongData {
     first: FirstLines,
     tags: Vec<(usize, String)>,
     slides: Vec<view::SongPageSlide>,
+    look: view::SlideLook,
     lines: usize,
     targets: Vec<String>,
     target: Option<usize>,
@@ -107,6 +108,7 @@ impl NewSongData {
             author_line: self.first.artist,
             tags: &self.tags,
             slides: &self.slides,
+            look: &self.look,
             lines: self.lines,
             targets: &self.targets,
             target: self.target,
@@ -159,6 +161,7 @@ pub(in crate::app) fn data_of(
     page: &NewSong,
     targets: Vec<String>,
     target: Option<usize>,
+    look: view::SlideLook,
 ) -> NewSongData {
     let song = page.model(tr);
     let head = PasteHead::of(&page.text);
@@ -180,6 +183,7 @@ pub(in crate::app) fn data_of(
         text: page.text.clone(),
         title: song.title.clone(),
         slides: slides_of(tr, &song),
+        look,
         lines: lines_of(song.slide_rule),
         targets,
         target,
@@ -276,7 +280,8 @@ impl PatmosApp {
             .target
             .and_then(|id| sections.iter().position(|(section, _)| *section == id));
         let names = sections.into_iter().map(|(_, name)| name).collect();
-        Some(data_of(&self.tr, page, names, target))
+        let look = self.slide_look(None);
+        Some(data_of(&self.tr, page, names, target, look))
     }
 
     /// "Voltar" and Esc: `true` when the page took it (asked first, or closed the question).
@@ -370,7 +375,7 @@ impl PatmosApp {
         };
         match stored {
             Ok(version) => self.add_known_song(target, song, Some(version), ctx),
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -395,7 +400,7 @@ impl PatmosApp {
         match result {
             Ok(item) => {
                 if let Err(err) = self.reload_lists() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.refresh_library_lists();
                 self.close_page();
@@ -404,7 +409,7 @@ impl PatmosApp {
             }
             Err(err) => {
                 self.forget_run();
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }
@@ -416,7 +421,7 @@ impl PatmosApp {
         };
         let song = page.model(&self.tr);
         if let Err(err) = song.validate() {
-            self.notice = Some(song_problem_text(&self.tr, &err));
+            self.notice.problem(song_problem_text(&self.tr, &err));
             return;
         }
         let at = add_index(&self.items, page.target, self.live);
@@ -437,7 +442,7 @@ impl PatmosApp {
         match result {
             Ok((id, item)) => {
                 if let Err(err) = self.reload_lists() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.refresh_library_lists();
                 self.close_page();
@@ -451,7 +456,7 @@ impl PatmosApp {
                 if add {
                     self.forget_run();
                 }
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }

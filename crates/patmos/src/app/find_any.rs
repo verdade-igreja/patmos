@@ -59,7 +59,7 @@ pub(crate) enum PageName {
 }
 
 /// The pages the search knows, each with its name and the page it belongs to.
-const PAGES: [(PageName, &str, &str, Icon); 16] = [
+const PAGES: [(PageName, &str, &str, Icon); 15] = [
     (PageName::Songs, "lib-tab-songs", "library", Icon::MusicNote),
     (PageName::Slides, "lib-tab-slides", "library", Icon::Copy),
     (PageName::Media, "lib-tab-media", "library", Icon::Image),
@@ -109,12 +109,6 @@ const PAGES: [(PageName, &str, &str, Icon); 16] = [
     (
         PageName::Emet,
         "floating-emet",
-        "menubar-settings",
-        Icon::Gear,
-    ),
-    (
-        PageName::Plugins,
-        "floating-plugins",
         "menubar-settings",
         Icon::Gear,
     ),
@@ -937,7 +931,7 @@ impl PatmosApp {
             return;
         };
         if self.run_locked {
-            self.notice = Some(self.tr.t("run-locked-notice"));
+            self.notice.info(self.tr.t("run-locked-notice"));
             return;
         }
         self.add_picks(vec![pick]);

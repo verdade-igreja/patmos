@@ -34,7 +34,7 @@ impl PatmosApp {
             EditorRequest::Edit(version) => self.open_song_page(version),
             EditorRequest::NewVersion { from } => match self.copy_version_freely(from) {
                 Ok(version) => self.open_song_page(version),
-                Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+                Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
             },
             EditorRequest::NewSong => self.open_new_song(),
         }
@@ -47,6 +47,8 @@ pub(in crate::app) struct Cache {
     song: SongId,
     versions: Vec<SongVersion>,
     looking: VersionId,
+    /// The song's own look, which the slides are drawn with.
+    model: Option<patmos_library::TemplateId>,
     /// The slides of the version looked at, as the song page draws them.
     slides: Vec<view::SongPageSlide>,
     /// The arrangement's steps, "Verso 1 · Refrão · …".
@@ -72,6 +74,7 @@ pub(in crate::app) struct DetailData {
     looking: usize,
     arrangement: String,
     slides: Vec<view::SongPageSlide>,
+    look: view::SlideLook,
     found: Option<usize>,
     rename: Option<String>,
 }
@@ -85,6 +88,7 @@ impl DetailData {
             looking: self.looking,
             arrangement: &self.arrangement,
             slides: &self.slides,
+            look: &self.look,
             found: self.found,
             rename: self.rename.as_deref(),
         }
@@ -211,6 +215,7 @@ impl PatmosApp {
                 .unwrap_or(0),
             arrangement: cache.arrangement.clone(),
             slides: cache.slides.clone(),
+            look: self.slide_look(cache.model),
             found: self.library_panel.line.as_ref().and_then(|(of, line)| {
                 (*of == cache.song).then(|| slide_of_line(&cache.slides, line))?
             }),
@@ -253,8 +258,13 @@ impl PatmosApp {
                 (Vec::new(), String::new())
             }
         };
+        let model = lock_library(&self.library)
+            .song_template(song)
+            .ok()
+            .flatten();
         Some(Cache {
             song,
+            model,
             versions,
             looking,
             slides,
@@ -309,7 +319,7 @@ impl PatmosApp {
                 self.library_panel.cache = None;
             }
             // An empty or taken name stays in the box, with the reason as the notice.
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -320,7 +330,7 @@ impl PatmosApp {
             Ok(uses) => uses,
             Err(err) => {
                 drop(library);
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return;
             }
         };
@@ -387,7 +397,7 @@ impl PatmosApp {
         let deleted = lock_library(&self.library).delete_version(pending.version);
         if let Err(err) = deleted {
             self.forget_run();
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         self.library_panel.cache = None;

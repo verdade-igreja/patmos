@@ -2007,7 +2007,7 @@ fn a_video_card_goes_on_air_from_the_start_and_enter_selects_first() {
 
     app.preview_mode = true;
     app.preview = None;
-    app.notice = None;
+    app.notice.clear();
     assert_eq!(app.live, None);
     app.enter_on_card(&ctx);
     assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
@@ -3457,6 +3457,11 @@ fn change_fundo(app: &mut super::PatmosApp) {
 fn leave_fundo(app: &mut super::PatmosApp, way: FundoWay) {
     match way {
         FundoWay::Escape => {
+            // From a screen behind "Mais ajustes", the first Escape only goes back.
+            if app.backdrop.editor_tab() != crate::backdrop::EditorTab::Start {
+                press_escape(app);
+                assert!(app.backdrop.editing());
+            }
             press_escape(app);
         }
         FundoWay::Close => {
@@ -3530,7 +3535,7 @@ fn undo_reopens_the_fundo_editor_with_the_draft_including_camadas_and_cores() {
     change_fundo(&mut app);
     let draft = app.backdrop.draft().clone();
     let tab = app.backdrop.editor_tab();
-    leave_fundo(&mut app, FundoWay::Escape);
+    leave_fundo(&mut app, FundoWay::Close);
     assert_ne!(app.backdrop.draft(), &draft);
     app.apply_notice_action(&ctx);
     assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Fundo));
@@ -3785,7 +3790,7 @@ fn a_crash_with_a_song_offers_to_put_that_slide_back() {
     let mut app = open_crash_app(&path);
     assert_eq!(app.live, None, "nothing goes on air without the click");
     assert!(offered(&app), "{:?}", app.notice);
-    let notice = app.notice.clone().expect("notice");
+    let notice = app.notice.as_deref().map(str::to_owned).expect("notice");
     assert!(notice.contains("Ilha de visões"), "{notice}");
     assert!(notice.contains("slide 2"), "{notice}");
     app.back_on_air(&ctx);
@@ -5281,7 +5286,7 @@ fn another_notice_does_not_carry_the_voltar_ao_ar_button() {
     let mut app = open_crash_app(&path);
     assert!(offered(&app), "{:?}", app.notice);
     assert_eq!(app.crash_notice_action().as_deref(), Some("Voltar ao ar"));
-    app.notice = Some("Não foi possível abrir o vídeo.".to_owned());
+    app.notice.problem("Não foi possível abrir o vídeo.");
     assert_eq!(app.crash_notice_action(), None);
 }
 
@@ -5631,7 +5636,7 @@ fn a_detour_crash_notice_names_the_song_without_a_slide_number() {
 
     let mut app = open_crash_app(&path);
     assert!(offered(&app), "{:?}", app.notice);
-    let notice = app.notice.clone().expect("notice");
+    let notice = app.notice.as_deref().map(str::to_owned).expect("notice");
     assert!(notice.contains("Ilha de visões"), "{notice}");
     assert!(!notice.contains("slide"), "{notice}");
     app.back_on_air(&ctx);
@@ -6677,6 +6682,29 @@ fn the_arrows_in_the_slides_change_nothing_on_air_and_enter_does() {
         let after = live_position(&app);
         assert!(after.is_some() && after != before, "one click {one_click}");
     }
+}
+
+#[test]
+fn programa_keeps_its_place_and_its_window_after_a_restart() {
+    use super::view::{ProgramaIntent as Intent, ProgramaPlace as Place};
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let library = patmos_library::Library::open(&path).expect("library");
+    let (mut app, _) = app_on(library);
+    assert_eq!(app.programa.place, Place::Panel);
+    app.toggle_flag(super::Flag::Panel);
+    app.apply_programa(vec![Intent::Place(Place::Under)]);
+    assert!(
+        app.ui.state.visibility.panel,
+        "choosing a minimized panel opens it"
+    );
+    app.apply_programa(vec![Intent::Window([40.0, 50.0, 400.0]), Intent::Released]);
+    app.flush_writes();
+    drop(app);
+
+    let restarted = restart(&path);
+    assert_eq!(restarted.programa.place, Place::Under);
+    assert_eq!(restarted.programa.window, Some([40.0, 50.0, 400.0]));
 }
 
 /// A run order with a song, a section header, a two-fit deck and a video.

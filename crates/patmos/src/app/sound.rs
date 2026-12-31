@@ -218,7 +218,7 @@ impl PatmosApp {
         };
         match saved {
             Ok(()) => self.sound_dirty = false,
-            Err(err) => self.notice = Some(super::library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(super::library_notice(&self.tr, &err)),
         }
     }
 

@@ -226,7 +226,7 @@ pub(crate) enum Intent {
     /// Show this row's file in the system file manager.
     ShowFile(i64),
     Add,
-    /// The foot's plain action: "Mostrar agora" in Músicas, "Usar como fundo" in Mídia.
+    /// The foot's plain action: "Mostrar agora", or "Pôr no ar" in Anúncios.
     Plain,
     ChooseFiles,
     /// The button of an empty list.
@@ -370,7 +370,7 @@ pub(super) fn show(ui: &mut egui::Ui, parts: Parts, m: Metrics, tr: &Tr, state: 
             .as_ref()
             .is_none_or(|preview| preview.rename.is_none())
         && !ui.ctx().any_popup_open();
-    let plain = matches!(state.kind, Library::All | Library::Songs | Library::Media) && state.plain;
+    let plain = state.plain;
     // Ctrl/Cmd+Enter first: a plain Enter also matches with a modifier held.
     if free
         && plain
@@ -544,20 +544,17 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         ),
         Vec2::new(m.px(MAIN_W), control),
     );
-    let plain_key = match state.kind {
-        Library::All | Library::Songs => Some("lib-show-now"),
-        Library::Media => Some("lib-use-background-short"),
-        Library::Slides | Library::Announcements => None,
-    };
+    let on_air = state.announce.as_ref().is_some_and(|edit| edit.on_air);
+    let plain_key = Some(match state.kind {
+        Library::Announcements if on_air => "an-take-off",
+        Library::Announcements => "an-put-on-air",
+        _ => "lib-show-now",
+    });
     let plain = Rect::from_min_size(
         Pos2::new(main.left() - m.space(space::MD) - m.px(PLAIN_W), main.top()),
         Vec2::new(m.px(PLAIN_W), control),
     );
-    let note_right = if plain_key.is_some() {
-        plain.left()
-    } else {
-        main.left()
-    };
+    let note_right = plain.left();
     let note = Rect::from_min_max(
         inner.min,
         Pos2::new((note_right - pad).max(inner.left()), inner.bottom()),
@@ -922,6 +919,8 @@ fn announcements_body(
         pos: patmos_core::announce::AnnouncePos::Top,
         motion: patmos_core::announce::AnnounceMotion::Still,
         secs: Some(30),
+        on_air: false,
+        focus_text: false,
     };
     let edit = state.announce.as_ref().unwrap_or(&empty);
     let shown = announcements::editor(ui, right, m, tr, edit);
@@ -2460,6 +2459,7 @@ mod tests {
             page.plain = true;
             if kind == Library::Songs {
                 page.preview = Some(song_detail::State {
+                    look: super::super::song_page::SlideLook::sample(),
                     title: "Casa aberta",
                     line: "Banda do Pátio · 1 slide",
                     versions: &versions,
@@ -2478,6 +2478,8 @@ mod tests {
                     pos: patmos_core::announce::AnnouncePos::Bottom,
                     motion: patmos_core::announce::AnnounceMotion::Still,
                     secs: Some(30),
+                    on_air: false,
+                    focus_text: false,
                 });
                 page.plain = false;
             }
@@ -2642,13 +2644,13 @@ mod tests {
     }
 
     #[test]
-    fn slides_have_no_plain_action() {
+    fn slides_offer_show_now() {
         let targets = [];
         let rows = [row(0, "Fotos", true)];
         let mut page = state(Library::Slides, &rows, &targets);
         page.marked = 1;
         page.plain = true;
-        assert!(render(&page).iter().all(|(c, _)| *c != Control::Plain));
+        assert_eq!(click(&page, Control::Plain), [Intent::Plain]);
     }
 
     #[test]
@@ -2692,6 +2694,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(
@@ -2728,6 +2732,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         let page = announce_page(&rows, &targets, Some(edit));
         let at = rect_of(&page, Control::Motion(1)).center();
@@ -2772,6 +2778,7 @@ mod tests {
         let rows = [chosen, row(2, "Mesa do meio-dia", false)];
         let mut page = state(Library::Songs, &rows, &targets);
         page.preview = Some(song_detail::State {
+            look: super::super::song_page::SlideLook::sample(),
             title: "Casa aberta",
             line: "Banda do Pátio · 1 slide",
             versions: &[],
@@ -2835,6 +2842,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         let off = announce_page(&quiet, &targets, Some(edit));
         let mut scrolling = announcements::Edit {
@@ -2844,6 +2853,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         scrolling.motion = patmos_core::announce::AnnounceMotion::Scrolling;
         scrolling.secs = None;
@@ -2879,6 +2890,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         let page = announce_page(&rows, &targets, Some(edit));
         let ctx = egui::Context::default();

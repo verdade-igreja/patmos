@@ -128,12 +128,12 @@ impl super::PatmosApp {
         match result {
             Ok(_) => {
                 if let Err(err) = self.refresh_media() {
-                    self.notice = Some(super::library_notice(&self.tr, &err));
+                    self.notice.problem(super::library_notice(&self.tr, &err));
                 }
             }
             Err(err) => {
                 log::warn!("generated stills: {err}");
-                self.notice = Some(super::library_notice(&self.tr, &err));
+                self.notice.problem(super::library_notice(&self.tr, &err));
             }
         }
     }

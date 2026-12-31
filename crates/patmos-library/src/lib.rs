@@ -11,6 +11,7 @@
 mod announcement;
 mod backup;
 mod convert;
+mod emet_run;
 mod error;
 mod fixed;
 mod generated;
@@ -26,6 +27,7 @@ mod timing;
 
 pub use announcement::Announcement;
 pub use backup::{BackupError, Progress, apply_pending_restore, stage_restore, write_backup};
+pub use emet_run::EmetRun;
 pub use error::LibraryError;
 pub use fixed::FixedSection;
 pub use generated::{
@@ -69,6 +71,10 @@ pub struct EventId(pub i64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(pub i64);
 
+/// Where the ids of files and decks outside the run order start, far from any song's.
+const OUTSIDE_MEDIA: i64 = 1 << 40;
+const OUTSIDE_DECK: i64 = 1 << 41;
+
 impl ItemId {
     /// The id a song on air has while it is not in the run order. Row ids start at 1, so a
     /// negative id is never a row.
@@ -76,9 +82,30 @@ impl ItemId {
         Self(-song.0)
     }
 
-    /// The song of an [`Self::outside`] id. `None` for a run-order item.
+    /// The id an image or a video has while it is opened from the library, outside the run
+    /// order.
+    pub fn outside_media(media: MediaId) -> Self {
+        Self(-(OUTSIDE_MEDIA + media.0))
+    }
+
+    /// As [`Self::outside_media`], for a deck.
+    pub fn outside_deck(deck: DeckId) -> Self {
+        Self(-(OUTSIDE_DECK + deck.0))
+    }
+
+    /// The song of an [`Self::outside`] id. `None` for anything else.
     pub fn outside_song(self) -> Option<SongId> {
-        (self.0 < 0).then_some(SongId(-self.0))
+        (self.0 < 0 && self.0 > -OUTSIDE_MEDIA).then_some(SongId(-self.0))
+    }
+
+    /// An image, a video or a deck outside the run order. Nothing about it is stored.
+    pub fn is_outside_file(self) -> bool {
+        self.0 <= -OUTSIDE_MEDIA
+    }
+
+    /// Anything outside the run order.
+    pub fn is_outside(self) -> bool {
+        self.0 < 0
     }
 }
 
@@ -776,6 +803,17 @@ const MIGRATIONS: &[Migration] = &[
     FROM items;
     DROP TABLE items;
     ALTER TABLE items_new RENAME TO items;
+    ",
+    },
+    // Which run order came from which Emet service, and the songs the service had when it was
+    // last brought in (ids, comma separated): a later update adds only the new ones.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    CREATE TABLE emet_runs (
+      event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+      service_id TEXT NOT NULL,
+      songs TEXT NOT NULL DEFAULT '');
     ",
     },
 ];

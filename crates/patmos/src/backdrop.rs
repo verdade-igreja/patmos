@@ -13,17 +13,8 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use eframe::egui_wgpu::{self, CallbackTrait, wgpu};
 use patmos_backdrop::{Book, ExportError, FIELDS, Family, LIGHTS, Recipe, family_of, fingerprint};
-use patmos_core::{Fade, OutputState};
+use patmos_core::{BackgroundKey, Fade, OutputState};
 use patmos_library::{Library, LibraryError};
-
-fn fresh_seed() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos() as u64)
-        .unwrap_or(1)
-        | 1
-}
 
 const KEY_ON: &str = "backdrop_on";
 const KEY_LOOK: &str = "backdrop_look";
@@ -34,10 +25,15 @@ const KEY_EXPORT: &str = "backdrop_export";
 pub(crate) const LOOP_MIN: f32 = 2.0;
 pub(crate) const LOOP_MAX: f32 = 60.0;
 
-/// Which tab the editor shows. In memory only; the editor opens on Básico.
+/// Which screen the editor shows. In memory only; the editor opens on the first one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum EditorTab {
+    /// A style, the colours and two sliders.
     #[default]
+    Start,
+    /// The palettes and the four colours, opened from the first screen.
+    Colours,
+    /// Mais ajustes: the finish and the tempo.
     Basico,
     Cores,
     Camadas,
@@ -196,6 +192,8 @@ pub(crate) struct EditorCapture {
 pub(crate) struct State {
     pub on: bool,
     book: Book,
+    /// The looks items wear as their own, in order.
+    worn: Vec<u64>,
     filter: usize,
     /// The look the quick panel works on. `None` for a new background.
     selected: Option<u64>,
@@ -255,12 +253,8 @@ pub(crate) struct State {
     modelos_visible: Vec<String>,
     /// One still at a time, only for tiles that are on screen.
     modelo_queue: StillQueue,
-    /// Sortear leaves this group as it is. In memory only.
-    lock_movement: bool,
-    lock_colours: bool,
-    lock_settings: bool,
-    /// The editor's random source. Tests pass their own.
-    rng: patmos_backdrop::SeededRng,
+    /// The name being typed in the head; `None` while it is only shown.
+    name_edit: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -347,11 +341,12 @@ impl State {
         let mut state = Self {
             on,
             book: stored.book.repaired(),
+            worn: Vec::new(),
             filter: stored.filter.min(FILTERS - 1),
             selected: stored.selected,
             typed_name: None,
             editing: false,
-            editor_tab: EditorTab::Basico,
+            editor_tab: EditorTab::Start,
             chosen_movement: 0,
             lyrics: false,
             bpm_text: String::new(),
@@ -381,10 +376,7 @@ impl State {
             modelos_undo: None,
             modelos_visible: Vec::new(),
             modelo_queue: StillQueue::default(),
-            lock_movement: false,
-            lock_colours: false,
-            lock_settings: false,
-            rng: patmos_backdrop::SeededRng::new(fresh_seed()),
+            name_edit: None,
         };
         // The page opens on the live look, unchanged: half-made changes are not kept.
         let start = state.book.live_id().or(state.selected);
@@ -430,7 +422,7 @@ impl State {
     /// The draft clock is not parked: designing during a freeze keeps its own preview.
     pub(crate) fn sync_hold(&mut self, frozen: bool, now: Instant) {
         let was_held = self.live_held.is_some();
-        if frozen && self.on {
+        if frozen && (self.on || !self.worn.is_empty()) {
             if self.live_held.is_none() {
                 self.live_held = Some(now);
             }
@@ -456,7 +448,14 @@ impl State {
 
     /// The output window has a lyric background on screen, and freeze is not holding it.
     pub(crate) fn output_moves(&self, fade: &Fade) -> bool {
-        self.on && self.live_held.is_none() && (shows_lyrics(&fade.from) || shows_lyrics(&fade.to))
+        let moves = |state: &OutputState| {
+            let worn = matches!(
+                state,
+                OutputState::Show { background: Some(key), .. } if key.look_id().is_some()
+            );
+            (self.on || worn) && shows_lyrics(state)
+        };
+        self.live_held.is_none() && (moves(&fade.from) || moves(&fade.to))
     }
 
     /// The page previews the draft on its own clock, whether or not the projector is on.
@@ -1194,7 +1193,7 @@ impl State {
 
     pub(crate) fn set_editor_tab(&mut self, tab: EditorTab) {
         self.editor_tab = tab;
-        if tab != EditorTab::Cores {
+        if !matches!(tab, EditorTab::Cores | EditorTab::Colours) {
             self.picker = None;
         }
     }
@@ -1311,16 +1310,14 @@ impl State {
             return;
         }
         self.editing = true;
-        self.editor_tab = EditorTab::Basico;
+        self.editor_tab = EditorTab::Start;
+        self.name_edit = None;
         self.chosen_movement = 0;
         self.lyrics = false;
         self.picker = None;
         self.close_modelos();
         self.modelos_undo = None;
         self.clear_typed_bpm();
-        self.lock_movement = false;
-        self.lock_colours = false;
-        self.lock_settings = false;
     }
 
     /// "Novo fundo…": the editor on the default recipe, with no name.
@@ -1330,16 +1327,14 @@ impl State {
         self.typed_name = None;
         self.draft_started = Instant::now();
         self.editing = true;
-        self.editor_tab = EditorTab::Basico;
+        self.editor_tab = EditorTab::Start;
+        self.name_edit = None;
         self.chosen_movement = 0;
         self.lyrics = false;
         self.picker = None;
         self.close_modelos();
         self.modelos_undo = None;
         self.clear_typed_bpm();
-        self.lock_movement = false;
-        self.lock_colours = false;
-        self.lock_settings = false;
     }
 
     /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
@@ -1453,60 +1448,21 @@ impl State {
         true
     }
 
-    pub(crate) fn lock_movement(&self) -> bool {
-        self.lock_movement
+    pub(crate) fn name_edit(&self) -> Option<&str> {
+        self.name_edit.as_deref()
     }
 
-    pub(crate) fn lock_colours(&self) -> bool {
-        self.lock_colours
+    pub(crate) fn set_name_edit(&mut self, text: Option<String>) {
+        self.name_edit = text;
     }
 
-    pub(crate) fn lock_settings(&self) -> bool {
-        self.lock_settings
-    }
-
-    pub(crate) fn toggle_lock_movement(&mut self) {
-        self.lock_movement = !self.lock_movement;
-    }
-
-    pub(crate) fn toggle_lock_colours(&mut self) {
-        self.lock_colours = !self.lock_colours;
-    }
-
-    pub(crate) fn toggle_lock_settings(&mut self) {
-        self.lock_settings = !self.lock_settings;
-    }
-
-    /// Every group is locked: Sortear is dimmed.
-    pub(crate) fn sortear_locked(&self) -> bool {
-        self.locks().all()
-    }
-
-    fn locks(&self) -> patmos_backdrop::Locks {
-        patmos_backdrop::Locks {
-            movement: self.lock_movement,
-            colours: self.lock_colours,
-            settings: self.lock_settings,
+    /// The picture of a style on the first screen, asked for unless the colour is still being
+    /// picked: every step of a drag would be a new picture.
+    pub(crate) fn style_picture(&mut self, recipe: &Recipe) -> Option<egui::TextureHandle> {
+        if self.picker.is_none() {
+            self.stills.request(recipe);
         }
-    }
-
-    /// "Sortear" with the editor's own random source.
-    pub(crate) fn sortear_now(&mut self) {
-        let mut rng = self.rng.clone();
-        self.sortear(&mut rng);
-        self.rng = rng;
-    }
-
-    /// Change the draft at random, within calm limits. The projector stays. One step of undo.
-    pub(crate) fn sortear(&mut self, draw: &mut impl patmos_backdrop::Draw) {
-        if self.sortear_locked() {
-            return;
-        }
-        self.modelos_undo = Some((self.book.draft().clone(), self.typed_name.clone()));
-        let locks = self.locks();
-        patmos_backdrop::randomize(self.book.draft_mut(), locks, draw);
-        self.chosen_movement = 0;
-        self.clear_typed_bpm();
+        self.stills.have(recipe)
     }
 
     pub(crate) fn ask_delete(&mut self, id: u64) {
@@ -1912,6 +1868,8 @@ pub(crate) fn shows_lyrics(state: &OutputState) -> bool {
 /// The live picture, cheap enough to hand to the output window for one frame.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Picture {
+    /// The looks items wear as their own, by id.
+    looks: Vec<(u64, Recipe)>,
     on: bool,
     recipe: Recipe,
     started: Instant,
@@ -1925,7 +1883,10 @@ pub(crate) fn choose_shown(wanted: &Picture, held: &Picture, ready: bool) -> Pic
     if !wanted.on || ready {
         wanted.clone()
     } else {
-        held.clone()
+        Picture {
+            looks: wanted.looks.clone(),
+            ..held.clone()
+        }
     }
 }
 
@@ -1954,6 +1915,11 @@ impl Shown {
         wanted: &Picture,
         engine: Option<&patmos_backdrop::Engine>,
     ) -> Picture {
+        if let Some(engine) = engine {
+            for (_, recipe) in &wanted.looks {
+                engine.ask(recipe);
+            }
+        }
         let ready = match engine {
             None => true,
             Some(_) if !wanted.on() => true,
@@ -2007,6 +1973,7 @@ impl State {
     /// True while `picture` is the one [`Self::picture`] would build.
     pub(crate) fn is_picture(&self, picture: &Picture) -> bool {
         let Picture {
+            looks,
             on,
             recipe,
             started,
@@ -2016,21 +1983,50 @@ impl State {
             && *started == self.live_started
             && *held == self.live_held
             && recipe == self.book.live()
+            && looks
+                .iter()
+                .map(|(id, recipe)| (*id, recipe))
+                .eq(self.worn_looks())
     }
 
     pub(crate) fn picture(&self) -> Picture {
         Picture {
+            looks: self
+                .worn_looks()
+                .map(|(id, recipe)| (id, recipe.clone()))
+                .collect(),
             on: self.on,
             recipe: self.book.live().clone(),
             started: self.live_started,
             held: self.live_held,
         }
     }
+
+    fn worn_looks(&self) -> impl Iterator<Item = (u64, &Recipe)> {
+        self.worn
+            .iter()
+            .filter_map(|id| Some((*id, &self.book.entry(*id)?.recipe)))
+    }
+
+    /// The looks items wear as their own. Ids that name no look are left out of the picture.
+    pub(crate) fn wear(&mut self, mut looks: Vec<u64>) {
+        looks.sort_unstable();
+        looks.dedup();
+        if self.worn != looks {
+            self.worn = looks;
+            self.output_wake = true;
+        }
+    }
+
+    pub(crate) fn has_look(&self, id: u64) -> bool {
+        self.book.entry(id).is_some()
+    }
 }
 
 impl Picture {
     pub(crate) fn off() -> Self {
         Self {
+            looks: Vec::new(),
             on: false,
             recipe: Recipe::default(),
             started: Instant::now(),
@@ -2182,16 +2178,28 @@ fn scissor(info: &egui::PaintCallbackInfo) -> Option<(u32, u32, u32, u32)> {
 pub(crate) fn paint_with<R>(
     picture: &Picture,
     now: Instant,
-    body: impl FnOnce(Option<&dyn Fn(&egui::Painter, egui::Rect, f32)>) -> R,
+    body: impl FnOnce(crate::output::Generated<'_>) -> R,
 ) -> R {
     let sample = picture.sample(now);
-    let paint = |painter: &egui::Painter, rect: egui::Rect, opacity: f32| {
-        if let Some(sample) = &sample {
-            sample.paint(painter, rect, opacity);
+    let at = picture.held.unwrap_or(now);
+    let paint = |painter: &egui::Painter, rect: egui::Rect, key: BackgroundKey, opacity: f32| {
+        if let Some(id) = key.look_id() {
+            let worn = picture.looks.iter().find(|(look, _)| *look == id);
+            if let Some((_, recipe)) = worn {
+                paint_at(painter, rect, recipe, picture.started, at, opacity);
+            }
+            return worn.is_some();
+        }
+        match &sample {
+            Some(sample) if !key.is_own() => {
+                sample.paint(painter, rect, opacity);
+                true
+            }
+            _ => false,
         }
     };
-    let layer = sample.is_some().then_some(&paint as _);
-    body(layer)
+    let painter = (sample.is_some() || !picture.looks.is_empty()).then_some(&paint as _);
+    body(painter)
 }
 
 #[cfg(test)]
@@ -2869,12 +2877,12 @@ mod tests {
     fn the_editor_opens_on_basico_and_the_tab_is_not_saved() {
         let mut state = fresh();
         state.open_editor(None);
-        assert_eq!(state.editor_tab(), EditorTab::Basico);
+        assert_eq!(state.editor_tab(), EditorTab::Start);
         state.set_editor_tab(EditorTab::Cores);
         assert_eq!(state.editor_tab(), EditorTab::Cores);
         state.close_editor();
         state.open_editor(None);
-        assert_eq!(state.editor_tab(), EditorTab::Basico);
+        assert_eq!(state.editor_tab(), EditorTab::Start);
     }
 
     #[test]
@@ -3510,101 +3518,17 @@ mod tests {
         assert_eq!(queue.next_ask(), None, "nothing visible, nothing asked");
     }
 
-    struct Seeded(u64);
-
-    impl patmos_backdrop::Draw for Seeded {
-        fn unit(&mut self) -> f32 {
-            self.0 ^= self.0 >> 12;
-            self.0 ^= self.0 << 25;
-            self.0 ^= self.0 >> 27;
-            ((self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32) / (1u64 << 24) as f32
-        }
-    }
-
     #[test]
-    fn sortear_changes_the_draft_and_leaves_the_projector() {
-        let mut state = fresh();
-        state.open_editor(None);
-        state.set_typed_name("Noite".to_owned());
-        state.set_grain(2.5);
-        let before = state.draft().clone();
-        let live = state.book.live().clone();
-        let name = state.typed_name().map(str::to_owned);
-        let mut rng = Seeded(0xA11C_E000_0000_0001);
-        state.sortear(&mut rng);
-        assert_ne!(state.draft(), &before, "Sortear changes the draft");
-        assert_eq!(state.book.live(), &live, "the projector stays");
-        assert_eq!(
-            state.typed_name().map(str::to_owned),
-            name,
-            "the name stays"
-        );
-        assert_eq!(state.draft().grain, before.grain, "grain stays");
-        assert_eq!(state.bpm_text(), "", "Sortear clears the BPM");
-    }
-
-    #[test]
-    fn undo_gives_back_the_draft_from_before_the_last_draw() {
+    fn undo_gives_back_the_draft_from_before_the_last_look() {
         let mut state = fresh();
         state.open_editor(None);
         state.set_brightness(0.42);
         let before = state.draft().clone();
         let live = state.book.live().clone();
-        let mut rng = Seeded(0xBEEF_0000_0000_0002);
-        state.sortear(&mut rng);
+        state.apply_modelo(1);
         assert_ne!(state.draft(), &before);
         assert!(state.undo_modelo(), "one step of undo");
         assert_eq!(state.draft(), &before);
         assert_eq!(state.book.live(), &live);
-    }
-
-    #[test]
-    fn a_locked_group_never_changes_on_sortear() {
-        let mut state = fresh();
-        state.open_editor(None);
-        let before = state.draft().clone();
-        state.toggle_lock_movement();
-        let mut rng = Seeded(0x10CC_0000_0000_0003);
-        for _ in 0..40 {
-            state.sortear(&mut rng);
-            assert_eq!(state.draft().scene, before.scene);
-            assert_eq!(state.draft().overlays, before.overlays);
-        }
-        state.toggle_lock_movement();
-        state.toggle_lock_colours();
-        let colours = state.draft().colors.clone();
-        for _ in 0..40 {
-            state.sortear(&mut rng);
-            assert_eq!(state.draft().colors, colours);
-        }
-        state.toggle_lock_colours();
-        state.toggle_lock_settings();
-        let loop_seconds = state.draft().loop_seconds;
-        let brightness = state.draft().brightness;
-        let vignette = state.draft().vignette;
-        let zoom = state.draft().zoom;
-        let seed = state.draft().seed;
-        for _ in 0..40 {
-            state.sortear(&mut rng);
-            assert_eq!(state.draft().loop_seconds, loop_seconds);
-            assert_eq!(state.draft().brightness, brightness);
-            assert_eq!(state.draft().vignette, vignette);
-            assert_eq!(state.draft().zoom, zoom);
-            assert_eq!(state.draft().seed, seed);
-        }
-    }
-
-    #[test]
-    fn all_three_locks_leave_the_draft_alone() {
-        let mut state = fresh();
-        state.open_editor(None);
-        let before = state.draft().clone();
-        state.toggle_lock_movement();
-        state.toggle_lock_colours();
-        state.toggle_lock_settings();
-        assert!(state.sortear_locked());
-        let mut rng = Seeded(0xA110_0000_0000_0004);
-        state.sortear(&mut rng);
-        assert_eq!(state.draft(), &before);
     }
 }

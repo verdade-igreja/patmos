@@ -30,7 +30,8 @@ If a kind of control exists in `patmos-kit`, use it. Never build a second one in
   No hand-painted boxes, no raw `TextEdit` in a view.
 - **Icons:** `kit::Icon` (Phosphor font). No Unicode arrows or `x` as icons.
 - **Messages:** one fixed notice card at the bottom of the right column, over the live rows and never over
-  Programa. No floating toasts: they would cover the monitors.
+  Programa. No floating toasts: they would cover the monitors. Say which kind: `notice.info(..)` leaves
+  by itself, `notice.problem(..)` stays until closed (`app/notices.rs`).
 
 ## 2. Tokens, never literals
 

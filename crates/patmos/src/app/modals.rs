@@ -162,14 +162,14 @@ impl super::PatmosApp {
         let event = match super::lock_library(&self.library).event(id) {
             Ok(event) => event,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return;
             }
         };
         let items = match super::lock_library(&self.library).run_order(event.id) {
             Ok(items) => items,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return;
             }
         };
@@ -190,10 +190,10 @@ impl super::PatmosApp {
         self.preview = None;
         self.background_override = None;
         if let Err(err) = self.refresh_media() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         if let Err(err) = self.reload_templates() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         self.end_live(ctx);
     }
@@ -215,7 +215,7 @@ impl super::PatmosApp {
                     let mut kept = std::mem::take(&mut self.summaries);
                     kept.retain(|summary| summary.id != id);
                     self.set_summaries(kept);
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.settle_selection();
                 if ends {
@@ -224,7 +224,7 @@ impl super::PatmosApp {
             }
             Err(err) => {
                 self.pending_delete = None;
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
             }
         }
     }
@@ -311,13 +311,13 @@ impl super::PatmosApp {
         };
         match super::lock_library(&self.library).export_song(id, &path) {
             Ok(()) => {
-                self.notice = Some(
+                self.notice.info(
                     self.tr
                         .t_args("notice-exported", &[("file", path.display().to_string())]),
                 );
             }
             Err(err) => {
-                self.notice = Some({
+                self.notice.problem({
                     log::warn!("export song: {err}");
                     self.tr.t("notice-export-failed")
                 });

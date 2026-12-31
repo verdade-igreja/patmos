@@ -68,6 +68,31 @@ pub(in crate::app) struct AnnounceSheet {
     looks: Vec<(i64, Look)>,
     /// A name or text field had focus after the last edit, so a later blur can write the draft.
     field_focused: bool,
+    /// A new announcement's text field takes the keyboard when it is next drawn.
+    pub(in crate::app) focus_text: bool,
+}
+
+/// How much of the text names an announcement nobody named.
+const NAME_WORDS: usize = 4;
+const NAME_CHARS: usize = 32;
+
+fn first_words(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().take(NAME_WORDS).collect();
+    let name: String = words.join(" ").chars().take(NAME_CHARS).collect();
+    name.trim_end().to_owned()
+}
+
+/// Whether `name` is one the app gave: the placeholder or the first words of `text`, with or
+/// without the number that keeps names apart.
+fn is_auto_name(name: &str, text: &str, placeholder: &str) -> bool {
+    let words = first_words(text);
+    let plain = name
+        .rsplit_once(' ')
+        .filter(|(_, tail)| tail.parse::<u32>().is_ok())
+        .map_or(name, |(head, _)| head);
+    [name, plain]
+        .iter()
+        .any(|name| *name == placeholder || (!words.is_empty() && *name == words))
 }
 
 fn pos_name(pos: AnnouncePos) -> &'static str {
@@ -155,6 +180,7 @@ impl AnnounceSheet {
             selected,
             draft,
             field_focused: false,
+            focus_text: false,
         };
         sheet.settle();
         sheet
@@ -383,7 +409,7 @@ impl super::PatmosApp {
                 self.announce.items = items;
                 self.announce.settle();
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -474,7 +500,7 @@ impl super::PatmosApp {
         self.drop_reset_undo();
         let marked = lock_library(&self.library).mark_announcement_used(id);
         if let Err(err) = marked {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         self.reload_announcements();
         ctx.request_repaint();
@@ -484,6 +510,56 @@ impl super::PatmosApp {
     /// F6 and the bar button.
     pub(in crate::app) fn stop_announcements(&mut self, ctx: &egui::Context) {
         stop_all(&self.shared, ctx, self.output_id);
+    }
+
+    /// The name of a new announcement follows the first words of its text until someone
+    /// writes another one.
+    fn set_announcement_text(&mut self, text: String) {
+        let base = self.tr.t("an-new-name");
+        let Some(draft) = self.announce.draft_mut() else {
+            return;
+        };
+        if is_auto_name(&draft.name, &draft.text, &base) {
+            let words = first_words(&text);
+            draft.name = if words.is_empty() { base } else { words };
+        }
+        draft.text = text;
+        self.announce.field_focused = true;
+    }
+
+    /// The draft's name, or that name with a number while an automatic one is taken.
+    fn write_announcement(&mut self, id: i64, name: &str, text: &str) -> Result<(), LibraryError> {
+        let base = self.tr.t("an-new-name");
+        let auto = is_auto_name(name, text, &base);
+        let mut library = lock_library(&self.library);
+        let mut tried = name.to_owned();
+        let mut n = 1;
+        loop {
+            match library.update_announcement(id, &tried, text) {
+                Err(LibraryError::Duplicate(_)) if auto => {
+                    n += 1;
+                    tried = format!("{name} {n}");
+                }
+                other => return other,
+            }
+        }
+    }
+
+    /// "Pôr no ar" and "Tirar do ar" of the chosen announcement. It does not join the run
+    /// order, so a locked one does not matter.
+    pub(in crate::app) fn toggle_announcement_on_air(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.announce.selected else {
+            return;
+        };
+        let on = self.on_air_keys();
+        if let Some((_, key)) = on.iter().find(|(announcement, _)| *announcement == id) {
+            let key = *key;
+            with_shared(&self.shared, |shared| shared.on_air.stop(key));
+            ctx.request_repaint();
+            ctx.request_repaint_of(self.output_id);
+        } else if self.save_announcement(false) {
+            self.publish_announcement(id, ctx);
+        }
     }
 
     /// Writes the draft. False when it could not be saved. `quiet` keeps an empty name as a
@@ -499,7 +575,7 @@ impl super::PatmosApp {
         ) else {
             return false;
         };
-        let saved = lock_library(&self.library).update_announcement(id, &name, &text);
+        let saved = self.write_announcement(id, &name, &text);
         match saved {
             Ok(()) => {
                 self.announce.draft = None;
@@ -508,7 +584,7 @@ impl super::PatmosApp {
             }
             Err(LibraryError::EmptyName) if quiet => false,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -546,7 +622,7 @@ impl super::PatmosApp {
             Ok(()) => true,
             Err(LibraryError::EventLocked) if quiet => false,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -571,8 +647,9 @@ impl super::PatmosApp {
                 self.reload_announcements();
                 self.announce.select(id);
                 self.announce.draft = None;
+                self.announce.focus_text = true;
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -594,10 +671,10 @@ impl super::PatmosApp {
                 self.announce.draft = None;
                 self.reload_announcements();
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -624,12 +701,7 @@ impl super::PatmosApp {
                         self.announce.field_focused = true;
                     }
                 }
-                AnnounceIntent::Text(text) => {
-                    if let Some(draft) = self.announce.draft_mut() {
-                        draft.text = text;
-                        self.announce.field_focused = true;
-                    }
-                }
+                AnnounceIntent::Text(text) => self.set_announcement_text(text),
                 AnnounceIntent::Save => {
                     self.save_announcement(false);
                 }
@@ -752,7 +824,7 @@ mod tests {
         app.apply_announce_intents(vec![AnnounceIntent::Save], &ctx);
         assert!(app.announce.dirty(), "the draft stays");
         assert!(app.notice.is_some());
-        app.notice = None;
+        app.notice.clear();
         type_into(&mut app, &ctx, "  ", "Farol");
         app.apply_announce_intents(vec![AnnounceIntent::Save], &ctx);
         assert!(app.notice.is_some(), "an empty name is refused");
@@ -813,7 +885,7 @@ mod tests {
             app.notice.is_some(),
             "the notice says the run order is locked"
         );
-        app.notice = None;
+        app.notice.clear();
         app.publish_announcement(id, &ctx);
         assert!(app.items.is_empty(), "not added");
         assert!(app.notice.is_none());
@@ -1115,5 +1187,63 @@ mod tests {
         app.apply_announce_intents(vec![AnnounceIntent::Delete], &ctx);
         assert!(app.announce.items.is_empty());
         assert_eq!(items_named(&app), ["Anúncios"]);
+    }
+
+    fn show(app: &mut super::super::PatmosApp, ctx: &egui::Context) {
+        app.floating
+            .open_topic(super::super::view::Topic::Announcements);
+        app.toggle_announcement_on_air(ctx);
+    }
+
+    #[test]
+    fn two_announcements_go_on_air_from_the_library_while_locked_and_f6_takes_both_off() {
+        let (mut app, ctx) = app();
+        let first = add(&mut app, "Carro", "Placa ABC bloqueando a saída");
+        let second = add(&mut app, "Crianças", "Pais da sala 2");
+        app.run_locked = true;
+        lock_library(&app.library)
+            .set_event_locked(app.event.id, true)
+            .unwrap();
+        app.choose_announcement(second);
+        app.announce.set_pos(AnnouncePos::Bottom);
+        show(&mut app, &ctx);
+        app.choose_announcement(first);
+        app.announce.set_pos(AnnouncePos::Top);
+        show(&mut app, &ctx);
+        let on: Vec<i64> = app.on_air_keys().iter().map(|(id, _)| *id).collect();
+        assert_eq!(on, [second, first]);
+        assert!(app.items.is_empty(), "nothing joins the run order");
+        app.stop_announcements(&ctx);
+        assert!(app.on_air_keys().is_empty());
+        show(&mut app, &ctx);
+        show(&mut app, &ctx);
+        assert!(
+            app.on_air_keys().is_empty(),
+            "the second press takes it off"
+        );
+    }
+
+    #[test]
+    fn a_new_announcement_is_named_after_its_text_until_someone_names_it() {
+        let (mut app, ctx) = app();
+        let type_text = |app: &mut super::super::PatmosApp, text: &str| {
+            app.apply_announce_intents(vec![AnnounceIntent::Text(text.to_owned())], &ctx);
+        };
+        app.apply_announce_intents(vec![AnnounceIntent::New], &ctx);
+        assert!(app.announce.focus_text);
+        type_text(&mut app, "O carro");
+        type_text(&mut app, "O carro placa ABC está bloqueando");
+        assert_eq!(app.announce.name(), "O carro placa ABC");
+        app.apply_announce_intents(vec![AnnounceIntent::Save], &ctx);
+        // The same words again get a number, and keep following the text.
+        app.apply_announce_intents(vec![AnnounceIntent::New], &ctx);
+        type_text(&mut app, "O carro placa ABC");
+        app.apply_announce_intents(vec![AnnounceIntent::Save], &ctx);
+        assert_eq!(app.announce.name(), "O carro placa ABC 2");
+        type_text(&mut app, "Pais da sala");
+        assert_eq!(app.announce.name(), "Pais da sala");
+        app.apply_announce_intents(vec![AnnounceIntent::Name("Carro".to_owned())], &ctx);
+        type_text(&mut app, "Outra coisa");
+        assert_eq!(app.announce.name(), "Carro");
     }
 }

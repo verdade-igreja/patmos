@@ -78,6 +78,8 @@ impl Fixture {
             group: Some(Group::Text),
             status: &self.status,
             status_problem: false,
+            on_air: false,
+            hold: false,
             problem: None,
             media: &self.media,
             long_sample: false,
@@ -451,4 +453,24 @@ fn closed_groups_show_a_summary_of_their_values() {
         );
     }
     assert!(summary(&tr, &state, Group::Colors).contains(&tr.t("text-look-colour-white")));
+}
+
+#[test]
+fn on_air_the_switch_stands_beside_pronto_and_asks_to_hold() {
+    let fixture = Fixture::new();
+    let state = State {
+        on_air: true,
+        ..fixture.state()
+    };
+    assert_eq!(click(&state, Control::Hold), [Intent::Hold(true)]);
+    for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+        let ctx = fresh();
+        let out = frame(&ctx, size, &state, Vec::new());
+        let (hold, done) = (rect_of(&out, Control::Hold), rect_of(&out, Control::Done));
+        assert!(hold.right() <= done.left(), "{size:?}");
+        assert!(
+            rect_of(&out, Control::Status).width() > 150.0,
+            "{size:?}: the tag fits"
+        );
+    }
 }

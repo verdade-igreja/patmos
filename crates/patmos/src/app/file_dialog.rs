@@ -63,6 +63,17 @@ pub(in crate::app) enum DialogRequest {
         file_name: String,
         filter_name: String,
     },
+    /// Where "Salvar cópia…" writes.
+    SaveBackup {
+        title: String,
+        file_name: String,
+        filter_name: String,
+    },
+    /// The copy "Restaurar…" reads.
+    OpenBackup {
+        title: String,
+        filter_name: String,
+    },
     /// A looping video of the backdrop draft. The encode starts after the path comes back.
     ExportBackdrop {
         title: String,
@@ -103,6 +114,8 @@ pub(in crate::app) enum DialogResult {
     ExportBackdrop {
         path: Option<PathBuf>,
     },
+    SaveBackup(Option<PathBuf>),
+    OpenBackup(Option<PathBuf>),
     /// The dialog thread left without a choice. Only the Windows dialog thread builds one;
     /// other platforms cancel by returning a `None` path from the dialog itself.
     #[cfg_attr(not(any(windows, test)), allow(dead_code))]
@@ -184,6 +197,23 @@ fn pick(request: DialogRequest) -> DialogResult {
                 .save_file();
             DialogResult::ExportSong { id, path }
         }
+        DialogRequest::SaveBackup {
+            title,
+            file_name,
+            filter_name,
+        } => DialogResult::SaveBackup(
+            rfd::FileDialog::new()
+                .set_title(title)
+                .set_file_name(file_name)
+                .add_filter(filter_name, &["zip"])
+                .save_file(),
+        ),
+        DialogRequest::OpenBackup { title, filter_name } => DialogResult::OpenBackup(
+            rfd::FileDialog::new()
+                .set_title(title)
+                .add_filter(filter_name, &["zip"])
+                .pick_file(),
+        ),
         DialogRequest::ExportBackdrop {
             title,
             file_name,
@@ -325,6 +355,16 @@ impl super::PatmosApp {
             DialogResult::ReplaceMedia { id, path } => {
                 if let Some(path) = path {
                     self.replace_media(id, path);
+                }
+            }
+            DialogResult::SaveBackup(path) => {
+                if let Some(path) = path {
+                    self.save_backup(path);
+                }
+            }
+            DialogResult::OpenBackup(path) => {
+                if let Some(path) = path {
+                    self.restore_backup(path);
                 }
             }
             DialogResult::Backgrounds { paths, playlist } => {

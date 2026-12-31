@@ -292,6 +292,7 @@ impl PatmosApp {
                 })
             }
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
+            Topic::Backup => view::SettingsPage::Backup(self.backup_page()),
             Topic::Plugins => view::SettingsPage::Plugins(Box::new(self.plugins_page(ctx))),
             Topic::Emet => view::SettingsPage::Emet(self.emet_page()),
             _ => return None,
@@ -315,6 +316,8 @@ impl PatmosApp {
                 continue;
             }
             match intent {
+                Intent::BackupSave => self.ask_backup_file(),
+                Intent::BackupRestore => self.ask_restore_file(),
                 Intent::LyricFade(text) => {
                     if let Some(ms) = super::ui_state::lyric_fade_from_field(text.as_str()) {
                         self.ui.state.lyric_fade_ms = ms;
@@ -901,6 +904,7 @@ mod tests {
             (view::Topic::Sound, "sound"),
             (view::Topic::Output, "output"),
             (view::Topic::Updates, "updates"),
+            (view::Topic::Backup, "backup"),
             (view::Topic::Plugins, "plugins"),
             (view::Topic::Emet, "emet"),
         ];
@@ -913,6 +917,7 @@ mod tests {
                 Some(view::SettingsPage::Sound(_)) => "sound",
                 Some(view::SettingsPage::Output(_)) => "output",
                 Some(view::SettingsPage::Updates(_)) => "updates",
+                Some(view::SettingsPage::Backup(_)) => "backup",
                 Some(view::SettingsPage::Plugins(_)) => "plugins",
                 Some(view::SettingsPage::Emet(_)) => "emet",
                 #[cfg(feature = "design")]

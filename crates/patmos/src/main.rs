@@ -186,10 +186,24 @@ fn main() {
     let Some(path) = database_path(args.data_dir.as_deref()) else {
         die(&tr.t("startup-no-data-dir"));
     };
+    // A restore asked for last time takes the library's place before it is opened.
+    let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M").to_string();
+    let kept = match patmos_library::apply_pending_restore(&path, &stamp) {
+        Ok(kept) => kept,
+        Err(err) => {
+            log::error!("restore: {err}");
+            die(&tr.t("startup-restore-failed"));
+        }
+    };
     let mut library = match patmos_library::Library::open(&path) {
         Ok(library) => library,
         Err(err) => die(&startup_message(&tr, &err)),
     };
+    if let Some(kept) = kept
+        && let Err(err) = library.set_setting(app::KEY_KEPT, &kept.display().to_string())
+    {
+        log::warn!("restore note: {err}");
+    }
     if let Some(dir) = &args.import {
         let mode = if args.replace {
             ImportMode::ReplaceExisting

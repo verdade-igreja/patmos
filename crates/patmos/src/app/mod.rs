@@ -12,6 +12,7 @@ mod atlas;
 mod auto_mode;
 mod background;
 mod backgrounds_panel;
+mod backup;
 mod db_writer;
 mod deck;
 #[cfg(feature = "design")]
@@ -31,6 +32,7 @@ mod library_panel;
 mod live;
 mod live_video;
 mod modals;
+pub(crate) use backup::KEY_KEPT;
 pub(crate) use modals::song_problem_text;
 mod native_menu;
 mod new_song;
@@ -543,6 +545,7 @@ pub struct PatmosApp {
     /// Device, volume and mute for a live video. Background videos do not use this.
     sound: sound::SoundSettings,
     updates: updates::Updates,
+    backup: backup::Backup,
     /// Address, token and church for reading Emet. The token stays in the library.
     emet: emet::Emet,
     /// A slider, mute or device change still needs writing to the settings table.
@@ -813,6 +816,7 @@ impl PatmosApp {
             title_strip: false,
             custom_frame: false,
             updates,
+            backup: backup::Backup::default(),
             emet,
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
@@ -972,6 +976,7 @@ impl PatmosApp {
         // until it arrives the painter paints black for that same key.
         app.settle_background();
         app.sync_awake();
+        app.say_where_the_old_library_is();
         app
     }
 }
@@ -1011,6 +1016,7 @@ impl eframe::App for PatmosApp {
         self.drive_stall_test(ui.ctx());
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
+        self.poll_backup(ui.ctx());
         self.pump_imports(ui.ctx());
         self.pump_generated(ui.ctx());
         self.backdrop.poll_export();
@@ -1290,7 +1296,7 @@ impl PatmosApp {
             None => (None, false),
         };
         let notice_action = self.notice_action_label();
-        let progress = self.import_progress();
+        let progress = self.import_progress().or_else(|| self.backup_progress());
         self.settle_start();
         self.pump_ready(ui.ctx());
         self.poll_sound_test();
@@ -1565,7 +1571,12 @@ impl PatmosApp {
             self.close_notice();
         }
         if painted.progress_cancelled {
-            self.cancel_import();
+            // The row shows one of the two; an import comes first.
+            if self.import_progress().is_some() {
+                self.cancel_import();
+            } else {
+                self.cancel_backup();
+            }
         }
         for intent in painted.floating {
             match intent {

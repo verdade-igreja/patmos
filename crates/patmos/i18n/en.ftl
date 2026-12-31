@@ -1441,3 +1441,25 @@ error-last-version = A song needs at least one version.
 error-empty-label = Write the text of the item.
 error-bad-time = Write the time like this: 19:30.
 error-encaixe = Choose Fill, Fit, Stretch or Original.
+
+## Cópia de segurança
+floating-backup = Backup
+backup-what = One file with the songs, the run orders and the media. Keep it on another computer or a USB stick.
+backup-without = Access keys and paired phones are left out.
+backup-save = Save a copy…
+backup-restore = Restore…
+backup-restore-hint = Restore swaps the library for the copy's when Patmos next opens. The one here now is kept beside it.
+backup-last = Last copy: { $when }
+backup-never = No copy was made yet.
+backup-saved = Copy saved to { $file }
+backup-ready = The copy is ready. Close Patmos and open it again to use it.
+backup-live = Nothing can be restored while something is on air. End it first.
+backup-damaged = This file is not a whole Patmos copy. Nothing changed.
+backup-newer = This copy was made by a newer Patmos. Update Patmos and try again.
+backup-saving = Saving the copy…
+backup-reading = Reading the copy…
+backup-restored = Copy restored. The library from before is in { $folder }
+backup-save-title = Save a backup
+backup-restore-title = Restore a backup
+backup-filter = Patmos copy
+startup-restore-failed = The copy could not be restored. The library from before is in the before-restore folder, beside Patmos's data.

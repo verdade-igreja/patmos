@@ -1822,6 +1822,7 @@ mod tests {
                 | view::Topic::Sound
                 | view::Topic::Output
                 | view::Topic::Updates
+                | view::Topic::Backup
                 | view::Topic::Plugins
                 | view::Topic::Emet => RemoteBlock::None,
             };

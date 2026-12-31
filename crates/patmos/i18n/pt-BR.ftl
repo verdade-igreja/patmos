@@ -1446,3 +1446,25 @@ error-last-version = A música precisa de pelo menos uma versão.
 error-empty-label = Escreva o texto do item.
 error-bad-time = Escreva o horário assim: 19:30.
 error-encaixe = Escolha Preencher, Ajustar, Esticar ou Original.
+
+## Cópia de segurança
+floating-backup = Cópia de segurança
+backup-what = Um arquivo com as músicas, os roteiros e as mídias. Guarde-o em outro computador ou num pendrive.
+backup-without = Chaves de acesso e celulares pareados ficam de fora.
+backup-save = Salvar cópia…
+backup-restore = Restaurar…
+backup-restore-hint = Restaurar troca a biblioteca pela da cópia quando o Patmos abrir de novo. A de agora fica guardada ao lado.
+backup-last = Última cópia: { $when }
+backup-never = Nenhuma cópia foi feita ainda.
+backup-saved = Cópia salva em { $file }
+backup-ready = Cópia pronta. Feche o Patmos e abra de novo para usá-la.
+backup-live = Não dá para restaurar com algo no ar. Encerre antes.
+backup-damaged = Este arquivo não é uma cópia inteira do Patmos. Nada mudou.
+backup-newer = Esta cópia foi feita por um Patmos mais novo. Atualize o Patmos e tente de novo.
+backup-saving = Salvando a cópia…
+backup-reading = Lendo a cópia…
+backup-restored = Cópia restaurada. A biblioteca anterior está em { $folder }
+backup-save-title = Salvar cópia de segurança
+backup-restore-title = Restaurar cópia de segurança
+backup-filter = Cópia do Patmos
+startup-restore-failed = Não foi possível restaurar a cópia. A biblioteca anterior está na pasta before-restore, ao lado dos dados do Patmos.

@@ -44,6 +44,7 @@ pub(crate) enum Topic {
     Sound,
     Output,
     Updates,
+    Backup,
     Plugins,
     Emet,
 }
@@ -51,7 +52,7 @@ pub(crate) enum Topic {
 impl Topic {
     /// Every topic. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 19] = [
+    pub(crate) const ALL: [Self; 20] = [
         Self::Library,
         Self::Event(EventTab::New),
         Self::Event(EventTab::Open),
@@ -69,6 +70,7 @@ impl Topic {
         Self::Sound,
         Self::Output,
         Self::Updates,
+        Self::Backup,
         Self::Plugins,
         Self::Emet,
     ];
@@ -93,6 +95,7 @@ impl Topic {
             | Self::Sound
             | Self::Output
             | Self::Updates
+            | Self::Backup
             | Self::Plugins
             | Self::Emet => RemoteBlock::None,
         }
@@ -111,6 +114,7 @@ impl Topic {
             | Self::Sound
             | Self::Output
             | Self::Updates
+            | Self::Backup
             | Self::Plugins
             | Self::Emet
             | Self::Settings
@@ -133,6 +137,7 @@ impl Topic {
                 | Self::Sound
                 | Self::Output
                 | Self::Updates
+                | Self::Backup
                 | Self::Plugins
                 | Self::Emet
         )
@@ -157,6 +162,7 @@ impl Topic {
             Self::Sound => "floating-sound",
             Self::Output => "floating-output",
             Self::Updates => "floating-updates",
+            Self::Backup => "floating-backup",
             Self::Plugins => "floating-plugins",
             Self::Emet => "floating-emet",
         }
@@ -182,6 +188,7 @@ impl Topic {
             Self::Sound => "sound",
             Self::Output => "output",
             Self::Updates => "updates",
+            Self::Backup => "backup",
             Self::Plugins => "plugins",
             Self::Emet => "emet",
         }
@@ -206,6 +213,7 @@ impl Topic {
             "sound" => Self::Sound,
             "output" => Self::Output,
             "updates" => Self::Updates,
+            "backup" => Self::Backup,
             "plugins" => Self::Plugins,
             "emet" => Self::Emet,
             _ => return None,
@@ -834,6 +842,7 @@ mod tests {
             Topic::Sound,
             Topic::Output,
             Topic::Updates,
+            Topic::Backup,
             Topic::Plugins,
             Topic::Emet,
         ] {

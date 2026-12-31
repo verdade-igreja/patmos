@@ -9,6 +9,7 @@
 //! `patmos_core::timing::write` text: one row for the song (`item_id` NULL) and one for an item.
 
 mod announcement;
+mod backup;
 mod convert;
 mod error;
 mod generated;
@@ -22,6 +23,7 @@ mod template;
 mod timing;
 
 pub use announcement::Announcement;
+pub use backup::{BackupError, Progress, apply_pending_restore, stage_restore, write_backup};
 pub use error::LibraryError;
 pub use generated::{
     Recipe, STILL_HEIGHT, STILL_WIDTH, paint_png, paint_rgb, recipe_by_id, recipes, shown_name,
@@ -2567,6 +2569,11 @@ fn scope_label(scope: RemoteScope) -> &'static str {
         RemoteScope::Control => "control",
         RemoteScope::Read => "read",
     }
+}
+
+/// The `user_version` this build writes.
+fn schema_version() -> i64 {
+    MIGRATIONS.len() as i64
 }
 
 fn finish_open(

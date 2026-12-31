@@ -36,6 +36,7 @@ const STATES: &[&str] = &[
     "sound",
     "output",
     "updates",
+    "backup",
     "plugins",
     "plugins-off",
     "fundos-animados",
@@ -85,6 +86,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "sound" => sound(ui, &tr, base),
         "output" => output(ui, &tr, base),
         "updates" => updates(ui, &tr, base),
+        "backup" => backup(ui, &tr, base),
         "plugins" => plugins(ui, &tr, base, true),
         "plugins-off" => plugins(ui, &tr, base, false),
         "fundos-animados" => fundos_animados(ui, &tr, base),
@@ -1020,6 +1022,24 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         base,
         Busy::None,
         topic(view::Topic::Output),
+        Over {
+            settings: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
+fn backup(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let page = view::SettingsPage::Backup(view::BackupIn {
+        last: Some("27/12/2026 09:40".to_owned()),
+        note: Some(view::BackupNote::Ready),
+    });
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Backup),
         Over {
             settings: Some(page),
             ..Over::default()

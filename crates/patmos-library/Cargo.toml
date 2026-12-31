@@ -15,5 +15,6 @@ chrono.workspace = true
 unicode-normalization.workspace = true
 image.workspace = true
 heif-oxide = "0.4"
+zip = { version = "6", default-features = false, features = ["deflate"] }
 sha2.workspace = true
 tempfile.workspace = true

@@ -5,7 +5,7 @@
 
 use patmos_kit::Theme;
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -37,6 +37,8 @@ const SONG_LIMIT: usize = 50;
 const CONNECTED_SECS: i64 = 6;
 const PUBLISH_INTERVAL: Duration = Duration::from_millis(50);
 const QR_TARGET: usize = 280;
+/// How long the Celular page keeps saying who joined.
+const JOINED_SHOWN: Duration = Duration::from_secs(60);
 /// How often a phone's "last seen" is written to the library. The live count of phones
 /// comes from memory, so this only keeps the date shown after a restart.
 const TOUCH_EVERY_SECS: i64 = 5 * 60;
@@ -118,6 +120,8 @@ struct OperatorHost {
     songs: Mutex<Option<(Instant, Arc<patmos_library::SongIndex>)>>,
     /// How many times the song list was read from the library (for tests).
     song_reads: AtomicUsize,
+    /// The last phone that paired, and when.
+    joined: Mutex<Option<(String, Instant)>>,
 }
 
 impl OperatorHost {
@@ -130,6 +134,7 @@ impl OperatorHost {
             seen: Mutex::new(HashMap::new()),
             songs: Mutex::new(None),
             song_reads: AtomicUsize::new(0),
+            joined: Mutex::new(None),
         }
     }
 
@@ -272,7 +277,20 @@ impl OperatorHost {
             log::error!("remote pair was not stored: {err}");
             return Err(PairError::InvalidCode);
         }
+        *lock(&self.joined) = Some((name.to_owned(), Instant::now()));
         Ok(token)
+    }
+
+    fn code_live(&self, code: &str) -> bool {
+        lock(&self.pairing).is_live(code, unix_ms())
+    }
+
+    /// The phone that paired within [`JOINED_SHOWN`].
+    fn joined(&self, now: Instant) -> Option<String> {
+        lock(&self.joined)
+            .as_ref()
+            .filter(|(_, at)| now.saturating_duration_since(*at) < JOINED_SHOWN)
+            .map(|(name, _)| name.clone())
     }
 }
 
@@ -334,6 +352,8 @@ pub(in crate::app) struct RemoteDesk {
     port: u16,
     code: Option<String>,
     chosen_ip: Option<Ipv4Addr>,
+    /// "Não funcionou?" is open on the Celular page.
+    help: bool,
     qr_url: Option<String>,
     qr: Option<egui::TextureHandle>,
     paired: Vec<Remote>,
@@ -351,9 +371,7 @@ impl RemoteDesk {
     /// no private IPv4. The path stays inside the API; the file path is not in it.
     pub(in crate::app) fn obs_media_url(&self, id: MediaId) -> Option<String> {
         let token = self.obs_token.as_deref()?;
-        let ip = self
-            .chosen_ip
-            .or_else(|| lan_candidates().into_iter().next())?;
+        let ip = shown_address(self.chosen_ip, default_route_ip(), &lan_candidates())?;
         Some(format!(
             "http://{ip}:{port}/api/v1/media/{media}/file?t={token}",
             port = self.port,
@@ -378,6 +396,7 @@ impl RemoteDesk {
             port: DEFAULT_PORT,
             code: None,
             chosen_ip: None,
+            help: false,
             qr_url: None,
             qr: None,
             paired: Vec::new(),
@@ -499,9 +518,28 @@ fn is_lan_ipv4(ip: Ipv4Addr) -> bool {
     }
 }
 
-fn shown_address(chosen: Option<Ipv4Addr>, candidates: &[Ipv4Addr]) -> Option<Ipv4Addr> {
+/// The address this computer would use to reach the internet, which is the one of the
+/// default route. Connecting a UDP socket picks the route and sends nothing.
+fn default_route_ip() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 80)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) => Some(ip),
+        IpAddr::V6(_) => None,
+    }
+}
+
+/// The address Patmos offers: the one the operator chose, else the default route's, else the
+/// first. Only an address of this network counts.
+fn shown_address(
+    chosen: Option<Ipv4Addr>,
+    route: Option<Ipv4Addr>,
+    candidates: &[Ipv4Addr],
+) -> Option<Ipv4Addr> {
+    let listed = |ip: &Ipv4Addr| candidates.contains(ip);
     chosen
-        .filter(|ip| candidates.contains(ip))
+        .filter(listed)
+        .or_else(|| route.filter(listed))
         .or_else(|| candidates.first().copied())
 }
 
@@ -598,7 +636,7 @@ fn host_ok(name: &str) -> bool {
 }
 
 /// `dark` is the colour of the dark modules; the quiet zone and light modules stay white.
-fn qr_image(url: &str, dark: egui::Color32) -> Option<egui::ColorImage> {
+pub(in crate::app) fn qr_image(url: &str, dark: egui::Color32) -> Option<egui::ColorImage> {
     let code = QrCode::new(url.as_bytes()).ok()?;
     let modules = code.width();
     let quiet = 4;
@@ -752,6 +790,8 @@ impl PatmosApp {
         self.remote.code = None;
         self.remote.qr = None;
         self.remote.qr_url = None;
+        self.remote.help = false;
+        *lock(&self.remote.host.joined) = None;
         self.write_setting(SETTING_ENABLED, "0");
     }
 
@@ -1295,8 +1335,18 @@ impl PatmosApp {
         let seen = self.connected_count();
         let on = self.remote.enabled;
         let candidates = lan_candidates();
-        let address = shown_address(self.remote.chosen_ip, &candidates);
+        let address = shown_address(self.remote.chosen_ip, default_route_ip(), &candidates);
         let port = self.remote.port;
+        // A code pairs one phone and lasts a few minutes: the page always shows a live one.
+        if on
+            && !self
+                .remote
+                .code
+                .as_deref()
+                .is_some_and(|code| self.remote.host.code_live(code))
+        {
+            self.replace_remote_code();
+        }
         let pairing_url = match (on, address, self.remote.code.clone()) {
             (true, Some(ip), Some(code)) => Some(remote_url(ip, port, &code)),
             _ => None,
@@ -1312,22 +1362,31 @@ impl PatmosApp {
             qr: self.remote.qr.clone(),
             addresses: candidates.iter().map(ToString::to_string).collect(),
             chosen: address.and_then(|ip| candidates.iter().position(|other| *other == ip)),
-            no_address: candidates.is_empty().then(|| {
-                self.tr
-                    .t_args("remote-no-lan", &[("port", port.to_string())])
-            }),
+            no_address: candidates
+                .is_empty()
+                .then(|| self.tr.t("remote-no-network")),
+            help: self.remote.help,
+            joined: self
+                .remote
+                .host
+                .joined(Instant::now())
+                .map(|name| self.tr.t_args("remote-joined", &[("name", name)])),
             paired: self
                 .remote
                 .paired
                 .iter()
-                .map(|remote| view::PairedPhone {
-                    id: remote.id.0,
-                    name: remote.name.clone(),
-                    seen: last_seen_text(
-                        &self.tr,
-                        remote.last_seen.max(self.remote.host.last_seen(remote.id)),
-                        now,
-                    ),
+                .map(|remote| {
+                    let seen = self.remote.host.last_seen(remote.id);
+                    let connected = seen.is_some_and(|at| now.saturating_sub(at) <= CONNECTED_SECS);
+                    view::PairedPhone {
+                        id: remote.id.0,
+                        name: remote.name.clone(),
+                        seen: if connected {
+                            self.tr.t("remote-connected")
+                        } else {
+                            last_seen_text(&self.tr, remote.last_seen.max(seen), now)
+                        },
+                    }
                 })
                 .collect(),
         }
@@ -1353,7 +1412,7 @@ impl PatmosApp {
             return links;
         };
         let candidates = lan_candidates();
-        let address = shown_address(self.remote.chosen_ip, &candidates);
+        let address = shown_address(self.remote.chosen_ip, default_route_ip(), &candidates);
         let pages = obs_link_urls(
             computer_name().as_deref(),
             address,
@@ -1386,7 +1445,7 @@ impl PatmosApp {
         match intent {
             Intent::PhoneSwitch(true) | Intent::ObsRemoteOn => self.turn_remote_on(ctx),
             Intent::PhoneSwitch(false) => self.turn_remote_off(),
-            Intent::PhoneNewCode => self.replace_remote_code(),
+            Intent::PhoneHelp => self.remote.help = !self.remote.help,
             Intent::PhoneAddress(index) => {
                 self.remote.chosen_ip = lan_candidates().get(*index).copied();
             }
@@ -1413,7 +1472,7 @@ mod tests {
 
     use super::{
         OperatorHost, PUBLISH_INTERVAL, classify_block, is_lan_ipv4, lan_ipv4s, publish_delay,
-        qr_image, remote_url, shown_address, view,
+        qr_image, remote_url, shown_address, unix_ms, view,
     };
 
     fn host() -> (std::sync::Arc<std::sync::Mutex<Library>>, OperatorHost) {
@@ -1473,15 +1532,6 @@ mod tests {
             ]
         );
         assert_eq!(
-            shown_address(Some(Ipv4Addr::new(10, 0, 0, 5)), &ips),
-            Some(Ipv4Addr::new(10, 0, 0, 5))
-        );
-        assert_eq!(
-            shown_address(Some(Ipv4Addr::new(1, 2, 3, 4)), &ips),
-            Some(Ipv4Addr::new(192, 168, 1, 20))
-        );
-        assert_eq!(shown_address(None, &[]), None);
-        assert_eq!(
             remote_url(Ipv4Addr::new(192, 168, 1, 20), 7171, "ABCD2345"),
             "http://192.168.1.20:7171/?pair=ABCD2345"
         );
@@ -1528,6 +1578,37 @@ mod tests {
             ]
         );
         assert!(super::obs_link_urls(None, None, 7171, "ef").is_empty());
+    }
+
+    #[test]
+    fn the_address_shown_is_the_chosen_one_then_the_default_routes_then_the_first() {
+        let first = Ipv4Addr::new(192, 168, 1, 20);
+        let route = Ipv4Addr::new(10, 0, 0, 5);
+        let other = Ipv4Addr::new(172, 16, 5, 5);
+        let several = [first, route, other];
+        let away = Some(Ipv4Addr::new(8, 8, 8, 8));
+        assert_eq!(shown_address(None, Some(route), &several), Some(route));
+        assert_eq!(
+            shown_address(Some(other), Some(route), &several),
+            Some(other)
+        );
+        assert_eq!(shown_address(away, away, &several), Some(first));
+        assert_eq!(shown_address(None, None, &several), Some(first));
+        assert_eq!(shown_address(None, Some(route), &[first]), Some(first));
+        assert_eq!(shown_address(None, Some(route), &[]), None);
+    }
+
+    #[test]
+    fn a_pairing_says_who_joined_for_a_minute() {
+        let (_library, host) = host();
+        let code = host.issue_code();
+        assert!(host.code_live(&code));
+        host.pair_at(&code, "Celular do louvor", unix_ms())
+            .expect("pairs");
+        assert!(!host.code_live(&code), "a code pairs one phone");
+        let now = Instant::now();
+        assert_eq!(host.joined(now).as_deref(), Some("Celular do louvor"));
+        assert_eq!(host.joined(now + super::JOINED_SHOWN), None);
     }
 
     #[test]
@@ -1893,7 +1974,8 @@ mod macos_tests {
         let ctx = egui::Context::default();
         let mut app = settings_app();
         app.remote.enabled = true;
-        app.remote.code = Some("482913".to_owned());
+        let code = app.remote.host.issue_code();
+        app.remote.code = Some(code.clone());
         app.remote.obs_token = Some("tok-secret-77".to_owned());
         let phone = app.phone_page(&ctx);
         let links = app.obs_links_page();
@@ -1912,13 +1994,13 @@ mod macos_tests {
         ];
         for line in [&phone.status, &obs_status].into_iter().chain(&menu) {
             assert!(
-                !line.contains("482913") && !line.contains("tok-secret-77"),
+                !line.contains(&code) && !line.contains("tok-secret-77"),
                 "{line}"
             );
         }
         // The page itself still offers the pairing address and the browser links (K2, K3).
         if let Some(url) = &phone.pairing_url {
-            assert!(url.contains("482913"));
+            assert!(url.contains(&code));
         }
         for page in &links.pages {
             assert!(page.urls.iter().all(|url| url.contains("tok-secret-77")));

@@ -128,7 +128,7 @@ const PAGES: [(PageName, &str, &str, Icon); 14] = [
 /// first of these that the page has now).
 type Setting = (&'static str, &'static str, PageName, &'static [Control]);
 
-const SETTINGS: [Setting; 26] = [
+const SETTINGS: [Setting; 25] = [
     (
         "settings-church-screen",
         "find-words-screen",
@@ -190,16 +190,10 @@ const SETTINGS: [Setting; 26] = [
         &[Control::PhoneSwitch],
     ),
     (
-        "remote-new-code",
-        "find-words-code",
-        PageName::Phone,
-        &[Control::PhoneNewCode, Control::PhoneSwitch],
-    ),
-    (
-        "remote-addresses",
+        "remote-help",
         "find-words-address",
         PageName::Phone,
-        &[Control::PhoneAddress, Control::PhoneSwitch],
+        &[Control::PhoneHelp, Control::PhoneSwitch],
     ),
     (
         "remote-paired",

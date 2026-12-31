@@ -3293,7 +3293,7 @@ mod tests {
             ..Marks::default()
         };
         let labels = settings_labels(&tr, both);
-        assert_eq!(labels[0], "Celular · ligado, 2 vistos");
+        assert_eq!(labels[0], "Celular · ligado, conectados: 2");
         assert_eq!(labels[1], "OBS · sem conexão");
         assert_eq!(labels[2], "Som", "the other entries keep their names");
         assert!(

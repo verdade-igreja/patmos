@@ -42,7 +42,7 @@ mod projector;
 mod ready;
 mod recording;
 mod remote;
-mod remote_panel;
+pub(in crate::app) mod remote_panel;
 mod right_column;
 mod run_column;
 mod run_setup;

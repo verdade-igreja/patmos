@@ -26,7 +26,9 @@ const TITLE_H: f32 = 18.0;
 /// Gap under a group, before the next caption.
 const GROUP_GAP: f32 = space::MD;
 
-const QR_SIZE: f32 = 176.0;
+const QR_SIZE: f32 = 232.0;
+/// "Desconectar" and "Disconnect".
+const DISCONNECT_W: f32 = 112.0;
 /// A drawn screen, at most this wide.
 const SCREEN_MAX_W: f32 = 190.0;
 /// Gap between two screens.
@@ -90,6 +92,10 @@ pub(crate) struct PhoneIn {
     pub chosen: Option<usize>,
     /// Said instead of the address list when the machine has no private IPv4.
     pub no_address: Option<String>,
+    /// "Não funcionou?" is open.
+    pub help: bool,
+    /// "Celular do louvor entrou.", for a while after a pairing.
+    pub joined: Option<String>,
     pub paired: Vec<PairedPhone>,
 }
 
@@ -241,7 +247,8 @@ pub(crate) enum Intent {
     UpdatesOpenPage,
     UpdatesCheckOnOpen(bool),
     PhoneSwitch(bool),
-    PhoneNewCode,
+    /// Opens or closes "Não funcionou?".
+    PhoneHelp,
     PhoneAddress(usize),
     PhoneRevoke(i64),
     ObsSwitch(bool),
@@ -388,7 +395,7 @@ pub(crate) enum Control {
     UpdatesOpenPage,
     UpdatesCheckOnOpen,
     PhoneSwitch,
-    PhoneNewCode,
+    PhoneHelp,
     PhoneAddress,
     PhoneRevoke(usize),
     /// The heading over the phones.
@@ -498,7 +505,7 @@ pub(crate) struct Out {
     pub controls: Vec<(Control, Rect)>,
 }
 
-/// "Remoto desligado", or "Remoto ligado · 2 celulares" with the phones seen in the last 6 s.
+/// "Desligado", or "Ligado" with the number of phones connected (seen in the last 6 s).
 pub(crate) fn phone_status(tr: &Tr, on: bool, seen: usize) -> String {
     if !on {
         return tr.t("settings-phone-off");
@@ -1307,69 +1314,142 @@ impl Form<'_> {
             .map(|patmos_kit::ChoiceIntent::Choose(index)| index)
     }
 
+    /// Three steps: the switch, the code for the camera, then the phones.
     fn phone(&mut self, page: &PhoneIn) {
-        self.card(|form| {
-            let label = form.tr.t("remote");
-            if form.switch(Control::PhoneSwitch, &label, page.on) {
-                form.out.intents.push(Intent::PhoneSwitch(!page.on));
-            }
-            form.card_rule();
-            form.note(&page.status, tone_color(&form.ui.theme(), Tone::Neutral));
-            if page.on
-                && let Some(url) = &page.pairing_url
-            {
-                form.card_rule();
-                form.selectable(url);
-                if let Some(texture) = &page.qr {
-                    let side = form.metrics.px(QR_SIZE);
-                    form.ui.add(
-                        egui::Image::from_texture(texture).fit_to_exact_size(Vec2::splat(side)),
-                    );
+        self.two_columns(
+            |form| form.card(|form| form.phone_connect(page)),
+            |form| {
+                form.phone_list(page);
+                if page.on {
+                    form.phone_help(page);
                 }
-                let label = form.tr.t("remote-new-code");
-                form.press(Control::PhoneNewCode, &label, Intent::PhoneNewCode);
-            }
-        });
-        if page.on {
-            let heading = self.tr.t("remote-addresses");
-            self.heading(&heading);
-            self.card(|form| {
-                if let Some(message) = &page.no_address {
-                    form.note(message, form.ui.theme().text.muted);
-                } else {
-                    let labels: Vec<&str> = page.addresses.iter().map(String::as_str).collect();
-                    if let Some(index) = form.pick(Control::PhoneAddress, &labels, page.chosen, 1) {
-                        form.out.intents.push(Intent::PhoneAddress(index));
-                    }
-                }
-            });
+            },
+        );
+    }
+
+    fn phone_connect(&mut self, page: &PhoneIn) {
+        let label = self.tr.t("remote");
+        if self.switch(Control::PhoneSwitch, &label, page.on) {
+            self.out.intents.push(Intent::PhoneSwitch(!page.on));
         }
+        self.card_rule();
+        self.note(&page.status, tone_color(&self.ui.theme(), Tone::Neutral));
+        if !page.on {
+            return;
+        }
+        if let Some(message) = &page.no_address {
+            self.note(message, self.ui.theme().black_text);
+            return;
+        }
+        let side = self.metrics.px(QR_SIZE);
+        let (square, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), side),
+            egui::Sense::hover(),
+        );
+        if let Some(texture) = &page.qr {
+            let at = Rect::from_center_size(square.center(), Vec2::splat(side));
+            egui::Image::from_texture(texture).paint_at(self.ui, at);
+        }
+        let aim = self.tr.t("remote-aim");
+        self.note(&aim, self.ui.theme().text.primary);
+    }
+
+    fn phone_list(&mut self, page: &PhoneIn) {
         let heading = self.tr.t("remote-paired");
         let paired = self.heading(&heading);
         self.record(Control::PhonePaired, paired);
         self.card(|form| {
+            // Its line is kept, so a pairing moves no row.
+            let (line, _) = form.ui.allocate_exact_size(
+                Vec2::new(form.ui.available_width(), form.metrics.px(size::HELP_H)),
+                egui::Sense::hover(),
+            );
+            if let Some(joined) = &page.joined {
+                patmos_kit::paint_text(
+                    form.ui,
+                    line,
+                    joined,
+                    form.metrics.font(TextRole::Small),
+                    form.ui.theme().accent.light,
+                    Align2::LEFT_CENTER,
+                );
+            }
             if page.paired.is_empty() {
                 let none = form.tr.t("remote-none");
                 form.note(&none, form.ui.theme().text.muted);
             }
-            let revoke = form.tr.t("remote-revoke");
             for (index, phone) in page.paired.iter().enumerate() {
-                if index > 0 {
-                    form.card_rule();
+                form.card_rule();
+                form.phone_row(index, phone);
+            }
+        });
+    }
+
+    /// "Celular do louvor · conectado", with "Desconectar" at the right.
+    fn phone_row(&mut self, index: usize, phone: &PairedPhone) {
+        let metrics = self.metrics;
+        let (row, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), metrics.px(size::CONTROL)),
+            egui::Sense::hover(),
+        );
+        let width = metrics.px(DISCONNECT_W).min(row.width());
+        let at = Rect::from_min_max(Pos2::new(row.right() - width, row.top()), row.max);
+        let label = self.tr.t("remote-revoke");
+        let mut child = self.ui.new_child(egui::UiBuilder::new().max_rect(at));
+        let response = patmos_kit::Button::new(&label)
+            .purpose(Purpose::Plain)
+            .width(patmos_kit::Width::Fixed(DISCONNECT_W))
+            .show(&mut child, metrics, ("phone-disconnect", phone.id));
+        self.record(Control::PhoneRevoke(index), response.rect);
+        if response.intent.is_some() {
+            self.out.intents.push(Intent::PhoneRevoke(phone.id));
+        }
+        let text = Rect::from_min_max(
+            row.min,
+            Pos2::new(at.left() - metrics.space(space::SM), row.bottom()),
+        );
+        let font = metrics.font(TextRole::Body);
+        let line = format!("{} · {}", phone.name, phone.seen);
+        let line = patmos_kit::ellipsize(self.ui, &line, font.clone(), text.width());
+        patmos_kit::paint_text(
+            self.ui,
+            text,
+            &line,
+            font,
+            self.ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+    }
+
+    /// What to try when the camera does not get there: another address, or typing it.
+    fn phone_help(&mut self, page: &PhoneIn) {
+        let label = self.tr.t("remote-help");
+        let response = patmos_kit::Button::new(&label)
+            .on(page.help)
+            .width(patmos_kit::Width::Fixed(patmos_kit::BUTTON_W))
+            .show(self.ui, self.metrics, Control::PhoneHelp);
+        self.record(Control::PhoneHelp, response.rect);
+        if response.intent.is_some() {
+            self.out.intents.push(Intent::PhoneHelp);
+        }
+        if !page.help {
+            return;
+        }
+        self.card(|form| {
+            let guests = form.tr.t("remote-help-wifi");
+            form.note(&guests, form.ui.theme().text.muted);
+            if let Some(url) = &page.pairing_url {
+                let typed = form.tr.t("remote-help-type");
+                form.note(&typed, form.ui.theme().text.muted);
+                form.selectable(url);
+            }
+            if page.addresses.len() > 1 {
+                let other = form.tr.t("remote-help-other");
+                form.note(&other, form.ui.theme().text.muted);
+                let labels: Vec<&str> = page.addresses.iter().map(String::as_str).collect();
+                if let Some(index) = form.pick(Control::PhoneAddress, &labels, page.chosen, 2) {
+                    form.out.intents.push(Intent::PhoneAddress(index));
                 }
-                form.ui.label(
-                    egui::RichText::new(&phone.name)
-                        .font(form.metrics.font(TextRole::Body))
-                        .color(form.ui.theme().text.primary),
-                );
-                form.note(&phone.seen, form.ui.theme().text.muted);
-                form.press_with(
-                    Control::PhoneRevoke(index),
-                    &revoke,
-                    Intent::PhoneRevoke(phone.id),
-                    patmos_kit::Button::new(&revoke).purpose(Purpose::Delete),
-                    patmos_kit::BUTTON_W,
-                );
             }
         });
     }
@@ -2218,6 +2298,8 @@ mod tests {
             addresses: vec!["192.168.0.5".to_owned(), "10.0.0.7".to_owned()],
             chosen: Some(0),
             no_address: None,
+            help: on,
+            joined: None,
             paired: vec![PairedPhone {
                 id: 7,
                 name: "Celular da Ana".to_owned(),
@@ -2286,7 +2368,7 @@ mod tests {
         let on = controls_of(&phone(true));
         for control in [
             Control::PhoneSwitch,
-            Control::PhoneNewCode,
+            Control::PhoneHelp,
             Control::PhoneAddress,
             Control::PhoneRevoke(0),
         ] {
@@ -2297,11 +2379,11 @@ mod tests {
             [Intent::PhoneSwitch(false)]
         );
         assert_eq!(
-            click(&phone(true), center(Control::PhoneNewCode)),
-            [Intent::PhoneNewCode]
+            click(&phone(true), center(Control::PhoneHelp)),
+            [Intent::PhoneHelp]
         );
         assert_eq!(
-            click(&phone(true), cell(Control::PhoneAddress, 1, 1)),
+            click(&phone(true), cell(Control::PhoneAddress, 2, 1)),
             [Intent::PhoneAddress(1)]
         );
         assert_eq!(
@@ -2312,7 +2394,7 @@ mod tests {
         let off = controls_of(&phone(false));
         assert!(off.contains(&Control::PhoneSwitch));
         assert!(
-            !off.contains(&Control::PhoneNewCode) && !off.contains(&Control::PhoneAddress),
+            !off.contains(&Control::PhoneHelp) && !off.contains(&Control::PhoneAddress),
             "the code and the addresses show only while the remote is on: {off:?}"
         );
         assert_eq!(
@@ -3798,9 +3880,9 @@ mod tests {
     #[test]
     fn statuses_are_sentences_without_codes_or_tokens() {
         let tr = tr();
-        assert_eq!(phone_status(&tr, false, 3), "Remoto desligado");
+        assert_eq!(phone_status(&tr, false, 3), "Desligado");
         let on = phone_status(&tr, true, 2);
-        assert!(on.contains('2') && on.starts_with("Remoto ligado"), "{on}");
+        assert!(on.contains('2') && on.starts_with("Ligado"), "{on}");
         assert_eq!(
             tone_color(&patmos_kit::Theme::patmos(), Tone::Warning),
             patmos_kit::Theme::patmos().black_text,

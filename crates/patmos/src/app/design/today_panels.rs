@@ -853,19 +853,26 @@ fn phone(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     } else {
         "Celular do louvor".to_owned()
     };
-    // The pairing QR is a texture the remote builds. None leaves that square out.
+    let url = "http://192.168.0.15:7171/?pair=482913";
+    let qr = crate::app::remote_panel::qr_image(url, patmos_kit::Theme::of(ui.ctx()).surface.bg)
+        .map(|image| {
+            ui.ctx()
+                .load_texture("design-qr", image, egui::TextureOptions::NEAREST)
+        });
     let page = view::SettingsPage::Phone(view::PhoneIn {
         on: true,
         status: view::phone_status(tr, true, 1),
-        pairing_url: Some("http://192.168.0.15:7171/?pair=482913".to_owned()),
-        qr: None,
+        pairing_url: Some(url.to_owned()),
+        qr,
         addresses: vec!["192.168.0.15".to_owned(), "10.0.0.8".to_owned()],
         chosen: Some(0),
         no_address: None,
+        help: false,
+        joined: Some(tr.t_args("remote-joined", &[("name", name.clone())])),
         paired: vec![view::PairedPhone {
             id: 3,
             name,
-            seen: tr.t_args("remote-seen-seconds", &[("n", "4".to_owned())]),
+            seen: tr.t("remote-connected"),
         }],
     });
     paint(

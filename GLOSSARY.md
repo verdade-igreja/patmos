@@ -53,7 +53,8 @@ the output. With it off, a single click puts a slide on the output.
 _Avoid_: Rehearsal mode, safe mode
 
 **Background**:
-The image or video shown behind the text of a slide on the output.
+The image or video shown behind the text of a slide on the output. It lasts only while Patmos is
+open: no choice of background, a modelo's included, is there the next time.
 _Avoid_: Backdrop (that is the name of a separate project), wallpaper
 
 **Background override**:

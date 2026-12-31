@@ -40,6 +40,7 @@ const LIST_ROW_H: f32 =
     space::SM + TextRole::Body.size() + space::XS + TextRole::Small.size() + space::SM;
 const IMPORT_W: f32 = 132.0;
 const ORDER_W: f32 = 176.0;
+const LIST_PICTURE_W: f32 = 64.0;
 const TARGET_W: f32 = 260.0;
 const MAIN_W: f32 = 260.0;
 const PLAIN_W: f32 = 220.0;
@@ -160,6 +161,8 @@ pub(crate) struct State<'a> {
     pub filter: usize,
     /// The wall of "Tudo" stands by name, not by the last use.
     pub by_name: bool,
+    /// "Tudo" is a list, not a wall of tiles.
+    pub as_list: bool,
     /// The name of a new collection while it is typed.
     pub naming: Option<&'a str>,
     /// How many items "Adicionar" would add.
@@ -236,6 +239,8 @@ pub(crate) enum Intent {
     Filter(usize),
     /// The wall's order: by name, or by the last use.
     ByName(bool),
+    /// The wall as a list, or as tiles.
+    AsList(bool),
     /// A collection chip; `None` is "Toda a mídia".
     Collection(Option<usize>),
     /// "+ Nova coleção": the name field opens in its place.
@@ -280,6 +285,8 @@ pub(crate) enum Control {
     /// "Usados há pouco ▾" at the end of the kinds line, and its two entries.
     Order,
     OrderEntry(bool),
+    /// The two view buttons: tiles (`false`) and list.
+    View(bool),
     Chip(usize),
     /// The "⋯" of a collection.
     CollectionMenu(usize),
@@ -629,9 +636,17 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     let line = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL)));
     // Only the wall has an order to choose; the words keep their places either way.
     let words = if state.kind == Library::All {
-        let order = Rect::from_min_max(
-            Pos2::new(line.right() - m.px(ORDER_W), line.top()),
-            line.max,
+        let side = Vec2::splat(line.height());
+        let list = Rect::from_min_size(Pos2::new(line.right() - side.x, line.top()), side);
+        let tiles = list.translate(Vec2::new(-side.x - m.space(space::XS), 0.0));
+        view_button(ui, tiles, m, tr, state, false, out);
+        view_button(ui, list, m, tr, state, true, out);
+        let order = Rect::from_min_size(
+            Pos2::new(
+                tiles.left() - m.space(space::SM) - m.px(ORDER_W),
+                line.top(),
+            ),
+            Vec2::new(m.px(ORDER_W), line.height()),
         );
         order_menu(ui, order, m, tr, state, out);
         line.with_max_x(order.left() - m.space(space::SM))
@@ -651,12 +666,45 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         return;
     }
     match state.kind {
-        Library::All if state.rows.len() == 0 => rows(ui, rest, m, tr, state, &[], out),
+        Library::All if state.rows.len() == 0 || state.as_list => {
+            rows(ui, rest, m, tr, state, &[], out)
+        }
         Library::All => wall::wall(ui, rest, m, tr, state, out),
         Library::Songs | Library::Slides => list_and_preview(ui, rest, m, tr, state, out),
         Library::Media => media(ui, rest, m, tr, state, out),
         Library::Announcements => announcements_body(ui, rest, m, tr, state, out),
     }
+}
+
+/// One of the two view buttons, lit when it is the view shown.
+fn view_button(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    as_list: bool,
+    out: &mut Out,
+) {
+    let (icon, key) = if as_list {
+        (Icon::Rows, "lib-view-list")
+    } else {
+        (Icon::SquaresFour, "lib-view-tiles")
+    };
+    let tip = tr.t(key);
+    let salt = ("library-view", as_list);
+    let mut child = place(ui, rect, salt);
+    if IconButton::new(icon, &tip)
+        .variant(Variant::Ghost)
+        .on(state.as_list == as_list)
+        .show(&mut child, m, salt)
+        .intent
+        .is_some()
+        && state.as_list != as_list
+    {
+        out.intents.push(Intent::AsList(as_list));
+    }
+    out.controls.push((Control::View(as_list), rect));
 }
 
 /// "Usados há pouco ▾" or "Por nome ▾", and its menu.
@@ -982,7 +1030,12 @@ fn rows(
         |ui| {
             let gap = m.space(space::SM);
             let width = ui.available_width();
-            let columns = list_columns(width, m);
+            // The list of "Tudo" is one column: it mixes every kind.
+            let columns = if state.kind == Library::All {
+                1
+            } else {
+                list_columns(width, m)
+            };
             let column_w = (width - gap * (columns as f32 - 1.0)) / columns as f32;
             let row_h = m.px(LIST_ROW_H);
             across = columns;
@@ -1039,7 +1092,11 @@ fn rows(
                         m,
                         tr,
                         state,
-                        state.kind,
+                        if state.kind == Library::All {
+                            row.kind
+                        } else {
+                            state.kind
+                        },
                         (index, columns),
                         row,
                         &mut intents,
@@ -1288,7 +1345,8 @@ fn paint_row(
     if fill != egui::Color32::TRANSPARENT {
         ui.painter().rect_filled(rect, corner, fill);
     }
-    if row.on {
+    // In "Tudo" the fill alone says which is chosen.
+    if row.on && state.kind != Library::All {
         ui.painter().rect_stroke(
             rect,
             corner,
@@ -1299,7 +1357,26 @@ fn paint_row(
     focus_ring(ui, rect, m, m.radius(radius::MD), &response);
     let pad = m.space(space::MD);
     let mut left = rect.left() + pad;
-    if let Some(swatch) = row.swatch {
+    if state.kind == Library::All {
+        // One width for every kind, so the names line up: the file, or the sign of its kind.
+        let w = m.px(LIST_PICTURE_W);
+        let h = rect.height() - 2.0 * m.space(space::XS);
+        let at = Rect::from_min_size(Pos2::new(left, rect.center().y - h * 0.5), Vec2::new(w, h));
+        ui.painter().rect_filled(at, corner, egui::Color32::BLACK);
+        if let Some(swatch) = row.swatch {
+            let (w, h) = patmos_core::thumbnail_size(h, row.pixels, w);
+            paint_swatch(
+                ui,
+                Rect::from_center_size(at.center(), Vec2::new(w, h)),
+                swatch,
+                m,
+            );
+        } else {
+            let icon = Rect::from_center_size(at.center(), Vec2::splat(m.px(size::ICON)));
+            paint_icon(ui, icon, wall::sign(row), m, theme.text.soft);
+        }
+        left = at.right() + pad;
+    } else if let Some(swatch) = row.swatch {
         let h = rect.height() - 2.0 * m.space(space::SM);
         let (w, h) = patmos_core::thumbnail_size(h, row.pixels, h * 2.0);
         let thumb =
@@ -1433,8 +1510,16 @@ fn paint_row(
             Align2::LEFT_CENTER,
         );
     }
-    press(&response, state.kind, (row.key, row.on), intents);
-    menu(&response, m, tr, state, kind, row, intents);
+    if state.kind == Library::All {
+        // A row of "Tudo" says its kind.
+        let mut asked = Vec::new();
+        press(&response, kind, (row.key, row.on), &mut asked);
+        menu(&response, m, tr, state, kind, row, &mut asked);
+        intents.extend(asked.into_iter().map(|intent| wall::of(kind, intent)));
+    } else {
+        press(&response, state.kind, (row.key, row.on), intents);
+        menu(&response, m, tr, state, kind, row, intents);
+    }
 }
 
 /// Mídia: "Importar…"; the collection chips; the grid of tiles.
@@ -2253,6 +2338,7 @@ mod tests {
             collection: None,
             filter: 0,
             by_name: false,
+            as_list: false,
             naming: None,
             marked: 0,
             locked: false,
@@ -2782,6 +2868,25 @@ mod tests {
         for control in [Control::Row(0), Control::Row(1)] {
             assert_eq!(rect_of(&page, control), rect_of(&quiet, control));
         }
+    }
+
+    #[test]
+    fn the_view_buttons_ask_for_the_list_and_a_row_of_it_says_its_kind() {
+        let targets = ["Louvor".to_owned()];
+        let mut media = row(3, "ceia-mesa.jpg", false);
+        media.kind = Library::Media;
+        let rows = [row(7, "Ceia do Rei", true), media];
+        let mut page = state(Library::All, &rows, &targets);
+        assert_eq!(click(&page, Control::View(true)), [Intent::AsList(true)]);
+        assert_eq!(click(&page, Control::View(false)), [], "already tiles");
+        page.as_list = true;
+        assert_eq!(
+            click(&page, Control::Row(1)),
+            [Intent::Of(Library::Media, Box::new(Intent::Click(3)))]
+        );
+        let first = rect_of(&page, Control::Row(0));
+        let second = rect_of(&page, Control::Row(1));
+        assert!(second.top() > first.bottom(), "one column");
     }
 
     #[test]

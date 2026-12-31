@@ -33,6 +33,7 @@ const KEY_LYRIC_FADE: &str = "ui_lyric_fade_ms";
 const KEY_LYRIC_SMOOTH: &str = "ui_lyric_smooth";
 const KEY_SIZE: &str = "ui_size";
 const KEY_RESUME_LIVE: &str = "ui_resume_live";
+const KEY_LIBRARY_LIST: &str = "ui_library_list";
 const KEY_OPENED: &str = "opened_last";
 const KEY_NEW_SONG_LINES: &str = "new_song_lines";
 const KEY_START: &str = "ui_start";
@@ -156,6 +157,8 @@ pub(crate) struct UiState {
     pub size: SizeChoice,
     /// A start puts back on the output what was live at close. Off: the output starts empty.
     pub resume_live: bool,
+    /// The library's "Tudo" is a list, not a wall of tiles.
+    pub library_list: bool,
     pub start: Start,
     /// What was opened last, the newest first.
     pub opened: Vec<super::find_any::Opened>,
@@ -201,6 +204,7 @@ impl UiState {
             lyric_smooth: true,
             size: SizeChoice::Auto,
             resume_live: false,
+            library_list: false,
             start: Start::Unknown,
             opened: Vec::new(),
             new_song_lines: patmos_core::DEFAULT_MAX_LINES,
@@ -226,6 +230,7 @@ impl UiState {
         out.push((KEY_LYRIC_SMOOTH, bit(self.lyric_smooth)));
         out.push((KEY_SIZE, json(&self.size)));
         out.push((KEY_RESUME_LIVE, bit(self.resume_live)));
+        out.push((KEY_LIBRARY_LIST, bit(self.library_list)));
         out.push((KEY_START, json(&self.start)));
         out.push((KEY_OPENED, json(&self.opened)));
         out.push((KEY_NEW_SONG_LINES, json(&self.new_song_lines)));
@@ -336,6 +341,8 @@ impl UiStore {
             .unwrap_or(defaults.new_song_lines),
             resume_live: read(library, &mut bad, KEY_RESUME_LIVE, decode_bit)
                 .unwrap_or(defaults.resume_live),
+            library_list: read(library, &mut bad, KEY_LIBRARY_LIST, decode_bit)
+                .unwrap_or(defaults.library_list),
             one_section: read(library, &mut bad, KEY_ONE_SECTION, decode_bit)
                 .unwrap_or(defaults.one_section),
         };
@@ -510,6 +517,7 @@ mod tests {
             lyric_smooth: false,
             size: SizeChoice::P125,
             resume_live: true,
+            library_list: true,
             start: Start::Seen,
             opened: vec![
                 super::super::find_any::Opened::Song(4),

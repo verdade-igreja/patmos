@@ -198,7 +198,7 @@ fn tile(
 }
 
 /// A row of "Tudo" says its kind; "Adicionar" is of what is chosen.
-fn of(kind: Library, intent: Intent) -> Intent {
+pub(super) fn of(kind: Library, intent: Intent) -> Intent {
     match intent {
         Intent::Add => Intent::Add,
         intent => Intent::Of(kind, Box::new(intent)),
@@ -345,13 +345,19 @@ fn caption(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, row: &Row<'_>) {
         theme.text.soft
     };
     // On the wall only a video says anything under its name: how long it is, or that it is one.
-    let what = match row.kind {
-        Library::Media if !row.detail.is_empty() => Icon::FilmStrip,
-        Library::Announcements => Icon::Megaphone,
-        kind => kind_icon(kind),
-    };
+    let what = sign(row);
     paint_icon(ui, icon, what, m, ink);
     let small = m.font(TextRole::Small);
     let text = patmos_kit::ellipsize(ui, &text, small.clone(), under.width());
     patmos_kit::paint_text(ui, under, &text, small, ink, Align2::LEFT_CENTER);
+}
+
+/// The sign of what a row of "Tudo" is, on the wall and in the list.
+pub(super) fn sign(row: &Row<'_>) -> Icon {
+    match row.kind {
+        // Only a video says anything under its name, so it alone has a detail.
+        Library::Media if !row.detail.is_empty() => Icon::FilmStrip,
+        Library::Announcements => Icon::Megaphone,
+        kind => kind_icon(kind),
+    }
 }

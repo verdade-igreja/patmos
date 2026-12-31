@@ -1,6 +1,6 @@
 # 02 The wall
 
-Status: taken, 2026-12-31, by the session on the Linux computer (branch feat/wall-view)
+Status: open
 Blocked by: 01
 Design: ../reference/library-new-all-pt-br-1080.png, ../reference/library-new-all-pt-br-680.png, ../reference/library-new-typed-pt-br-1080.png, ../reference/library-new-typed-pt-br-680.png, ../reference/library-new-songs-pt-br-1080.png, ../reference/library-new-songs-pt-br-680.png, ../reference/library-new-order-pt-br-1080.png, ../reference/library-new-order-pt-br-680.png, ../notes.md
 

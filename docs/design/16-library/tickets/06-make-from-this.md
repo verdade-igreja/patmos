@@ -26,3 +26,6 @@ Design: ../reference/library-new-fundo-pt-br-1080.png, ../reference/library-new-
 `Stills::PHASE`, painted on a worker). The image comes into the library under the fundo's name, is
 chosen on the wall, and "Desfazer" takes it and its file away. Still to do: Vídeo and Variação,
 the actions of the other kinds, where a made file came from, "Ligado a", "Exportar…".
+
+2026-12-31 (Claude): "Variação" opens the editor on a new fundo that starts as the chosen one;
+"Salvar" cannot write over the first. The two buttons read "Imagem" and "Variação".

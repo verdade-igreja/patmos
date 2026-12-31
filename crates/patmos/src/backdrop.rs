@@ -1362,6 +1362,15 @@ impl State {
         self.clear_typed_bpm();
     }
 
+    /// "Variação": the editor on a new fundo that starts as `id`.
+    pub(crate) fn vary_look(&mut self, id: u64) -> bool {
+        if self.book.entry(id).is_none() {
+            return false;
+        }
+        self.new_background();
+        self.book.vary(id)
+    }
+
     /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
     pub(crate) fn close_editor(&mut self) {
         self.editing = false;

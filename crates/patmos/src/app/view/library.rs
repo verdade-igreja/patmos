@@ -232,6 +232,8 @@ pub(crate) enum Intent {
     Rename(i64),
     /// "Criar imagem" on the chosen fundo animado.
     MakeImage(i64),
+    /// "Variação": a new fundo animado that starts as this one.
+    Vary(i64),
     /// Slides: duplicate the deck at this list index.
     Duplicate(i64),
     UseAsBackground(i64),
@@ -322,6 +324,7 @@ pub(crate) enum Control {
     /// The panel's picture of the chosen fundo animado, moving.
     PlayingLook,
     MakeImage,
+    Vary,
     /// "Mostrar tudo" in the order menu.
     ShowEverything,
     /// The two view buttons: tiles (`false`) and list.

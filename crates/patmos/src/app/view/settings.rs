@@ -15,8 +15,8 @@ use patmos_kit::{self, Metrics, TextRole, radius, size, space};
 pub(crate) const SIDEBAR_W: f32 = 220.0;
 /// One sidebar row. Fixed, whatever the status.
 const ROW_H: f32 = size::CONTROL;
-/// The status dot at the row's right end.
-const DOT: f32 = 6.0;
+/// The room kept at a row's right end for the word of one that needs a look.
+const ROW_WORD_W: f32 = 92.0;
 /// The sidebar's right edge, and the hairlines inside a content card.
 const HAIRLINE: f32 = 1.0;
 /// The content column never grows past this; leftover room stays empty on the right.
@@ -608,16 +608,15 @@ pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
     })
 }
 
-/// Green is fine, amber needs a look, red is broken, grey is off.
+/// Amber needs a look, red is broken. A row that is fine or switched off says nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Status {
-    Ok,
     Look,
     Broken,
     Off,
 }
 
-/// The worst row: red before amber. Grey and green do not light the menu root.
+/// The worst row: red before amber. A quiet row does not light the menu root.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Alert {
     #[default]
@@ -626,7 +625,7 @@ pub(crate) enum Alert {
     Broken,
 }
 
-/// The short word and the dot of one row. No word draws only the dot.
+/// What one row says at its right end. Only [`Status::Look`] and [`Status::Broken`] are drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RowMark {
     pub word: Option<String>,
@@ -661,14 +660,14 @@ impl Nav {
         &self.marks[row.index()]
     }
 
-    /// Amber or red, red first. A green or grey list leaves the menu root plain.
+    /// Amber or red, red first. A quiet list leaves the menu root plain.
     pub(crate) fn alert(&self) -> Alert {
         let mut look = false;
         for mark in &self.marks {
             match mark.status {
                 Status::Broken => return Alert::Broken,
                 Status::Look => look = true,
-                Status::Ok | Status::Off => {}
+                Status::Off => {}
             }
         }
         if look { Alert::Look } else { Alert::None }
@@ -677,7 +676,6 @@ impl Nav {
 
 pub(crate) fn status_color(theme: &patmos_kit::Theme, status: Status) -> Color32 {
     match status {
-        Status::Ok => theme.status.good,
         Status::Look => theme.emphasis,
         Status::Broken => theme.tones.danger.fill,
         Status::Off => theme.text.muted,
@@ -801,7 +799,10 @@ fn paint_row(
     let theme = ui.theme();
     let name = tr.t(row.label_id());
     let mark = nav.mark(row);
-    let status = mark.word.as_deref().unwrap_or("");
+    let status = match mark.status {
+        Status::Off => "",
+        Status::Look | Status::Broken => mark.word.as_deref().unwrap_or(""),
+    };
     let label = if status.is_empty() {
         name.clone()
     } else {
@@ -823,7 +824,7 @@ fn paint_row(
         .ctx()
         .animate_bool(response.id.with("hover"), response.hovered() && !chosen);
     let fill = if chosen {
-        theme.accent.base
+        theme.accent.bg
     } else {
         Color32::TRANSPARENT.lerp_to_gamma(theme.surface.hover, hover)
     };
@@ -838,28 +839,42 @@ fn paint_row(
             StrokeKind::Inside,
         );
     }
-    let dot = metrics.px(DOT);
-    let dot_rect = Rect::from_center_size(
-        Pos2::new(fill_rect.right() - pad - dot * 0.5, rect.center().y),
-        Vec2::splat(dot),
+    let word_rect = Rect::from_min_max(
+        Pos2::new(fill_rect.right() - pad - metrics.px(ROW_WORD_W), rect.top()),
+        Pos2::new(fill_rect.right() - pad, rect.bottom()),
     );
+    // A quiet row gives the word's room to its name.
+    let name_right = if status.is_empty() {
+        word_rect.right()
+    } else {
+        word_rect.left() - pad * 0.5
+    };
     let name_rect = Rect::from_min_max(
         Pos2::new(fill_rect.left() + pad, rect.top()),
-        Pos2::new(dot_rect.left() - pad, rect.bottom()),
+        Pos2::new(name_right, rect.bottom()),
     );
     let font = metrics.font(TextRole::Body);
     let name = patmos_kit::ellipsize(ui, &name, font.clone(), name_rect.width());
-    let ink = if chosen {
-        theme.tones.accent.text
-    } else {
-        theme.text.primary
-    };
-    patmos_kit::paint_text(ui, name_rect, &name, font, ink, Align2::LEFT_CENTER);
-    ui.painter().circle_filled(
-        dot_rect.center(),
-        dot * 0.5,
-        status_color(&theme, mark.status),
+    patmos_kit::paint_text(
+        ui,
+        name_rect,
+        &name,
+        font,
+        theme.text.primary,
+        Align2::LEFT_CENTER,
     );
+    if !status.is_empty() {
+        let font = metrics.font(TextRole::Small);
+        let word = patmos_kit::ellipsize(ui, status, font.clone(), word_rect.width());
+        patmos_kit::paint_text(
+            ui,
+            word_rect,
+            &word,
+            font,
+            status_color(&theme, mark.status),
+            Align2::RIGHT_CENTER,
+        );
+    }
     if response.clicked() {
         out.intents.push(Intent::Open(row.topic()));
     }
@@ -4512,11 +4527,10 @@ mod tests {
         }
         for chosen in Row::ALL {
             for (word, status) in [
-                (None, Status::Ok),
-                (Some("conectado"), Status::Ok),
+                (None, Status::Off),
                 (Some("nova versão"), Status::Look),
                 (Some("sem conexão"), Status::Broken),
-                (Some("ligado, 12 vistos"), Status::Ok),
+                (Some("sem projetor"), Status::Broken),
             ] {
                 assert_eq!(
                     row_rects(&nav_with(chosen, word, status)),
@@ -4534,13 +4548,13 @@ mod tests {
         assert!(alert_color(&theme, Alert::None).is_none());
         let mut green = Nav::quiet(Row::Phone);
         green.marks[Row::Phone.index()] = RowMark {
-            word: Some("ligado, 1 vistos".to_owned()),
-            status: Status::Ok,
+            word: None,
+            status: Status::Off,
         };
         assert_eq!(
             green.alert(),
             Alert::None,
-            "a green row does not light the root"
+            "a quiet row does not light the root"
         );
         let mut amber = green.clone();
         amber.marks[Row::Updates.index()].status = Status::Look;
@@ -4553,5 +4567,36 @@ mod tests {
             alert_color(&theme, Alert::Broken),
             Some(theme.tones.danger.fill)
         );
+    }
+
+    #[test]
+    fn every_row_word_fits_beside_its_name_in_both_languages() {
+        let ctx = fresh();
+        let _ = render(&ctx, &sound(), Vec::new());
+        let metrics = Metrics::new(1.0);
+        let width = |text: &str, role: TextRole| {
+            ctx.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(text.to_owned(), metrics.font(role), Color32::PLACEHOLDER)
+                    .size()
+                    .x
+            })
+        };
+        // The row, less the pill's insets and the text's, and less the word and its gap.
+        let name_room = SIDEBAR_W - space::SM * 4.5 - ROW_WORD_W;
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            for (row, id) in [
+                (Row::Output, "settings-row-no-projector"),
+                (Row::Obs, "settings-row-obs-down"),
+                (Row::Updates, "settings-row-updates-new"),
+                (Row::Updates, "settings-row-updates-failed"),
+            ] {
+                let word = tr.t(id);
+                let name = tr.t(row.label_id());
+                assert!(width(&word, TextRole::Small) <= ROW_WORD_W, "{word}");
+                assert!(width(&name, TextRole::Body) <= name_room, "{name}");
+            }
+        }
     }
 }

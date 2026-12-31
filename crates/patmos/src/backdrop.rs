@@ -684,6 +684,7 @@ impl State {
     }
 
     /// How many looks the book holds, whatever the filter shows.
+    #[cfg(test)]
     pub(crate) fn look_count(&self) -> usize {
         self.book.entries().len()
     }

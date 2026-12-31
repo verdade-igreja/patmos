@@ -107,14 +107,7 @@ impl PatmosApp {
             .unwrap_or(view::SettingsRow::Output);
         let mut marks = std::array::from_fn(|_| view::RowMark::off());
         marks[view::SettingsRow::Output.index()] = self.output_row();
-        marks[view::SettingsRow::Sound.index()] = self.sound_row();
-        marks[view::SettingsRow::Phone.index()] = self.phone_row();
         marks[view::SettingsRow::Obs.index()] = self.obs_row();
-        marks[view::SettingsRow::Emet.index()] = self.emet_row();
-        marks[view::SettingsRow::Plugins.index()] = view::RowMark {
-            word: Some(self.backdrop.look_count().to_string()),
-            status: view::Status::Off,
-        };
         marks[view::SettingsRow::Updates.index()] = self.updates_row();
         view::Nav { chosen, marks }
     }
@@ -122,115 +115,37 @@ impl PatmosApp {
     pub(in crate::app) fn output_row(&self) -> view::RowMark {
         if self.projector_gone() {
             return view::RowMark {
-                word: Some(self.tr.t("projector-disconnected")),
+                word: Some(self.tr.t("settings-row-no-projector")),
                 status: view::Status::Broken,
             };
         }
-        if self.program_only() {
-            return view::RowMark {
-                word: Some(self.tr.t("settings-screen-program-only")),
-                status: view::Status::Off,
-            };
-        }
-        let screens = if self.screens.is_empty() {
-            crate::monitors::screens()
-        } else {
-            self.screens.clone()
-        };
-        let index = with_shared(&self.shared, |shared| shared.monitor);
-        let Some(screen) = screens.get(index) else {
-            return view::RowMark::off();
-        };
-        let name = if screen.name.is_empty() {
-            format!("Monitor {}", index + 1)
-        } else {
-            screen.name.clone()
-        };
-        view::RowMark {
-            word: Some(name),
-            status: view::Status::Ok,
-        }
-    }
-
-    fn sound_row(&self) -> view::RowMark {
-        let word = match self.sound.device() {
-            Some(name) if !name.is_empty() && name != "auto" => name.to_owned(),
-            _ => self.tr.t("sound-default"),
-        };
-        view::RowMark {
-            word: Some(word),
-            status: view::Status::Ok,
-        }
-    }
-
-    fn phone_row(&mut self) -> view::RowMark {
-        match self.phone_mark() {
-            Some(seen) => view::RowMark {
-                word: Some(
-                    self.tr
-                        .t_args("settings-row-phone-on", &[("n", seen.to_string())]),
-                ),
-                status: view::Status::Ok,
-            },
-            None => view::RowMark {
-                word: Some(self.tr.t("settings-row-off")),
-                status: view::Status::Off,
-            },
-        }
+        view::RowMark::off()
     }
 
     fn obs_row(&self) -> view::RowMark {
-        if !self.obs_settings.enabled {
+        if !self.obs_warning() {
             return view::RowMark::off();
         }
-        if self.obs_warning() {
-            view::RowMark {
-                word: Some(self.tr.t("settings-row-obs-down")),
-                status: view::Status::Broken,
-            }
-        } else {
-            view::RowMark {
-                word: Some(self.tr.t("settings-row-connected")),
-                status: view::Status::Ok,
-            }
-        }
-    }
-
-    fn emet_row(&self) -> view::RowMark {
-        if self.emet_is_connected() {
-            view::RowMark {
-                word: Some(self.tr.t("settings-row-connected")),
-                status: view::Status::Ok,
-            }
-        } else {
-            view::RowMark {
-                word: Some(self.tr.t("settings-row-emet-down")),
-                status: view::Status::Off,
-            }
+        view::RowMark {
+            word: Some(self.tr.t("settings-row-obs-down")),
+            status: view::Status::Broken,
         }
     }
 
     fn updates_row(&self) -> view::RowMark {
-        match self.updates_page().state {
+        let word = match self.updates_page().state {
             view::UpdateState::Available { .. }
             | view::UpdateState::Confirming { .. }
             | view::UpdateState::Downloading { .. }
-            | view::UpdateState::Ready => view::RowMark {
-                word: Some(self.tr.t("settings-row-updates-new")),
-                status: view::Status::Look,
-            },
-            view::UpdateState::Failed(_) => view::RowMark {
-                word: None,
-                status: view::Status::Look,
-            },
-            view::UpdateState::Checking => view::RowMark {
-                word: Some(self.tr.t("settings-updates-checking")),
-                status: view::Status::Off,
-            },
-            view::UpdateState::Idle | view::UpdateState::UpToDate => view::RowMark {
-                word: Some(self.tr.t("settings-row-updates-ok")),
-                status: view::Status::Off,
-            },
+            | view::UpdateState::Ready => "settings-row-updates-new",
+            view::UpdateState::Failed(_) => "settings-row-updates-failed",
+            view::UpdateState::Checking | view::UpdateState::Idle | view::UpdateState::UpToDate => {
+                return view::RowMark::off();
+            }
+        };
+        view::RowMark {
+            word: Some(self.tr.t(word)),
+            status: view::Status::Look,
         }
     }
 
@@ -1293,15 +1208,15 @@ mod tests {
     }
 
     #[test]
-    fn a_running_update_check_says_so_on_the_row() {
+    fn a_running_update_check_leaves_the_row_quiet() {
         use view::SettingsIntent as Intent;
         let ctx = egui::Context::default();
         let mut app = app();
         app.apply_settings(&ctx, vec![Intent::UpdatesCheck]);
         let row = app.updates_row();
         assert_eq!(
-            row.word.as_deref(),
-            Some(app.tr.t("settings-updates-checking").as_str())
+            row.word, None,
+            "only a row that needs a look says something"
         );
         assert_eq!(row.status, view::Status::Off);
     }

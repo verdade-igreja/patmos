@@ -40,3 +40,5 @@ Today a background is of the run order or of one item in it (`items.background_m
 - 2026-12-31: a song with an image of its own is drawn over it on the wall and, on "Tudo", in the
   panel. Still to do: a video's or a fundo animado's picture (both stay black), the panel's preview on
   Letras, and "Trocar…" in the panel.
+- 2026-12-31: the panel has "Fundo desta música…" for the chosen song. Removing it is still only in
+  the right-click menu.

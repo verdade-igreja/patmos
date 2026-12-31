@@ -131,9 +131,11 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
             live: true,
             can_overwrite: true,
             can_undo: false,
-            lock_move: false,
-            lock_colours: true,
-            lock_settings: false,
+            starts: Vec::new(),
+            name_edit: None,
+            colours: ["#001b37", "#1d5f8a", "#d48c64", "#ec9c6c"].map(view::fundo_color),
+            colour_name: String::new(),
+            style_name: String::new(),
         }),
         modelos: (state == "modelos").then(|| view::FundoModelos {
             looks: looks(en)
@@ -159,8 +161,6 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
         scheme: patmos_backdrop::PALETTES
             .iter()
             .position(|palette| palette.colors == ["#001b37", "#d48c64", "#ec9c6c", "#74c4dc"]),
-        light2: patmos_backdrop::swatch_position(&patmos_backdrop::LIGHTS, "#ec9c6c"),
-        light3: patmos_backdrop::swatch_position(&patmos_backdrop::LIGHTS, "#74c4dc"),
         export: view::ExportNote::Idle,
         export_card: (state == "export").then_some(view::FundoExportCard {
             size: 0,

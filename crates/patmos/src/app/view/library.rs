@@ -359,11 +359,13 @@ pub(crate) struct Out {
 pub(crate) const TAB_COUNT: usize = KIND_WORDS.len();
 
 /// The kinds of the line: the tab each opens, its filter within Mídia, and its word.
-const KIND_WORDS: [(Library, usize, &str); 6] = [
+const KIND_WORDS: [(Library, usize, &str); 7] = [
     (Library::All, 0, "lib-tab-all"),
     (Library::Songs, 0, "lib-tab-songs"),
     (Library::Media, 1, "lib-filter-images"),
     (Library::Media, 2, "lib-filter-videos"),
+    // A part of "Tudo": filter 1 leaves only the fundos animados.
+    (Library::All, 1, "lib-tab-looks"),
     (Library::Slides, 0, "lib-tab-slides"),
     (Library::Announcements, 0, "lib-tab-announce"),
 ];
@@ -711,15 +713,18 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         let tiles = list.translate(Vec2::new(-side.x - m.space(space::XS), 0.0));
         view_button(ui, tiles, m, tr, state, false, out);
         view_button(ui, list, m, tr, state, true, out);
+        // With no room for every word of the line, the order is its arrow alone.
+        let words = tiles.left() - m.space(space::SM) * 2.0 - m.px(ORDER_W) - line.left();
+        let labels = kind_labels(tr);
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let narrow = patmos_kit::kinds_width(ui, m, &labels, words / m.scale) > words;
+        let order_w = if narrow { side.x } else { m.px(ORDER_W) };
         let order = Rect::from_min_size(
-            Pos2::new(
-                tiles.left() - m.space(space::SM) - m.px(ORDER_W),
-                line.top(),
-            ),
-            Vec2::new(m.px(ORDER_W), line.height()),
+            Pos2::new(tiles.left() - m.space(space::SM) - order_w, line.top()),
+            Vec2::new(order_w, line.height()),
         );
         if state.kind == Library::All {
-            order_menu(ui, order, m, tr, state, out);
+            order_menu(ui, order, m, tr, state, narrow, out);
             line.with_max_x(order.left() - m.space(space::SM))
         } else {
             line.with_max_x(tiles.left() - m.space(space::SM))
@@ -806,6 +811,7 @@ fn order_menu(
     m: Metrics,
     tr: &Tr,
     state: &State<'_>,
+    narrow: bool,
     out: &mut Out,
 ) {
     let theme = ui.theme();
@@ -823,13 +829,21 @@ fn order_menu(
         .as_ref()
         .unwrap_or(&entries[usize::from(state.by_name)].1);
     let mut child = place(ui, rect, "library-order");
-    let clicked = Button::new(label)
-        .variant(Variant::Ghost)
-        .icon(Icon::CaretDown)
-        .width(Width::Fixed(ORDER_W))
-        .show(&mut child, m, "library-order")
-        .intent
-        .is_some();
+    let clicked = if narrow {
+        IconButton::new(Icon::CaretDown, label)
+            .variant(Variant::Ghost)
+            .show(&mut child, m, "library-order")
+            .intent
+            .is_some()
+    } else {
+        Button::new(label)
+            .variant(Variant::Ghost)
+            .icon(Icon::CaretDown)
+            .width(Width::Fixed(ORDER_W))
+            .show(&mut child, m, "library-order")
+            .intent
+            .is_some()
+    };
     out.controls.push((Control::Order, rect));
     let popup = egui::Popup::new(
         ui.scope_id().with("library-order-menu"),
@@ -976,16 +990,21 @@ fn creations() -> [(Icon, &'static str, &'static str, Vec<Intent>); 7] {
     ]
 }
 
+fn kind_labels(tr: &Tr) -> Vec<String> {
+    KIND_WORDS.iter().map(|(_, _, key)| tr.t(key)).collect()
+}
+
 /// Tudo · Letras · Imagens · Vídeos · Slides · Anúncios, in one line under the search. While
 /// something is typed a kind with nothing found is dim.
 fn kinds(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
-    let labels: Vec<String> = KIND_WORDS.iter().map(|(_, _, key)| tr.t(key)).collect();
+    let labels = kind_labels(tr);
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     // Mídia opened on both images and videos lights neither.
     let selected = KIND_WORDS
         .iter()
         .position(|(kind, filter, _)| {
-            *kind == state.kind && (*kind != Library::Media || *filter == state.filter)
+            *kind == state.kind
+                && (!matches!(kind, Library::All | Library::Media) || *filter == state.filter)
         })
         .unwrap_or(usize::MAX);
     let empty: Vec<bool> = state
@@ -1017,7 +1036,7 @@ fn kinds(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
         if *kind != state.kind {
             out.intents.push(Intent::Tab(*kind));
         }
-        if *kind == Library::Media {
+        if matches!(kind, Library::All | Library::Media) {
             out.intents.push(Intent::Filter(*filter));
         }
     }
@@ -2391,7 +2410,7 @@ mod tests {
             for lang in ["pt-BR", "en"] {
                 let controls = run_in(lang, &page, Vec::new()).controls;
                 assert!(controls.iter().any(|(c, _)| *c == Control::Add));
-                assert!(controls.iter().any(|(c, _)| *c == Control::Tab(5)));
+                assert!(controls.iter().any(|(c, _)| *c == Control::Tab(6)));
                 for (control, rect) in controls {
                     assert!(
                         area().contains_rect(rect),
@@ -2671,14 +2690,14 @@ mod tests {
         };
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(
-            click(&songs, Control::Tab(5)),
+            click(&songs, Control::Tab(6)),
             [Intent::Tab(Library::Announcements)]
         );
         let page = announce_page(&rows, &targets, Some(edit));
         assert!(
             render(&page)
                 .iter()
-                .any(|(control, _)| *control == Control::Tab(5)),
+                .any(|(control, _)| *control == Control::Tab(6)),
             "Anúncios is the last tab"
         );
         assert_eq!(click(&page, Control::NewAnnounce), [Intent::NewAnnounce]);
@@ -3078,8 +3097,8 @@ mod tests {
         let quiet = state(Library::Songs, &rows, &targets);
         let mut typed = state(Library::Slides, &rows, &targets);
         typed.search = "ceia";
-        typed.found = Some([4000, 3999, 1, 0, 0, 0]);
-        for control in (0..6).map(Control::Tab).chain([Control::Search]) {
+        typed.found = Some([4000, 3999, 1, 0, 0, 0, 0]);
+        for control in (0..7).map(Control::Tab).chain([Control::Search]) {
             assert_eq!(rect_of(&quiet, control), rect_of(&typed, control));
         }
     }

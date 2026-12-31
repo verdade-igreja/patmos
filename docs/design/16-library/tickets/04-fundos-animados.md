@@ -35,3 +35,6 @@ Still open: Renomear, Duplicar, undo for Excluir.
 Duplicar needs a decision: the look book holds one entry per picture, so an exact copy is not
 kept. Options: drop Duplicar (change the copy in the editor and "Salvar como novo"), or make
 Duplicar open the editor on a copy. Still open: Duplicar, undo for Excluir.
+
+2026-12-31 (Claude): the "Fundos animados" tab is in, between Vídeos and Slides. It is "Tudo"
+left with the fundos only, so choosing, the panel and the menu are the same.

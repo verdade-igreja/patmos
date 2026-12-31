@@ -68,6 +68,8 @@ struct ListKey {
 pub(in crate::app) struct LibraryPanel {
     /// The looks there were when "Criar" opened the editor: a new one is chosen.
     pub(in crate::app) awaiting_look: Option<Vec<u64>>,
+    /// "Tudo" shows only the fundos animados: the tab of that name.
+    looks_only: bool,
     pub(in crate::app) picked: Vec<Pick>,
     /// Where Shift+click chooses from: the key of the last row clicked.
     anchor: Option<i64>,
@@ -470,6 +472,7 @@ impl PatmosApp {
         let listed = self.listed(kind);
         let panel = &self.library_panel;
         let empty = match kind {
+            RunLibrary::All if panel.looks_only && !typing => self.tr.t("lib-looks-empty"),
             RunLibrary::All if typing => self.tr.t_args(
                 "lib-nothing-named",
                 &[("name", self.search.trim().to_owned())],
@@ -491,6 +494,7 @@ impl PatmosApp {
                 .t_args("lib-create-look-named", &[("name", typed.to_owned())])
         });
         let action = match kind {
+            RunLibrary::All if panel.looks_only => None,
             RunLibrary::All | RunLibrary::Songs if !typed.is_empty() => Some(
                 self.tr
                     .t_args("lib-create-song", &[("name", typed.to_owned())]),
@@ -633,7 +637,12 @@ impl PatmosApp {
             counts,
             total,
             collection,
-            filter,
+            // On "Tudo" the filter says which of its two tabs is up.
+            filter: if kind == RunLibrary::All {
+                usize::from(panel.looks_only)
+            } else {
+                filter
+            },
             by_name,
             can_undo: (kind == RunLibrary::Announcements).then_some(!self.announce_undo.is_empty()),
             as_list: self.ui.state.library_list & view_bit(kind) != 0,
@@ -672,6 +681,7 @@ impl PatmosApp {
         self.clear_choice();
         self.search.clear();
         self.library_panel.filter = 0;
+        self.library_panel.looks_only = false;
         self.library_panel.collection = None;
         self.library_panel.naming = None;
     }
@@ -795,7 +805,11 @@ impl PatmosApp {
                     }
                 }
                 Intent::Filter(filter) => {
-                    self.library_panel.filter = filter.min(2);
+                    if library_topic(self.floating.topic()) == Some(RunLibrary::All) {
+                        self.library_panel.looks_only = filter == 1;
+                    } else {
+                        self.library_panel.filter = filter.min(2);
+                    }
                     self.library_panel.picked.clear();
                 }
                 Intent::Collection(collection) => {
@@ -1013,7 +1027,15 @@ impl PatmosApp {
     /// the collection. Made again only when one of those or the library changes.
     fn listed(&mut self, kind: RunLibrary) -> Rc<[Listed]> {
         if kind == RunLibrary::All {
-            return self.wall_list();
+            let wall = self.wall_list();
+            if self.library_panel.looks_only {
+                return wall
+                    .iter()
+                    .filter(|row| row.kind == RunLibrary::Looks)
+                    .copied()
+                    .collect();
+            }
+            return wall;
         }
         let panel = &self.library_panel;
         self.listed_by(kind, panel.filter, panel.collection)
@@ -1036,12 +1058,17 @@ impl PatmosApp {
             (RunLibrary::Announcements, 0),
         ]
         .map(|(kind, filter)| self.listed_by(kind, filter, None).len());
+        let wall = self.wall_list();
+        let looks = wall
+            .iter()
+            .filter(|row| row.kind == RunLibrary::Looks)
+            .count();
         let all = if kind == RunLibrary::All {
-            self.listed(kind).len()
+            wall.len()
         } else {
-            songs + slides + images + videos + announcements
+            songs + slides + images + videos + announcements + looks
         };
-        Some([all, songs, images, videos, slides, announcements])
+        Some([all, songs, images, videos, looks, slides, announcements])
     }
 
     /// The saved fundos animados with their stills, which are painted on a worker.
@@ -2352,6 +2379,24 @@ mod tests {
     }
 
     #[test]
+    fn the_fundos_animados_tab_shows_them_alone_and_tudo_brings_the_rest_back() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let tile = app.backdrop.all_tiles().remove(0);
+        app.backdrop.toggle_favorite(tile.id);
+        lock_library(&app.library).add_announcement("Ceia").unwrap();
+        app.reload_announcements();
+        app.floating.open_topic(Topic::Library);
+        let everything = app.library_data(&ctx).unwrap().listed.len();
+        app.apply_library_intents(vec![view::LibraryIntent::Filter(1)], None, &ctx);
+        let data = app.library_data(&ctx).unwrap();
+        assert!(!data.listed.is_empty() && data.listed.len() < everything);
+        assert!(data.listed.iter().all(|row| row.kind == RunLibrary::Looks));
+        app.apply_library_intents(vec![view::LibraryIntent::Filter(0)], None, &ctx);
+        assert_eq!(app.library_data(&ctx).unwrap().listed.len(), everything);
+    }
+
+    #[test]
     fn a_song_chosen_on_tudo_has_its_preview_in_the_panel() {
         let mut app = app();
         let ctx = eframe::egui::Context::default();
@@ -3076,7 +3121,7 @@ mod tests {
         let data = app.library_data(&eframe::egui::Context::default()).unwrap();
         assert_eq!(data.marked, 0);
         assert_eq!(data.search, "x");
-        assert_eq!(data.found, Some([0; 6]));
+        assert_eq!(data.found, Some([0; 7]));
         app.floating.close_topic();
         let _ = app.library_data(&eframe::egui::Context::default());
         app.floating.open_topic(Topic::Media);
@@ -3572,7 +3617,7 @@ mod tests {
         // Typing filters every tab, chooses the first, and a tab keeps the text.
         send(&mut app, view::LibraryIntent::Search("almoco".into()));
         let data = app.library_data(&ctx).unwrap();
-        assert_eq!(data.found, Some([1, 0, 0, 0, 0, 1]));
+        assert_eq!(data.found, Some([1, 0, 0, 0, 0, 0, 1]));
         assert_eq!(on(&mut app), ["Almoço"]);
         send(
             &mut app,

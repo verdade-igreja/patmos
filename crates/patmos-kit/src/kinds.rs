@@ -33,6 +33,24 @@ pub struct Kinds<'a> {
 }
 
 /// The line, and the rectangle of each word.
+/// How much of a line `width` wide the words take. More than `width` means the last is cut.
+pub fn kinds_width(ui: &egui::Ui, metrics: Metrics, labels: &[&str], width: f32) -> f32 {
+    let font = tokens::regular(metrics.px(TextRole::Body.size()));
+    let pad = metrics.px(if width > WIDE { space::LG } else { space::MD });
+    let words: f32 = labels
+        .iter()
+        .map(|label| {
+            let word = ui.painter().layout_no_wrap(
+                (*label).to_owned(),
+                font.clone(),
+                ui.theme().text.primary,
+            );
+            word.size().x + pad * 2.0
+        })
+        .sum();
+    words + metrics.px(space::XXS) * labels.len().saturating_sub(1) as f32
+}
+
 pub fn kinds(
     ui: &mut egui::Ui,
     metrics: Metrics,

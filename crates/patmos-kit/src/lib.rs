@@ -53,7 +53,7 @@ pub use field::{area_height, area_in, area_with_id, edit_raw};
 pub use fonts::Fonts;
 pub use icon::Icon;
 pub use icon::{icon_size, paint_icon};
-pub use kinds::{Kinds, KindsIntent, kinds};
+pub use kinds::{Kinds, KindsIntent, kinds, kinds_width};
 pub use menu::{Menu, MenuBody, MenuEntry, Select, SelectIntent, select};
 pub use metrics::Metrics;
 pub use modal::prompt;

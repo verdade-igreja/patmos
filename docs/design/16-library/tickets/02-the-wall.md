@@ -46,3 +46,6 @@ Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `til
   the order menu's collections. Anúncios is still its list and editor. Still to do: the order menu
   with collections and colour, order on the other kinds, the song picture drawn once, and the fit
   and look checks.
+- 2026-12-31: the order menu of "Tudo" has "Uma coleção…" and "Uma cor…", and the button says the
+  filter. "Mostrar tudo" is a retired word (15-ux/15), so the entry reads "Tirar o filtro". The
+  open menu was not compared with `library-new-order`.

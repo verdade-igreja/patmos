@@ -109,6 +109,7 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         filter: 0,
         by_name: false,
         as_list: false,
+        only: None,
         naming: None,
         marked: 1,
         locked: false,

@@ -26,7 +26,9 @@ use patmos_kit::{
     paint_icon, place, radius, size, space,
 };
 
+use super::super::fundo_search::Colour;
 use super::announcements::{self, Edit as AnnounceEdit};
+use super::backgrounds::colour_key;
 use super::page::Parts;
 use super::run_order::{Library, Swatch, paint_swatch};
 use super::song_detail;
@@ -160,6 +162,8 @@ pub(crate) struct State<'a> {
     pub by_name: bool,
     /// "Tudo" is a list, not a wall of tiles.
     pub as_list: bool,
+    /// What "Tudo" is kept to: one collection, or one colour.
+    pub only: Option<Only>,
     /// The name of a new collection while it is typed.
     pub naming: Option<&'a str>,
     /// How many items "Adicionar" would add.
@@ -238,6 +242,8 @@ pub(crate) enum Intent {
     ByName(bool),
     /// The wall as a list, or as tiles.
     AsList(bool),
+    /// Keep "Tudo" to a collection or a colour; `None` shows everything.
+    Only(Option<Only>),
     /// A collection chip; `None` is "Toda a mídia".
     Collection(Option<usize>),
     /// "+ Nova coleção": the name field opens in its place.
@@ -282,6 +288,8 @@ pub(crate) enum Control {
     /// "Usados há pouco ▾" at the end of the kinds line, and its two entries.
     Order,
     OrderEntry(bool),
+    /// "Mostrar tudo" in the order menu.
+    ShowEverything,
     /// The two view buttons: tiles (`false`) and list.
     View(bool),
     Chip(usize),
@@ -708,7 +716,15 @@ fn view_button(
     out.controls.push((Control::View(as_list), rect));
 }
 
-/// "Usados há pouco ▾" or "Por nome ▾", and its menu.
+/// What "Tudo" can be kept to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Only {
+    /// The collection at this place among `playlists`.
+    Collection(usize),
+    Colour(Colour),
+}
+
+/// "Usados há pouco ▾" or "Por nome ▾", or what is shown alone, and its menu.
 fn order_menu(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -722,7 +738,15 @@ fn order_menu(
         (false, tr.t("lib-order-recent")),
         (true, tr.t("lib-order-name")),
     ];
-    let label = &entries[usize::from(state.by_name)].1;
+    // With a filter on, the button says it.
+    let filter = match state.only {
+        Some(Only::Collection(at)) => state.playlists.get(at).cloned(),
+        Some(Only::Colour(colour)) => Some(tr.t(colour_key(colour))),
+        None => None,
+    };
+    let label = filter
+        .as_ref()
+        .unwrap_or(&entries[usize::from(state.by_name)].1);
     let mut child = place(ui, rect, "library-order");
     let clicked = Button::new(label)
         .variant(Variant::Ghost)
@@ -744,6 +768,7 @@ fn order_menu(
     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let mut picked = None;
     let _ = patmos_kit::Menu::new(ORDER_W).show(popup, m, &theme, |body| {
+        body.heading(&tr.t("lib-order-title"));
         for (by_name, name) in &entries {
             let shown = body
                 .item(name)
@@ -753,6 +778,37 @@ fn order_menu(
                 .push((Control::OrderEntry(*by_name), shown.rect));
             if shown.intent.is_some() {
                 picked = Some(Intent::ByName(*by_name));
+                body.close();
+            }
+        }
+        body.separator();
+        body.heading(&tr.t("lib-only-title"));
+        if !state.playlists.is_empty() {
+            body.submenu(&tr.t("lib-only-collection"), None, |body| {
+                for (at, name) in state.playlists.iter().enumerate() {
+                    let on = state.only == Some(Only::Collection(at));
+                    if body.item(name).check(Some(on)).show().intent.is_some() {
+                        picked = Some(Intent::Only(Some(Only::Collection(at))));
+                        body.close();
+                    }
+                }
+            });
+        }
+        body.submenu(&tr.t("lib-only-colour"), None, |body| {
+            for colour in Colour::SEARCH {
+                let on = state.only == Some(Only::Colour(colour));
+                let name = tr.t(colour_key(colour));
+                if body.item(&name).check(Some(on)).show().intent.is_some() {
+                    picked = Some(Intent::Only(Some(Only::Colour(colour))));
+                    body.close();
+                }
+            }
+        });
+        if state.only.is_some() {
+            let shown = body.item(&tr.t("lib-only-all")).show();
+            out.controls.push((Control::ShowEverything, shown.rect));
+            if shown.intent.is_some() {
+                picked = Some(Intent::Only(None));
                 body.close();
             }
         }
@@ -2144,6 +2200,7 @@ mod tests {
             filter: 0,
             by_name: false,
             as_list: false,
+            only: None,
             naming: None,
             marked: 0,
             locked: false,

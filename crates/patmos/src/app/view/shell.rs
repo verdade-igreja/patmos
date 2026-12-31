@@ -1351,6 +1351,7 @@ fn show_page(
         page::Page::Arrangement => tr.t("page-arrangement"),
         page::Page::NewSong => tr.t("new-song-title"),
         page::Page::TextLook => tr.t("text-look-title"),
+        page::Page::Shortcuts => tr.t("shortcuts-title"),
         page::Page::Compare => input
             .compare
             .as_ref()
@@ -1384,6 +1385,11 @@ fn show_page(
         }
         return out;
     }
+    if open == page::Page::Shortcuts {
+        let video = input.bar.kind == super::Kind::Video;
+        super::shortcuts::show(ui, framed.parts.body, metrics, tr, video);
+        return out;
+    }
     let body = framed.parts.body;
     let area = body.shrink(metrics.space(patmos_kit::space::LG));
     if area.width() <= 0.0 || area.height() <= 0.0 {
@@ -1397,7 +1403,11 @@ fn show_page(
     );
     child.set_clip_rect(body);
     match open {
-        page::Page::Song | page::Page::NewSong | page::Page::TextLook | page::Page::Compare => {}
+        page::Page::Song
+        | page::Page::NewSong
+        | page::Page::TextLook
+        | page::Page::Shortcuts
+        | page::Page::Compare => {}
         page::Page::SongEditor => {
             if let Some(state) = &input.song_editor {
                 out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;
@@ -2924,6 +2934,7 @@ mod tests {
                 auto_running: false,
                 auto_mark: super::top_bar::AutoMark::Off,
                 recording: false,
+                next_item: false,
                 black: false,
                 hide_text: false,
                 hide_background: false,
@@ -2938,7 +2949,7 @@ mod tests {
                 projector_gone: false,
                 run_order: true,
                 frozen: false,
-                announcing: false,
+                announcements: 0,
                 on_output: false,
                 wired: super::top_bar::Wired {
                     auto: false,
@@ -2952,7 +2963,7 @@ mod tests {
                 left_inset: 0.0,
                 captions: false,
             },
-            notice: Some("O item ao vivo não está mais no roteiro."),
+            notice: Some("O item no ar não está mais no roteiro."),
             notice_warning: false,
             notice_action: None,
             progress: None,
@@ -3091,7 +3102,7 @@ mod tests {
 
     #[test]
     fn the_notice_bar_prefers_a_notice_and_keeps_the_background_error() {
-        let recovery = "O item ao vivo não está mais no roteiro.";
+        let recovery = "O item no ar não está mais no roteiro.";
         let background = "background: missing.png: no such file";
         assert_eq!(
             notice_line(Some(recovery), Some(background), false),
@@ -3185,6 +3196,7 @@ mod tests {
             next: Some((1, "Próximo →".to_owned())),
             end: None,
             clickable: true,
+            video: None,
         };
         let mut input = sample_frame();
         input.bar.kind = super::top_bar::Kind::Song;
@@ -3278,7 +3290,7 @@ mod tests {
         let centre = expanded();
         let regions = laid(size, shown(true), centre);
         let mut input = sample_frame();
-        input.notice = Some("O item ao vivo não está mais no roteiro.");
+        input.notice = Some("O item no ar não está mais no roteiro.");
         let mut shapes = Vec::new();
         for _ in 0..2 {
             let mut output = ctx.run_ui(

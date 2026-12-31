@@ -28,6 +28,7 @@ mod output;
 mod pdf;
 mod reveal;
 mod session;
+mod shortcuts;
 mod slide_fonts;
 mod startup;
 mod templates;

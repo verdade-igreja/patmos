@@ -335,12 +335,12 @@ fn tab_label(kind: Library) -> &'static str {
 }
 
 /// The name of the section new items go to: the chosen one, else the end of the run order.
-fn target_name(tr: &Tr, state: &State<'_>) -> String {
+/// The section chosen to add in; `None` is the end of the run order.
+fn target_section(state: &State<'_>) -> Option<String> {
     state
         .target
         .and_then(|index| state.targets.get(index))
         .cloned()
-        .unwrap_or_else(|| tr.t("new-song-end"))
 }
 
 /// Draws the page in `parts`: the header's section menu, the body and the foot.
@@ -402,7 +402,10 @@ fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         ),
         Vec2::new(m.px(TARGET_W), control),
     );
-    let label = tr.t_args("new-song-adding", &[("section", target_name(tr, state))]);
+    let label = match target_section(state) {
+        Some(section) => tr.t_args("new-song-adding", &[("section", section)]),
+        None => tr.t("new-song-adding-end"),
+    };
     let mut child = place(ui, at, "library-target");
     let clicked = Button::new(&label)
         .variant(Variant::Outline)
@@ -565,7 +568,9 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     if let Some(key) = plain_key {
         let label = tr.t(key);
         let mut at = place(ui, plain, "library-plain");
+        let why = tr.t(choose_reason(state.kind));
         if Button::new(&label)
+            .why(&why)
             .key(PLAIN_KEY)
             .enabled(state.plain)
             .width(Width::Fixed(PLAIN_W))
@@ -577,17 +582,23 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         }
         out.controls.push((Control::Plain, plain));
     }
-    let section = target_name(tr, state);
-    let label = if state.marked > 1 {
-        tr.t_args(
-            "lib-add-n-in",
-            &[("count", state.marked.to_string()), ("section", section)],
-        )
-    } else {
-        tr.t_args("lib-add-in", &[("section", section)])
+    let count = ("count", state.marked.to_string());
+    let label = match target_section(state) {
+        Some(section) if state.marked > 1 => {
+            tr.t_args("lib-add-n-in", &[count, ("section", section)])
+        }
+        Some(section) => tr.t_args("lib-add-in", &[("section", section)]),
+        None if state.marked > 1 => tr.t_args("lib-add-n-end", &[count]),
+        None => tr.t("lib-add-end"),
     };
     let mut at = place(ui, main, "library-add");
+    let why = tr.t(if state.locked {
+        "run-locked"
+    } else {
+        choose_reason(state.kind)
+    });
     if Button::new(&label)
+        .why(&why)
         .variant(Variant::Default)
         .key("↵")
         .enabled(state.marked > 0 && !state.locked)
@@ -599,6 +610,17 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         out.intents.push(Intent::Add);
     }
     out.controls.push((Control::Add, main));
+}
+
+/// What to do before the foot's buttons can act.
+fn choose_reason(kind: Library) -> &'static str {
+    match kind {
+        Library::Songs => "why-choose-song",
+        Library::Media => "why-choose-media",
+        Library::Slides => "why-choose-deck",
+        Library::Announcements => "why-choose-announcement",
+        Library::All => "why-choose-item",
+    }
 }
 
 /// The search, the tabs that filter what it finds, then the tab's own layout.

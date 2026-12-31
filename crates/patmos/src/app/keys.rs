@@ -36,6 +36,12 @@ pub(in crate::app) enum KeyAction {
     /// F7: shows the output window, or hides it. It needs no live item. A song and a video
     /// both take it. Hiding leaves the roteiro and the live picture where they are.
     ToggleProjection,
+    /// F1: opens or closes the shortcuts page.
+    Shortcuts,
+    /// Ctrl/Cmd + → and ←: opens the next or the previous run-order item, not on air.
+    OpenItem {
+        forward: bool,
+    },
     /// F8: takes the item, the background and the announcements off the output. It needs no
     /// live item. A song and a video both take it. "Desfazer" puts them back.
     Reset,
@@ -48,7 +54,7 @@ pub(in crate::app) enum KeyAction {
     Centre,
 }
 
-const COMMAND_KEYS: [egui::Key; 17] = [
+const COMMAND_KEYS: [egui::Key; 18] = [
     egui::Key::ArrowRight,
     egui::Key::Space,
     egui::Key::PageDown,
@@ -57,6 +63,7 @@ const COMMAND_KEYS: [egui::Key; 17] = [
     egui::Key::B,
     egui::Key::T,
     egui::Key::G,
+    egui::Key::Period,
     egui::Key::Num1,
     egui::Key::Num2,
     egui::Key::Num3,
@@ -70,7 +77,8 @@ const COMMAND_KEYS: [egui::Key; 17] = [
 
 /// What `key` does for this live kind.
 ///
-/// A live video: Space plays or pauses, Home restarts, Left and Right seek ∓/± 5 s, B is black.
+/// A live video: Space plays or pauses, Home restarts, Left and Right seek ∓/± 5 s, B or "." is
+/// black.
 /// PageUp, PageDown, 1–9, T, G and A are ignored (`None`). A song keeps the slide map, and A
 /// toggles auto. Enter is the centre action for both maps: a deck, an image and an announcement
 /// use the song map.
@@ -82,7 +90,8 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
             egui::Key::Home => Some(KeyAction::Video(VideoCommand::Restart)),
             egui::Key::ArrowLeft => Some(KeyAction::Video(VideoCommand::SeekBy(-5_000))),
             egui::Key::ArrowRight => Some(KeyAction::Video(VideoCommand::SeekBy(5_000))),
-            egui::Key::B => Some(KeyAction::Command(Command::ToggleBlack)),
+            // "." is what a slide clicker's blank button sends.
+            egui::Key::B | egui::Key::Period => Some(KeyAction::Command(Command::ToggleBlack)),
             egui::Key::PageUp
             | egui::Key::PageDown
             | egui::Key::Num1
@@ -105,7 +114,8 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
                 Some(KeyAction::Command(Command::Next))
             }
             egui::Key::ArrowLeft | egui::Key::PageUp => Some(KeyAction::Command(Command::Previous)),
-            egui::Key::B => Some(KeyAction::Command(Command::ToggleBlack)),
+            // "." is what a slide clicker's blank button sends.
+            egui::Key::B | egui::Key::Period => Some(KeyAction::Command(Command::ToggleBlack)),
             egui::Key::T => Some(KeyAction::Command(Command::ToggleClearText)),
             egui::Key::G => Some(KeyAction::Command(Command::ToggleClearBackground)),
             egui::Key::Num1 => Some(KeyAction::Command(Command::GoToSection(0))),
@@ -124,13 +134,14 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
     }
 }
 
-/// The F keys of the menu bar, plus F7, which is a menu entry and not a bar button. F1 does
-/// nothing until the shortcuts page exists. F2 clears the text, F3 blacks the output out and
+/// The F keys of the menu bar, plus F7, which is a menu entry and not a bar button. F1 opens
+/// the shortcuts page. F2 clears the text, F3 blacks the output out and
 /// F4 clears the background, like T, B and G. A live video takes F3 only, as it takes B only.
 /// F6 stops the announcements and F5 freezes the output, whatever is live. F7 shows or hides
 /// the output window, whatever is live. F8 takes everything off the output, whatever is live.
 pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> Option<KeyAction> {
     match (target, key) {
+        (_, egui::Key::F1) => Some(KeyAction::Shortcuts),
         (_, egui::Key::F3) => Some(KeyAction::Command(Command::ToggleBlack)),
         (_, egui::Key::F5) => Some(KeyAction::Freeze),
         (_, egui::Key::F6) => Some(KeyAction::StopAnnouncements),
@@ -313,6 +324,23 @@ pub(in crate::app) fn take_commands(
     {
         actions.push(KeyAction::SelectAll);
     }
+    // Before the slide keys, which would otherwise read these arrows as their own.
+    if enabled && !text_focused {
+        for (key, forward) in [(egui::Key::ArrowRight, true), (egui::Key::ArrowLeft, false)] {
+            let pressed = ui.input(|input| {
+                input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Key { key: pressed, pressed: true, repeat: false, modifiers, .. }
+                            if *pressed == key && modifiers.command && !modifiers.alt && !modifiers.shift
+                    )
+                })
+            });
+            if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, key)) && pressed {
+                actions.push(KeyAction::OpenItem { forward });
+            }
+        }
+    }
     // egui would move the focus with an arrow that changes the slide.
     let across = [egui::Key::ArrowLeft, egui::Key::ArrowRight];
     if enabled
@@ -451,6 +479,25 @@ pub(in crate::app) fn apply_auto_step(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_plain_key_the_app_answers_is_on_the_shortcuts_page_and_the_other_way_round() {
+        for target in [super::KeyTarget::Song, super::KeyTarget::Video] {
+            for key in eframe::egui::Key::ALL {
+                let answered = super::key_action(target, *key)
+                    .or_else(|| super::function_key_action(target, *key))
+                    .is_some();
+                let listed = crate::shortcuts::SHORTCUTS.iter().any(|line| {
+                    let shown = match target {
+                        super::KeyTarget::Song => line.song,
+                        super::KeyTarget::Video => line.video,
+                    };
+                    shown.is_some() && line.keys.contains(key)
+                });
+                assert_eq!(answered, listed, "{key:?} {target:?}");
+            }
+        }
+    }
+
     use eframe::egui;
     use patmos_core::Command;
 
@@ -663,7 +710,7 @@ mod tests {
         for target in [KeyTarget::Song, KeyTarget::Video] {
             assert_eq!(
                 function_key_action(target, egui::Key::F1),
-                None,
+                Some(KeyAction::Shortcuts),
                 "{target:?}"
             );
             assert_eq!(key_action(target, egui::Key::F1), None);
@@ -771,6 +818,7 @@ mod tests {
         assert_eq!(
             taken(false),
             vec![
+                KeyAction::Shortcuts,
                 KeyAction::Command(Command::ToggleClearText),
                 KeyAction::Command(Command::ToggleBlack),
                 KeyAction::Command(Command::ToggleClearBackground),
@@ -779,7 +827,11 @@ mod tests {
         );
         assert_eq!(
             taken(true),
-            vec![KeyAction::Command(Command::ToggleBlack), KeyAction::Reset]
+            vec![
+                KeyAction::Shortcuts,
+                KeyAction::Command(Command::ToggleBlack),
+                KeyAction::Reset,
+            ]
         );
     }
 

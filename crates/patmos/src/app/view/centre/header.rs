@@ -234,11 +234,14 @@ pub(crate) fn show(
 
     let open_menu = egui::Popup::is_id_open(ui.ctx(), menu_id());
     let has_row = shown.row.is_some();
+    let busy = tr.t("why-busy");
+    let no_row = tr.t("why-nothing-open");
     let dots_on = place(ui, placed.dots, "dots", |child| {
         IconButton::new(Icon::Dots, &tr.t("centre-item-menu"))
             .variant(Variant::Ghost)
             .on(open_menu)
             .enabled(has_row && enabled)
+            .why(if enabled { &no_row } else { &busy })
             .show(child, metrics, "dots")
             .intent
             .is_some()
@@ -259,6 +262,7 @@ pub(crate) fn show(
             .variant(Variant::Ghost)
             .on(hint_open)
             .enabled(enabled)
+            .why(&busy)
             .show(child, metrics, "hint")
             .intent
             .is_some()
@@ -276,6 +280,7 @@ pub(crate) fn show(
             .variant(Variant::Ghost)
             .on(open)
             .enabled(enabled)
+            .why(&busy)
             .show(child, metrics, "find")
             .intent
             .is_some()
@@ -944,6 +949,7 @@ mod tests {
             timing: None,
             next: false,
             live: true,
+            waiting: false,
         }
     }
 
@@ -1307,6 +1313,7 @@ mod tests {
                 auto_running: false,
                 auto_mark: super::super::super::top_bar::AutoMark::Off,
                 recording: false,
+                next_item: false,
                 black: false,
                 hide_text: false,
                 hide_background: false,
@@ -1321,7 +1328,7 @@ mod tests {
                 projector_gone: false,
                 run_order: true,
                 frozen: false,
-                announcing: false,
+                announcements: 0,
                 on_output: false,
                 wired: super::super::super::top_bar::Wired {
                     auto: false,

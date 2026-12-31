@@ -44,6 +44,7 @@ mod settings;
 #[cfg(feature = "design")]
 pub(crate) mod settings_design;
 mod shell;
+mod shortcuts;
 mod song_detail;
 mod song_editor;
 mod song_page;
@@ -97,7 +98,9 @@ pub(crate) use library::{
 };
 #[cfg(feature = "design")]
 pub(crate) use live_rows::show as live_rows_show;
-pub(crate) use live_rows::{Intent as LiveRowsIntent, Row as LiveRow, State as LiveRowsState};
+pub(crate) use live_rows::{
+    Intent as LiveRowsIntent, Row as LiveRow, State as LiveRowsState, VideoNow,
+};
 #[cfg(feature = "design")]
 pub(crate) use monitors::live_slot_height;
 pub(crate) use monitors::{State as MonitorState, show_projection};
@@ -172,7 +175,7 @@ pub(crate) use text_models::{
 #[cfg(target_os = "macos")]
 pub(crate) use top_bar::menu_defs;
 pub(crate) use top_bar::{
-    AutoMark, BarState, Intent, Kind, LIGHTS_W, Motion, Tick, Wired, tick_on,
+    AutoMark, BarState, Intent, Kind, LIGHTS_W, Motion, NEXT_ITEM_KEY, Tick, Wired, tick_on,
 };
 pub(crate) use transport::{
     Intent as VideoIntent, Selected as VideoSelected, State as VideoState, Target as VideoTarget,

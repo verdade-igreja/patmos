@@ -744,6 +744,7 @@ fn buttons(ui: &mut egui::Ui, cx: Cx) {
             enabled,
             warm,
             height: 32.0,
+            tip: "",
             word_ink: None,
         };
         cx.cell(ui, IDLE, |ui| {

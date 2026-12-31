@@ -34,6 +34,8 @@ pub(crate) enum Page {
     NewSong,
     /// "Aparência da letra": the text models. It saves by itself.
     TextLook,
+    /// Every shortcut, F1. It only shows.
+    Shortcuts,
     /// "Comparar": the lyrics in Patmos beside Emet's.
     Compare,
 }
@@ -41,12 +43,13 @@ pub(crate) enum Page {
 impl Page {
     /// Every page. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Song,
         Self::SongEditor,
         Self::Arrangement,
         Self::NewSong,
         Self::TextLook,
+        Self::Shortcuts,
         Self::Compare,
     ];
 
@@ -60,6 +63,7 @@ impl Page {
             | Self::NewSong
             | Self::TextLook
             | Self::Compare => RemoteBlock::Editing,
+            Self::Shortcuts => RemoteBlock::None,
         }
     }
 
@@ -68,7 +72,7 @@ impl Page {
     pub(super) fn has_foot(self) -> bool {
         match self {
             Self::Song | Self::NewSong | Self::TextLook | Self::Compare => true,
-            Self::SongEditor | Self::Arrangement => false,
+            Self::SongEditor | Self::Arrangement | Self::Shortcuts => false,
         }
     }
 }

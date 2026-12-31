@@ -299,7 +299,7 @@ mod tests {
         );
         assert_eq!(
             tr.t_args("live", &[("size", "1920×1080".into())]),
-            "Ao vivo · 1920×1080"
+            "No ar · 1920×1080"
         );
         assert_eq!(
             tr.t_args(
@@ -362,7 +362,7 @@ mod tests {
         );
         assert_eq!(
             tr.t_args("live", &[("size", "1920×1080".into())]),
-            "Live · 1920×1080"
+            "On air · 1920×1080"
         );
         assert_eq!(tr.t("no-such-message"), "no-such-message");
     }
@@ -382,11 +382,11 @@ mod tests {
         );
         assert_eq!(
             pt.t_count("media-delete-uses", 1),
-            "1 item do roteiro usa esta mídia e será removido."
+            "1 item do roteiro usa esta mídia e sairá do roteiro."
         );
         assert_eq!(
             pt.t_count("media-delete-uses", 3),
-            "3 itens do roteiro usam esta mídia e serão removidos."
+            "3 itens do roteiro usam esta mídia e sairão do roteiro."
         );
 
         let en = Tr::new("en");
@@ -542,5 +542,105 @@ mod tests {
             en.t_args("obs-source-missing", &[("name", "Patmos Vídeo".into())]),
             "Source not found (Patmos Vídeo)"
         );
+    }
+
+    /// One word for each thing (15-ux/15, GLOSSARY.md): a retired word fails here.
+    #[test]
+    fn retired_words_are_in_no_catalog_and_not_on_the_phone() {
+        const PT_WORDS: &[&str] = &[
+            "ao vivo",
+            "publicar",
+            "despublicar",
+            "mostrar agora",
+            "esconder tudo",
+            "mostrar tudo",
+            "modelo de letra",
+            "modelos de letra",
+            "playlist",
+            "apagar",
+            "remover",
+            "aviso",
+            "avisos",
+            "encaixe do arquivo",
+            "em fim do roteiro",
+        ];
+        const EN_WORDS: &[&str] = &[
+            "live",
+            "go live",
+            "publish",
+            "unpublish",
+            "show now",
+            "hide all",
+            "lyric template",
+            "lyric templates",
+            "text model",
+            "playlist",
+        ];
+        fn has(text: &str, word: &str) -> bool {
+            let text = text.to_lowercase();
+            let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphabetic());
+            text.match_indices(word).any(|(at, _)| {
+                edge(text[..at].chars().next_back()) && edge(text[at + word.len()..].chars().next())
+            })
+        }
+        /// The words a catalog shows: no comments, ids or variables. The search synonyms
+        /// (`find-words-*`) are what people type, not what Patmos says.
+        fn shown(catalog: &str) -> String {
+            let mut out = String::new();
+            let mut synonyms = false;
+            for line in catalog.lines().filter(|line| !line.starts_with('#')) {
+                let value = if line.starts_with([' ', '}', '*', '[']) {
+                    line
+                } else {
+                    synonyms = line.starts_with("find-words-");
+                    line.split_once('=').map_or("", |(_, value)| value)
+                };
+                if synonyms {
+                    continue;
+                }
+                // Drop `{ $name }` placeables, keep the text around them.
+                let mut rest = value;
+                while let Some(at) = rest.find('$') {
+                    out.push_str(&rest[..at]);
+                    let name = rest[at + 1..]
+                        .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+                        .map_or(rest.len(), |end| at + 1 + end);
+                    rest = &rest[name..];
+                }
+                out.push_str(rest);
+                out.push('\n');
+            }
+            out
+        }
+        /// The values of the phone's flat JSON catalog.
+        fn values(json: &str) -> String {
+            json.lines()
+                .filter_map(|line| line.split_once(':'))
+                .map(|(_, value)| format!("{value}\n"))
+                .collect()
+        }
+        let phone = |name: &str| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../patmos-remote/web")
+                .join(name);
+            std::fs::read_to_string(path).expect("the phone's file")
+        };
+        let checks = [
+            ("pt-BR.ftl", shown(PT_BR), PT_WORDS),
+            ("en.ftl", shown(EN), EN_WORDS),
+            ("pt-BR.json", values(&phone("i18n/pt-BR.json")), PT_WORDS),
+            ("en.json", values(&phone("i18n/en.json")), EN_WORDS),
+            // The page and its script carry Portuguese only as fallback text; in them
+            // "live" is also a name in the code.
+            ("index.html", phone("index.html"), PT_WORDS),
+            ("app.js", phone("app.js"), PT_WORDS),
+        ];
+        let mut found = Vec::new();
+        for (file, text, words) in checks {
+            for word in words.iter().filter(|word| has(&text, word)) {
+                found.push(format!("{file}: {word}"));
+            }
+        }
+        assert!(found.is_empty(), "retired words: {found:?}");
     }
 }

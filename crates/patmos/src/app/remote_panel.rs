@@ -889,6 +889,7 @@ impl PatmosApp {
         command: RemoteCommand,
         ctx: &egui::Context,
     ) {
+        self.sync_frozen_mark();
         // The published state can be 50 ms old: the centre may have become busy after the phone
         // checked. Dropped silently, before the log line.
         if patmos_remote::refused_while_blocked(
@@ -1838,6 +1839,7 @@ mod tests {
                 | view::Page::NewSong
                 | view::Page::TextLook
                 | view::Page::Compare => RemoteBlock::Editing,
+                view::Page::Shortcuts => RemoteBlock::None,
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");
         }

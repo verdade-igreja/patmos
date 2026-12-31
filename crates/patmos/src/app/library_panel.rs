@@ -443,7 +443,10 @@ impl PatmosApp {
     pub(in crate::app) fn library_data(&mut self, ctx: &egui::Context) -> Option<LibraryData> {
         let topic = self.floating.topic();
         let Some(kind) = library_topic(topic) else {
-            self.library_panel.shown = None;
+            // "Editar" comes back to the library as it was: what is marked and searched stays.
+            if self.edit_file.is_none() {
+                self.library_panel.shown = None;
+            }
             return None;
         };
         let turned = self.library_panel.shown != topic;
@@ -954,6 +957,7 @@ impl PatmosApp {
                 }
                 Intent::RenameCollection(index) => self.begin_collection_rename(index),
                 Intent::DeleteCollection(index) => self.delete_collection(index),
+                Intent::EditFile(key) => self.open_edit_file(MediaId(key)),
                 Intent::Rename(key) => {
                     if kind == Some(RunLibrary::Looks) {
                         if let Ok(id) = u64::try_from(key)
@@ -1057,7 +1061,7 @@ impl PatmosApp {
                 Intent::PlaylistName(name) => self.library_panel.naming = Some(name),
                 Intent::NewPlaylist => self.new_playlist(),
                 Intent::TogglePlaylist { media, playlist } => {
-                    self.toggle_in_playlist(MediaId(media), playlist);
+                    let _ = self.toggle_in_playlist(MediaId(media), playlist);
                 }
             }
         }
@@ -2226,15 +2230,36 @@ impl PatmosApp {
         }
     }
 
-    fn toggle_in_playlist(&mut self, media: MediaId, playlist: usize) {
-        let Some(list) = self
-            .library_panel
+    pub(in crate::app) fn collection_at(&self, list: patmos_library::PlaylistId) -> Option<usize> {
+        self.library_panel
             .playlists
-            .get(playlist)
-            .map(|list| list.id)
-        else {
-            return;
-        };
+            .iter()
+            .position(|other| other.id == list)
+    }
+
+    /// Each collection's name, and whether `file` is in it.
+    pub(in crate::app) fn collections_of(&self, file: MediaId) -> Vec<(String, bool)> {
+        let panel = &self.library_panel;
+        panel
+            .playlists
+            .iter()
+            .map(|list| {
+                let inside = panel
+                    .members
+                    .get(&list.id)
+                    .is_some_and(|set| set.contains(&file));
+                let name = super::backgrounds_panel::playlist_label(&self.tr, list);
+                (name, inside)
+            })
+            .collect()
+    }
+
+    pub(in crate::app) fn toggle_in_playlist(
+        &mut self,
+        media: MediaId,
+        playlist: usize,
+    ) -> Option<patmos_library::PlaylistId> {
+        let list = self.library_panel.playlists.get(playlist)?.id;
         let inside = self
             .library_panel
             .members
@@ -2254,8 +2279,12 @@ impl PatmosApp {
                 if inside {
                     self.clear_orphaned_background(media);
                 }
+                Some(list)
             }
-            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
+            Err(err) => {
+                self.notice.problem(library_notice(&self.tr, &err));
+                None
+            }
         }
     }
 

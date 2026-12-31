@@ -77,6 +77,11 @@ pub(in crate::app) enum UndoStep {
     Made(patmos_library::MediaId),
     MadeDeck(patmos_library::DeckId),
     MadeAnnouncement(i64),
+    /// A picture or a video before "Editar" changed it: its name, its encaixe, or the
+    /// collection it was put in or taken from.
+    Renamed(patmos_library::MediaId, String),
+    Fitted(patmos_library::MediaId, patmos_core::Encaixe),
+    Listed(patmos_library::MediaId, patmos_library::PlaylistId),
 }
 
 /// A deleted fundo animado, and what wore it.
@@ -130,7 +135,7 @@ impl PatmosApp {
         }
     }
 
-    fn push_undo(&mut self, step: UndoStep) {
+    pub(in crate::app) fn push_undo(&mut self, step: UndoStep) {
         self.run_new_section = None;
         self.fixed_check = matches!(step, UndoStep::Run(_));
         self.undo.push(step);
@@ -277,6 +282,9 @@ impl PatmosApp {
             Some(UndoStep::DeletedRun(..)) => self.undo_deleted_run(ctx),
             Some(UndoStep::Collection(_)) => self.undo_collection(),
             Some(UndoStep::Look(_)) => self.undo_deleted_look(ctx),
+            Some(UndoStep::Renamed(..) | UndoStep::Fitted(..) | UndoStep::Listed(..)) => {
+                self.undo_file_edit(ctx);
+            }
             Some(UndoStep::Made(_) | UndoStep::MadeDeck(_) | UndoStep::MadeAnnouncement(_)) => {
                 self.undo_made(ctx)
             }
@@ -379,6 +387,22 @@ impl PatmosApp {
         let notice = self.tr.t_args("lib-announcement-made", &[("name", name)]);
         self.push_undo(UndoStep::MadeAnnouncement(made));
         self.offer(notice, UndoOffer::Made);
+    }
+
+    fn undo_file_edit(&mut self, ctx: &eframe::egui::Context) {
+        match self.undo.pop() {
+            Some(UndoStep::Renamed(file, name)) => {
+                self.name_file(file, &name);
+            }
+            Some(UndoStep::Fitted(file, mode)) => self.store_encaixe(&[file], mode, ctx),
+            Some(UndoStep::Listed(file, list)) => {
+                let at = self.collection_at(list);
+                if let Some(at) = at {
+                    let _ = self.toggle_in_playlist(file, at);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn undo_made(&mut self, ctx: &eframe::egui::Context) {

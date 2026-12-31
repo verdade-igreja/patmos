@@ -21,3 +21,8 @@ Design: ../reference/library-new-edit-image-pt-br-1080.png, ../reference/library
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+2026-12-31 (Claude), first part: "Editar" on a picture or a video opens the page: preview, Nome,
+Encaixe na tela (four), Coleções, "Slides"/"Letra", "Usar como fundo", "Adicionar ao roteiro";
+each change is one step of Ctrl/Cmd+Z. Differences from the reference: no "Salvo" word, no
+"+ Nova" collection, the add button does not name the section. Still to do: slides, announcements.

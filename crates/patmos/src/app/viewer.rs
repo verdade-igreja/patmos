@@ -431,7 +431,7 @@ impl super::PatmosApp {
         }
     }
 
-    fn store_encaixe(
+    pub(in crate::app) fn store_encaixe(
         &mut self,
         ids: &[patmos_library::MediaId],
         mode: patmos_core::Encaixe,

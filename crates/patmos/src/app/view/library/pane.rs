@@ -377,7 +377,7 @@ fn item(
     // "Editar" opens what changes this kind today; a file has only its name to change.
     let edit = match kind {
         Library::Songs | Library::Slides => Some(("deck-edit", Intent::Edit(row.key))),
-        Library::Media => Some(("run-rename", Intent::Rename(row.key))),
+        Library::Media => Some(("deck-edit", Intent::EditFile(row.key))),
         Library::All | Library::Announcements | Library::Looks => None,
     };
     let mut words = name;

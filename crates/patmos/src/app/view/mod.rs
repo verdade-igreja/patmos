@@ -85,7 +85,10 @@ pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Sheet, T
 pub(crate) use fundo::{
     EditorIn as FundoEditor, ExportCardIn as FundoExportCard, ModeloIn as FundoModelo,
     ModelosIn as FundoModelos, OtherIn as FundoOther, PickerIn as FundoPicker,
-    Picture as FundoPicture, QuickIn as FundoQuick, TileIn as FundoTile, hex_color as fundo_color,
+    Picture as FundoPicture, QuickIn as FundoQuick, StyleIn as FundoStyle,
+    TAB_COLOURS as FUNDO_TAB_COLOURS, TAB_LAYERS as FUNDO_TAB_LAYERS,
+    TAB_PALETTES as FUNDO_TAB_PALETTES, TAB_SETTINGS as FUNDO_TAB_SETTINGS,
+    TAB_START as FUNDO_TAB_START, TileIn as FundoTile, hex_color as fundo_color,
     stand_of as fundo_stand,
 };
 pub(crate) use library::{

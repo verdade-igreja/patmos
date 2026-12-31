@@ -924,18 +924,18 @@ fn obs(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
             pages: vec![
                 view::LinkPage {
                     label: lyrics,
-                    urls: vec![
-                        "http://192.168.0.15:7171/obs/lyrics?t=fixture".to_owned(),
-                        "http://10.0.0.8:7171/obs/lyrics?t=fixture".to_owned(),
-                    ],
+                    url: "http://192.168.0.15:7171/obs/lyrics?t=fixture".to_owned(),
+                    others: vec!["http://10.0.0.8:7171/obs/lyrics?t=fixture".to_owned()],
                 },
                 view::LinkPage {
                     label: media,
-                    urls: vec!["http://192.168.0.15:7171/obs/media?t=fixture".to_owned()],
+                    url: "http://192.168.0.15:7171/obs/media?t=fixture".to_owned(),
+                    others: Vec::new(),
                 },
             ],
             keep_note: false,
             no_address: None,
+            other: false,
         },
     });
     paint(

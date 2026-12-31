@@ -354,6 +354,8 @@ pub(in crate::app) struct RemoteDesk {
     chosen_ip: Option<Ipv4Addr>,
     /// "Não funcionou?" is open on the Celular page.
     help: bool,
+    /// "Outro endereço" is open on the OBS page.
+    obs_other: bool,
     qr_url: Option<String>,
     qr: Option<egui::TextureHandle>,
     paired: Vec<Remote>,
@@ -397,6 +399,7 @@ impl RemoteDesk {
             code: None,
             chosen_ip: None,
             help: false,
+            obs_other: false,
             qr_url: None,
             qr: None,
             paired: Vec::new(),
@@ -547,45 +550,49 @@ fn remote_url(ip: Ipv4Addr, port: u16, code: &str) -> String {
     format!("http://{ip}:{port}/?pair={code}")
 }
 
-/// One Browser Source page and the addresses that open it.
+/// One Browser Source page: the address Patmos picked, then the others that open it.
 #[derive(Debug, PartialEq, Eq)]
 struct ObsPage {
-    /// Fluent id for the page name, shown above its addresses.
+    /// Fluent id for the page name, shown before its address.
     label: &'static str,
-    urls: Vec<String>,
+    url: String,
+    others: Vec<String>,
 }
 
-/// Lyrics, then the media page. Each page lists the computer name, then the LAN address.
+/// Lyrics, then the media page. The address is the picked one, or the computer name when
+/// there is none; the name and the rest of the addresses are the others.
 fn obs_link_urls(
     computer: Option<&str>,
     ip: Option<Ipv4Addr>,
+    candidates: &[Ipv4Addr],
     port: u16,
     token: &str,
 ) -> Vec<ObsPage> {
+    let name = computer.map(str::trim).filter(|name| host_ok(name));
+    let hosts: Vec<String> = ip
+        .map(|ip| ip.to_string())
+        .into_iter()
+        .chain(name.map(str::to_owned))
+        .chain(
+            candidates
+                .iter()
+                .filter(|other| Some(**other) != ip)
+                .map(ToString::to_string),
+        )
+        .collect();
     [("/obs/lyrics", "obs-lyrics"), ("/obs/media", "obs-media")]
         .into_iter()
         .filter_map(|(path, label)| {
-            let mut urls = Vec::new();
-            push_obs_page(&mut urls, computer, ip, port, token, path);
-            (!urls.is_empty()).then_some(ObsPage { label, urls })
+            let mut urls = hosts
+                .iter()
+                .map(|host| format!("http://{host}:{port}{path}?t={token}"));
+            Some(ObsPage {
+                label,
+                url: urls.next()?,
+                others: urls.collect(),
+            })
         })
         .collect()
-}
-
-fn push_obs_page(
-    urls: &mut Vec<String>,
-    computer: Option<&str>,
-    ip: Option<Ipv4Addr>,
-    port: u16,
-    token: &str,
-    path: &str,
-) {
-    if let Some(name) = computer.map(str::trim).filter(|name| host_ok(name)) {
-        urls.push(format!("http://{name}:{port}{path}?t={token}"));
-    }
-    if let Some(ip) = ip {
-        urls.push(format!("http://{ip}:{port}{path}?t={token}"));
-    }
 }
 
 fn computer_name() -> Option<String> {
@@ -1403,6 +1410,7 @@ impl PatmosApp {
             pages: Vec::new(),
             keep_note: false,
             no_address: None,
+            other: self.remote.obs_other,
         };
         if !remote_on {
             return links;
@@ -1416,6 +1424,7 @@ impl PatmosApp {
         let pages = obs_link_urls(
             computer_name().as_deref(),
             address,
+            &candidates,
             self.remote.port,
             &token,
         );
@@ -1429,7 +1438,8 @@ impl PatmosApp {
             .into_iter()
             .map(|page| view::LinkPage {
                 label: self.tr.t(page.label),
-                urls: page.urls,
+                url: page.url,
+                others: page.others,
             })
             .collect();
         links
@@ -1451,6 +1461,7 @@ impl PatmosApp {
             }
             Intent::PhoneRevoke(id) => self.revoke_paired(RemoteId(*id)),
             Intent::ObsLink => self.generate_obs_link(),
+            Intent::ObsOtherAddress => self.remote.obs_other = !self.remote.obs_other,
             _ => return false,
         }
         true
@@ -1535,49 +1546,24 @@ mod tests {
             remote_url(Ipv4Addr::new(192, 168, 1, 20), 7171, "ABCD2345"),
             "http://192.168.1.20:7171/?pair=ABCD2345"
         );
+        let lan = [Ipv4Addr::new(192, 168, 1, 20), Ipv4Addr::new(10, 0, 0, 5)];
+        let pages = super::obs_link_urls(Some("worship-pc"), Some(lan[1]), &lan, 7171, "ab");
         assert_eq!(
-            super::obs_link_urls(
-                Some("worship-pc"),
-                Some(Ipv4Addr::new(192, 168, 1, 20)),
-                7171,
-                "ab",
-            ),
-            vec![
-                super::ObsPage {
-                    label: "obs-lyrics",
-                    urls: vec![
-                        "http://worship-pc:7171/obs/lyrics?t=ab".to_owned(),
-                        "http://192.168.1.20:7171/obs/lyrics?t=ab".to_owned(),
-                    ],
-                },
-                super::ObsPage {
-                    label: "obs-media",
-                    urls: vec![
-                        "http://worship-pc:7171/obs/media?t=ab".to_owned(),
-                        "http://192.168.1.20:7171/obs/media?t=ab".to_owned(),
-                    ],
-                },
-            ]
+            pages[0],
+            super::ObsPage {
+                label: "obs-lyrics",
+                url: "http://10.0.0.5:7171/obs/lyrics?t=ab".to_owned(),
+                others: vec![
+                    "http://worship-pc:7171/obs/lyrics?t=ab".to_owned(),
+                    "http://192.168.1.20:7171/obs/lyrics?t=ab".to_owned(),
+                ],
+            }
         );
-        assert_eq!(
-            super::obs_link_urls(
-                Some("bad name"),
-                Some(Ipv4Addr::new(10, 0, 0, 2)),
-                7172,
-                "cd"
-            ),
-            vec![
-                super::ObsPage {
-                    label: "obs-lyrics",
-                    urls: vec!["http://10.0.0.2:7172/obs/lyrics?t=cd".to_owned()],
-                },
-                super::ObsPage {
-                    label: "obs-media",
-                    urls: vec!["http://10.0.0.2:7172/obs/media?t=cd".to_owned()],
-                },
-            ]
-        );
-        assert!(super::obs_link_urls(None, None, 7171, "ef").is_empty());
+        assert_eq!(pages[1].url, "http://10.0.0.5:7171/obs/media?t=ab");
+        let pages = super::obs_link_urls(Some("bad name"), Some(lan[0]), &lan[..1], 7172, "cd");
+        assert_eq!(pages[0].url, "http://192.168.1.20:7172/obs/lyrics?t=cd");
+        assert!(pages[0].others.is_empty());
+        assert!(super::obs_link_urls(None, None, &[], 7171, "ef").is_empty());
     }
 
     #[test]
@@ -2003,7 +1989,8 @@ mod macos_tests {
             assert!(url.contains(&code));
         }
         for page in &links.pages {
-            assert!(page.urls.iter().all(|url| url.contains("tok-secret-77")));
+            assert!(page.url.contains("tok-secret-77"));
+            assert!(page.others.iter().all(|url| url.contains("tok-secret-77")));
         }
     }
 

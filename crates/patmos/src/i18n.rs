@@ -489,20 +489,23 @@ mod tests {
         assert_eq!(pt.t("obs-tip"), "Link do OBS nesta rede");
         assert_eq!(pt.t("obs-generate"), "Gerar link do OBS");
         assert_eq!(pt.t("obs-new-link"), "Novo link");
-        assert_eq!(pt.t("obs-off"), "O remoto está desligado.");
-        assert_eq!(pt.t("obs-turn-on"), "Ligar o remoto");
+        assert_eq!(
+            pt.t("obs-off"),
+            "O link usa a mesma conexão do controle pelo celular, que está desligada."
+        );
+        assert_eq!(pt.t("obs-turn-on"), "Ligar");
         assert_eq!(pt.t("obs-copy"), "Copiar");
         assert_eq!(
             pt.t("obs-keep"),
             "O link atual continua valendo. Novo link mostra o endereço e encerra o anterior."
         );
         assert_eq!(
-            pt.t("obs-hint"),
-            "No OBS: Fontes → + → Navegador, cole o link, 1920×1080"
+            pt.t("obs-step-1"),
+            "1. No OBS, em Fontes, clique em + e escolha Navegador."
         );
         assert_eq!(pt.t("obs-lyrics"), "Letra");
         assert_eq!(pt.t("obs-media"), "Mídia");
-        assert_eq!(pt.t("obs-connect"), "Ligar ao OBS");
+        assert_eq!(pt.t("obs-connect"), "Trocar de cena quando um vídeo toca");
         assert_eq!(pt.t("obs-host"), "Endereço");
         assert_eq!(pt.t("obs-port"), "Porta");
         assert_eq!(pt.t("obs-password"), "Senha");
@@ -520,9 +523,18 @@ mod tests {
             pt.t_args("obs-status-connected", &[("version", "33.0".into())]),
             "Conectado ao OBS 33.0"
         );
-        assert_eq!(pt.t("obs-status-wrong-password"), "Senha errada");
-        assert_eq!(pt.t("obs-status-not-found"), "Não encontrado");
-        assert_eq!(pt.t("obs-status-timeout"), "Sem resposta");
+        assert_eq!(
+            pt.t("obs-status-wrong-password"),
+            "Senha errada: confira em Ferramentas → Configurações do servidor WebSocket."
+        );
+        assert_eq!(
+            pt.t("obs-status-not-found"),
+            "Não encontrado: abra o OBS e confira o endereço."
+        );
+        assert_eq!(
+            pt.t("obs-status-timeout"),
+            "Sem resposta: confira o endereço e se o OBS está na mesma rede."
+        );
         assert_eq!(pt.t("obs-media-input"), "Fonte de vídeo");
         assert_eq!(pt.t("obs-scene-during"), "Cena durante vídeo");
         assert_eq!(pt.t("obs-scene-after"), "Cena depois do vídeo");
@@ -537,20 +549,23 @@ mod tests {
         assert_eq!(en.t("obs"), "OBS");
         assert_eq!(en.t("obs-generate"), "Generate OBS link");
         assert_eq!(en.t("obs-new-link"), "New link");
-        assert_eq!(en.t("obs-off"), "The remote is off.");
-        assert_eq!(en.t("obs-turn-on"), "Turn the remote on");
+        assert_eq!(
+            en.t("obs-off"),
+            "The link uses the same connection as the phone control, which is off."
+        );
+        assert_eq!(en.t("obs-turn-on"), "Turn on");
         assert_eq!(en.t("obs-copy"), "Copy");
         assert_eq!(
             en.t("obs-keep"),
             "The current link still works. New link shows the address and stops the previous one."
         );
         assert_eq!(
-            en.t("obs-hint"),
-            "In OBS: Sources → + → Browser, paste the link, 1920×1080"
+            en.t("obs-step-1"),
+            "1. In OBS, under Sources, click + and choose Browser."
         );
         assert_eq!(en.t("obs-lyrics"), "Lyrics");
         assert_eq!(en.t("obs-media"), "Media");
-        assert_eq!(en.t("obs-connect"), "Connect to OBS");
+        assert_eq!(en.t("obs-connect"), "Switch scenes when a video plays");
         assert_eq!(en.t("obs-host"), "Host");
         assert_eq!(en.t("obs-port"), "Port");
         assert_eq!(en.t("obs-password"), "Password");
@@ -568,9 +583,18 @@ mod tests {
             en.t_args("obs-status-connected", &[("version", "33.0".into())]),
             "Connected to OBS 33.0"
         );
-        assert_eq!(en.t("obs-status-wrong-password"), "Wrong password");
-        assert_eq!(en.t("obs-status-not-found"), "Not found");
-        assert_eq!(en.t("obs-status-timeout"), "No answer");
+        assert_eq!(
+            en.t("obs-status-wrong-password"),
+            "Wrong password: check Tools → WebSocket Server Settings."
+        );
+        assert_eq!(
+            en.t("obs-status-not-found"),
+            "Not found: open OBS and check the address."
+        );
+        assert_eq!(
+            en.t("obs-status-timeout"),
+            "No answer: check the address and that OBS is on the same network."
+        );
         assert_eq!(en.t("obs-media-input"), "Video source");
         assert_eq!(en.t("obs-scene-during"), "Scene during video");
         assert_eq!(en.t("obs-scene-after"), "Scene after video");

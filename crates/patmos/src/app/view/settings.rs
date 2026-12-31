@@ -29,6 +29,11 @@ const GROUP_GAP: f32 = space::MD;
 const QR_SIZE: f32 = 232.0;
 /// "Desconectar" and "Disconnect".
 const DISCONNECT_W: f32 = 112.0;
+/// The OBS switch with its label, and the row that holds what OBS says beside it.
+const OBS_SWITCH_W: f32 = 340.0;
+const OBS_STATUS_H: f32 = 36.0;
+/// "Letra" and "Mídia", before their addresses.
+const OBS_NAME_W: f32 = 56.0;
 /// A drawn screen, at most this wide.
 const SCREEN_MAX_W: f32 = 190.0;
 /// Gap between two screens.
@@ -108,7 +113,10 @@ pub(crate) enum Tone {
 
 pub(crate) struct LinkPage {
     pub label: String,
-    pub urls: Vec<String>,
+    /// On the address Patmos picked.
+    pub url: String,
+    /// The same page on the computer's other addresses.
+    pub others: Vec<String>,
 }
 
 pub(crate) struct ObsLinks {
@@ -120,6 +128,8 @@ pub(crate) struct ObsLinks {
     /// A link exists, but its token is not in this session.
     pub keep_note: bool,
     pub no_address: Option<String>,
+    /// "Outro endereço" is open.
+    pub other: bool,
 }
 
 pub(crate) struct ObsIn {
@@ -263,6 +273,8 @@ pub(crate) enum Intent {
     ObsTest,
     ObsLink,
     ObsRemoteOn,
+    /// Opens or closes "Outro endereço".
+    ObsOtherAddress,
     Copy(String),
     SoundDevice(Option<String>),
     SoundVolume(f32),
@@ -410,6 +422,7 @@ pub(crate) enum Control {
     ObsTest,
     ObsLink,
     ObsRemoteOn,
+    ObsOtherAddress,
     ObsCopy(usize),
     SoundDevice,
     SoundVolume,
@@ -1454,52 +1467,127 @@ impl Form<'_> {
         });
     }
 
+    /// Two cards by purpose: the lyrics on the stream, then the scenes a video switches.
     fn obs(&mut self, page: &ObsIn) {
         let commit = std::cell::Cell::new(false);
-        self.two_columns(
-            |form| form.card(|form| form.obs_connection(page, &commit)),
-            |form| form.obs_playback(page, &commit),
-        );
+        self.card(|form| form.obs_links(&page.links));
+        self.card(|form| form.obs_scenes(page, &commit));
         if commit.get() {
             self.out.intents.push(Intent::ObsCommit);
         }
     }
 
-    fn obs_connection(&mut self, page: &ObsIn, commit_all: &std::cell::Cell<bool>) {
-        let connect = self.tr.t("obs-connect");
-        if self.switch(Control::ObsSwitch, &connect, page.on) {
+    /// The switch with what OBS says beside it. The fields show only while it is on.
+    fn obs_scenes(&mut self, page: &ObsIn, commit_all: &std::cell::Cell<bool>) {
+        let metrics = self.metrics;
+        let (row, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), metrics.px(OBS_STATUS_H)),
+            egui::Sense::hover(),
+        );
+        let switch_w = metrics.px(OBS_SWITCH_W).min(row.width());
+        let mut child = self
+            .ui
+            .new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                row.min,
+                Vec2::new(switch_w, metrics.px(size::CONTROL)),
+            )));
+        let label = self.tr.t("obs-connect");
+        let response = patmos_kit::switch(
+            &mut child,
+            metrics,
+            Control::ObsSwitch,
+            patmos_kit::Switch {
+                label: &label,
+                on: page.on,
+                enabled: true,
+                width: OBS_SWITCH_W,
+            },
+        );
+        self.record(Control::ObsSwitch, response.rect);
+        if response.intent.is_some() {
             self.out.intents.push(Intent::ObsSwitch(!page.on));
             self.out.intents.push(Intent::ObsCommit);
         }
-        let mut commit = false;
-        let caption = self.tr.t("obs-host");
-        let (text, done) = self.field(
-            Control::ObsHost,
-            &caption,
-            None,
-            &page.host,
-            "192.168.0.20",
-            false,
-            false,
+        let beside = Rect::from_min_max(
+            Pos2::new(row.left() + switch_w + metrics.space(space::SM), row.top()),
+            row.max,
         );
-        commit |= done;
-        if let Some(text) = text {
-            self.out.intents.push(Intent::ObsHost(text));
+        let mut status = page.status.clone();
+        if let Some(name) = &page.missing_input {
+            let missing = self
+                .tr
+                .t_args("obs-source-missing", &[("name", name.clone())]);
+            status = format!("{status} · {missing}");
         }
-        let caption = self.tr.t("obs-port");
-        let (text, done) = self.field(
-            Control::ObsPort,
-            &caption,
-            None,
-            &page.port,
-            "",
-            false,
-            false,
+        let color = if page.missing_input.is_some() {
+            self.ui.theme().black_text
+        } else {
+            tone_color(&self.ui.theme(), page.tone)
+        };
+        let mut beside_ui = self.ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(beside)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        commit |= done;
-        if let Some(text) = text {
-            self.out.intents.push(Intent::ObsPort(text));
+        beside_ui.add(
+            egui::Label::new(
+                egui::RichText::new(status)
+                    .font(metrics.font(TextRole::Small))
+                    .color(color),
+            )
+            .wrap(),
+        );
+        if !page.on {
+            return;
         }
+        self.card_rule();
+        let mut left_commit = false;
+        let mut right_commit = false;
+        self.two_columns(
+            |form| form.obs_connection(page, &mut left_commit),
+            |form| form.obs_playback_fields(page, commit_all, &mut right_commit),
+        );
+        commit_all.set(commit_all.get() | left_commit | right_commit);
+    }
+
+    fn obs_connection(&mut self, page: &ObsIn, commit: &mut bool) {
+        let mut host_done = false;
+        let mut port_done = false;
+        self.two_columns(
+            |form| {
+                let caption = form.tr.t("obs-host");
+                let (text, done) = form.field(
+                    Control::ObsHost,
+                    &caption,
+                    None,
+                    &page.host,
+                    "192.168.0.20",
+                    false,
+                    false,
+                );
+                host_done = done;
+                if let Some(text) = text {
+                    form.out.intents.push(Intent::ObsHost(text));
+                }
+            },
+            |form| {
+                let caption = form.tr.t("obs-port");
+                let (text, done) = form.field(
+                    Control::ObsPort,
+                    &caption,
+                    None,
+                    &page.port,
+                    "",
+                    false,
+                    false,
+                );
+                port_done = done;
+                if let Some(text) = text {
+                    form.out.intents.push(Intent::ObsPort(text));
+                }
+            },
+        );
+        *commit |= host_done | port_done;
         let caption = self.tr.t("obs-password");
         let note = self.tr.t("obs-password-note");
         let (text, done) = self.field(
@@ -1511,17 +1599,12 @@ impl Form<'_> {
             true,
             false,
         );
-        commit |= done;
+        *commit |= done;
         if let Some(text) = text {
             self.out.intents.push(Intent::ObsPassword(text));
         }
-        self.note(&page.status, tone_color(&self.ui.theme(), page.tone));
-        if let Some(name) = &page.missing_input {
-            let text = self
-                .tr
-                .t_args("obs-source-missing", &[("name", name.clone())]);
-            self.note(&text, self.ui.theme().black_text);
-        }
+        let hint = self.tr.t("obs-ws-hint");
+        self.note(&hint, self.ui.theme().text.muted);
         let test = self.tr.t("obs-test");
         let response = patmos_kit::Button::new(&test)
             .width(patmos_kit::Width::Fixed(patmos_kit::BUTTON_W))
@@ -1531,24 +1614,6 @@ impl Form<'_> {
         if page.can_test && response.intent.is_some() {
             self.out.intents.push(Intent::ObsTest);
         }
-        let hint = self.tr.t("obs-ws-hint");
-        self.note(&hint, self.ui.theme().text.muted);
-        commit_all.set(commit_all.get() | commit);
-    }
-
-    fn obs_playback(&mut self, page: &ObsIn, commit_all: &std::cell::Cell<bool>) {
-        let mut commit = false;
-        self.card(|form| {
-            let heading = form.tr.t("settings-obs-playback");
-            form.heading(&heading);
-            form.obs_playback_fields(page, commit_all, &mut commit);
-        });
-        self.card(|form| {
-            let heading = form.tr.t("settings-obs-links");
-            form.heading(&heading);
-            form.obs_links(&page.links);
-        });
-        commit_all.set(commit_all.get() | commit);
     }
 
     fn obs_playback_fields(
@@ -1629,7 +1694,10 @@ impl Form<'_> {
         })
     }
 
+    /// One link per page, on the address Patmos picked, and the three steps in OBS.
     fn obs_links(&mut self, links: &ObsLinks) {
+        let heading = self.tr.t("obs-card-lyrics");
+        self.heading(&heading);
         if !links.remote_on {
             let text = self.tr.t("obs-off");
             self.note(&text, self.ui.theme().text.primary);
@@ -1637,12 +1705,6 @@ impl Form<'_> {
             self.press(Control::ObsRemoteOn, &label, Intent::ObsRemoteOn);
             return;
         }
-        let label = self.tr.t(if links.has_link {
-            "obs-new-link"
-        } else {
-            "obs-generate"
-        });
-        self.press(Control::ObsLink, &label, Intent::ObsLink);
         if links.keep_note {
             let note = self.tr.t("obs-keep");
             self.note(&note, self.ui.theme().text.muted);
@@ -1650,20 +1712,107 @@ impl Form<'_> {
         if let Some(message) = &links.no_address {
             self.note(message, self.ui.theme().text.muted);
         }
-        let copy = self.tr.t("obs-copy");
         let mut index = 0;
         for page in &links.pages {
-            self.note(&page.label, self.ui.theme().text.muted);
-            for url in &page.urls {
-                self.selectable(url);
-                self.press(Control::ObsCopy(index), &copy, Intent::Copy(url.clone()));
+            self.obs_link(index, &page.label, &page.url);
+            index += 1;
+        }
+        // The other addresses take the steps' place, so the page does not grow past the window.
+        if !links.pages.is_empty() && !links.other {
+            for step in ["obs-step-1", "obs-step-2", "obs-step-3"] {
+                let step = self.tr.t(step);
+                self.note(&step, self.ui.theme().text.muted);
+            }
+        }
+        let others = links.pages.iter().any(|page| !page.others.is_empty());
+        let label = self.tr.t(if links.has_link {
+            "obs-new-link"
+        } else {
+            "obs-generate"
+        });
+        let other = self.tr.t("obs-other");
+        let width = patmos_kit::BUTTON_W;
+        let row = self.ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = self.metrics.space(space::SM);
+            let new = patmos_kit::Button::new(&label)
+                .width(patmos_kit::Width::Fixed(width))
+                .show(ui, self.metrics, Control::ObsLink);
+            let other = others.then(|| {
+                patmos_kit::Button::new(&other)
+                    .on(links.other)
+                    .width(patmos_kit::Width::Fixed(width))
+                    .show(ui, self.metrics, Control::ObsOtherAddress)
+            });
+            (new, other)
+        });
+        let (new, other) = row.inner;
+        self.record(Control::ObsLink, new.rect);
+        if new.intent.is_some() {
+            self.out.intents.push(Intent::ObsLink);
+        }
+        if let Some(response) = other {
+            self.record(Control::ObsOtherAddress, response.rect);
+            if response.intent.is_some() {
+                self.out.intents.push(Intent::ObsOtherAddress);
+            }
+        }
+        if !links.other {
+            return;
+        }
+        for page in &links.pages {
+            for url in &page.others {
+                self.obs_link(index, &page.label, url);
                 index += 1;
             }
         }
-        if !links.pages.is_empty() {
-            let hint = self.tr.t("obs-hint");
-            self.note(&hint, self.ui.theme().text.muted);
+    }
+
+    /// The page's name, its address to select, and "Copiar" at the right.
+    fn obs_link(&mut self, index: usize, label: &str, url: &str) {
+        let metrics = self.metrics;
+        let (row, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), metrics.px(size::CONTROL)),
+            egui::Sense::hover(),
+        );
+        let gap = metrics.space(space::SM);
+        let copy_w = metrics.px(patmos_kit::BUTTON_W).min(row.width());
+        let at = Rect::from_min_max(Pos2::new(row.right() - copy_w, row.top()), row.max);
+        let copy = self.tr.t("obs-copy");
+        let mut child = self.ui.new_child(egui::UiBuilder::new().max_rect(at));
+        let response = patmos_kit::Button::new(&copy)
+            .width(patmos_kit::Width::Fixed(patmos_kit::BUTTON_W))
+            .show(&mut child, metrics, Control::ObsCopy(index));
+        self.record(Control::ObsCopy(index), response.rect);
+        if response.intent.is_some() {
+            self.out.intents.push(Intent::Copy(url.to_owned()));
         }
+        let name = Rect::from_min_size(row.min, Vec2::new(metrics.px(OBS_NAME_W), row.height()));
+        patmos_kit::paint_text(
+            self.ui,
+            name,
+            label,
+            metrics.font(TextRole::Body),
+            self.ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let address = Rect::from_min_max(
+            Pos2::new(name.right() + gap, row.top()),
+            Pos2::new((at.left() - gap).max(name.right() + gap), row.bottom()),
+        );
+        let mut text = self.ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(address)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        text.add(
+            egui::Label::new(
+                egui::RichText::new(url)
+                    .font(metrics.font(TextRole::Small))
+                    .color(text.theme().text.soft),
+            )
+            .selectable(true)
+            .truncate(),
+        );
     }
 
     fn sound(&mut self, page: &SoundIn) {
@@ -2309,18 +2458,18 @@ mod tests {
     }
 
     fn links(remote_on: bool) -> ObsLinks {
+        let page = |label: &str, path: &str| LinkPage {
+            label: label.to_owned(),
+            url: format!("http://192.168.0.5:7171/obs/{path}?t=abc"),
+            others: vec![format!("http://igreja:7171/obs/{path}?t=abc")],
+        };
         ObsLinks {
             remote_on,
             has_link: true,
-            pages: vec![LinkPage {
-                label: "Letra".to_owned(),
-                urls: vec![
-                    "http://igreja:7171/obs/lyrics?t=abc".to_owned(),
-                    "http://192.168.0.5:7171/obs/lyrics?t=abc".to_owned(),
-                ],
-            }],
+            pages: vec![page("Letra", "lyrics"), page("Mídia", "media")],
             keep_note: false,
             no_address: None,
+            other: true,
         }
     }
 
@@ -2417,8 +2566,11 @@ mod tests {
             Control::ObsSceneAfter,
             Control::ObsTest,
             Control::ObsLink,
+            Control::ObsOtherAddress,
             Control::ObsCopy(0),
             Control::ObsCopy(1),
+            Control::ObsCopy(2),
+            Control::ObsCopy(3),
         ] {
             assert!(shown.contains(&control), "{control:?} missing in {shown:?}");
         }
@@ -2443,7 +2595,7 @@ mod tests {
         assert_eq!(
             click(&page, center(Control::ObsCopy(1))),
             [Intent::Copy(
-                "http://192.168.0.5:7171/obs/lyrics?t=abc".to_owned()
+                "http://192.168.0.5:7171/obs/media?t=abc".to_owned()
             )]
         );
         assert!(
@@ -4234,6 +4386,46 @@ mod tests {
                     let over = overflow_in(language, size, page);
                     if over > 0.5 {
                         failures.push(format!("{name} {language} {size:?} overflows by {over}"));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn the_seven_obs_states_fit_in_both_languages_at_both_sizes() {
+        let states = [
+            ("obs-status-off", Tone::Neutral),
+            ("obs-status-connecting", Tone::Neutral),
+            ("obs-status-connected", Tone::Good),
+            ("obs-status-wrong-password", Tone::Warning),
+            ("obs-status-not-found", Tone::Warning),
+            ("obs-status-timeout", Tone::Warning),
+            ("obs-status-other", Tone::Warning),
+        ];
+        let mut failures = Vec::new();
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            for (id, tone) in states {
+                let mut page = obs(true, true);
+                let Page::Obs(inner) = &mut page else {
+                    unreachable!()
+                };
+                inner.status = tr.t_args(
+                    id,
+                    &[
+                        ("version", "31.0.2".to_owned()),
+                        ("error", "connection reset by peer".to_owned()),
+                    ],
+                );
+                inner.tone = tone;
+                inner.missing_input = None;
+                inner.links.other = false;
+                for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+                    let over = overflow_in(language, size, &page);
+                    if over > 0.5 {
+                        failures.push(format!("{id} {language} {size:?} overflows by {over}"));
                     }
                 }
             }

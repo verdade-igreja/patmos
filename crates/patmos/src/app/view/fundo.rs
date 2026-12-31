@@ -4,13 +4,15 @@
 //! clicks: a tile (it goes live), a colour, "Usar agora". Every rectangle comes from the
 //! panel's size alone: a disabled control keeps its place, and the grid scrolls.
 
-use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+};
 use patmos_kit::{
     Button, Card, ChoiceGrid, ChoiceIntent, ColourPicker, ColourPickerIntent, Confirm,
     ConfirmIntent, Cut, Field, Icon, IconButton, Metrics, Prompt, SegmentIntent, Segmented, Select,
     SelectIntent, Size, SliderRow, SliderRowIntent, SliderScale, SwatchIntent, Swatches, Switch,
-    TextInput, TextIntent, TextRole, ThemeExt, Variant, Width, choice_grid, colour_picker, place,
-    radius, size, slider_row, space,
+    TextInput, TextIntent, TextRole, ThemeExt, TooltipExt, Variant, Width, choice_grid,
+    colour_picker, place, radius, size, slider_row, space,
 };
 
 use super::super::template_editor::{fit_aspect, output_aspect};
@@ -75,13 +77,14 @@ pub(crate) const FAVOURITES: usize = 1;
 /// The editor's right column of tabs and controls.
 pub(crate) const COL_W: f32 = 420.0;
 /// Label of a slider row and of BPM.
-const LABEL_W: f32 = 96.0;
+const BPM_LABEL_W: f32 = 36.0;
+const BEATS_LABEL_W: f32 = 108.0;
 /// Previous / next beside the movement select.
 const ARROW: f32 = size::CONTROL;
 /// BPM and beats fields, and "Tap = 1".
 const BPM_W: f32 = 64.0;
 const BEATS_W: f32 = 56.0;
-const TAP_W: f32 = 96.0;
+const TAP_W: f32 = 104.0;
 /// Modelos… and Sortear.
 const MODELOS_W: f32 = 128.0;
 const SORTEAR_W: f32 = 112.0;
@@ -2032,7 +2035,9 @@ impl Page<'_> {
             Intent::BackdropBrightness,
         );
         let _ = col.top(metrics.space(space::SM));
-        let speed_text = seconds_text(editor.loop_seconds);
+        let loops =
+            |seconds: f32| tr.t_args("fundo-speed-value", &[("time", seconds_text(seconds))]);
+        let speed_text = loops(editor.loop_seconds);
         let speed_label = tr.t("fundo-speed");
         self.slider(
             ui,
@@ -2048,7 +2053,7 @@ impl Page<'_> {
                 default: SPEED_DEFAULT,
                 scale: SliderScale::Logarithmic,
                 text: &speed_text,
-                widest: "120 s",
+                widest: &loops(120.0),
                 enabled: true,
                 width: column_w,
             },
@@ -2189,6 +2194,7 @@ impl Page<'_> {
                 .selected(Some(scene))
                 .width(Width::Fixed(select_w)),
         );
+        self.tip(ui, picked.rect, scene_control);
         self.out.controls.push((scene_control, picked.rect));
         if let Some(SelectIntent::Pick(scene)) = picked.intent {
             self.out
@@ -2215,7 +2221,7 @@ impl Page<'_> {
         let metrics = self.metrics;
         let tr = self.tr;
         let theme = ui.theme();
-        let label = Rect::from_min_size(row.min, Vec2::new(metrics.px(LABEL_W), row.height()));
+        let label = Rect::from_min_size(row.min, Vec2::new(metrics.px(BPM_LABEL_W), row.height()));
         patmos_kit::paint_text(
             ui,
             label,
@@ -2247,6 +2253,7 @@ impl Page<'_> {
                 invalid: false,
             },
         );
+        self.tip(ui, label.union(bpm), Control::BackdropBpm);
         self.out.controls.push((Control::BackdropBpm, bpm));
         match bpm_shown.intent {
             Some(TextIntent::Changed) => self.out.intents.push(Intent::BackdropBpm(bpm_text)),
@@ -2255,7 +2262,7 @@ impl Page<'_> {
         }
         let beats_label = Rect::from_min_size(
             Pos2::new(bpm.right() + metrics.space(space::SM), row.top()),
-            Vec2::new(metrics.px(LABEL_W), row.height()),
+            Vec2::new(metrics.px(BEATS_LABEL_W), row.height()),
         );
         patmos_kit::paint_text(
             ui,
@@ -2288,6 +2295,7 @@ impl Page<'_> {
                 invalid: false,
             },
         );
+        self.tip(ui, beats_label.union(beats), Control::BackdropBeats);
         self.out.controls.push((Control::BackdropBeats, beats));
         match beats_shown.intent {
             Some(TextIntent::Changed) => self.out.intents.push(Intent::BackdropBeats(beats_text)),
@@ -2307,6 +2315,7 @@ impl Page<'_> {
             TAP_W,
             Intent::BackdropTap,
         );
+        self.tip(ui, tap, Control::BackdropTap);
     }
 
     fn slider(
@@ -2319,10 +2328,38 @@ impl Page<'_> {
     ) {
         let mut at = place(ui, row, control);
         let shown = slider_row(&mut at, self.metrics, control, slider);
+        self.tip(ui, shown.rect, control);
         self.out.controls.push((control, shown.rect));
         if let Some(SliderRowIntent::Set(value)) = shown.intent {
             self.out.intents.push(intent(value));
         }
+    }
+
+    /// One line about what the eye will see, over the whole control.
+    fn tip(&self, ui: &mut egui::Ui, rect: Rect, control: Control) {
+        let id = match control {
+            Control::BackdropMovement(0) | Control::BackdropLayerScene => "fundo-tip-movement",
+            Control::BackdropBrightness => "fundo-tip-brightness",
+            Control::BackdropSpeed => "fundo-tip-speed",
+            Control::BackdropBpm => "fundo-tip-bpm",
+            Control::BackdropBeats => "fundo-tip-beats",
+            Control::BackdropTap => "fundo-tip-tap",
+            Control::BackdropVignette => "fundo-tip-vignette",
+            Control::BackdropGrain => "fundo-tip-dither",
+            Control::BackdropLayerAmount => "fundo-tip-strength",
+            Control::BackdropLayerZoom => "fundo-tip-zoom",
+            Control::BackdropLayerSeed => "fundo-tip-variation",
+            Control::BackdropLayerHue => "fundo-tip-hue",
+            Control::BackdropLayerSat => "fundo-tip-saturation",
+            Control::BackdropLayerSpeed => "fundo-tip-layer-speed",
+            _ => return,
+        };
+        ui.interact(
+            rect,
+            egui::Id::unique(("fundo-tip", control)),
+            Sense::hover(),
+        )
+        .tooltip(self.tr.t(id));
     }
 
     fn bottom_row(&mut self, ui: &mut egui::Ui, actions: Rect, editor: &EditorIn) {

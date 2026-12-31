@@ -37,12 +37,13 @@ deck's cards, which keep a 16:9 frame.
 ## One library
 
 [design/16-library](design/16-library/notes.md): ticket 01 (the data) is built. Tickets 02 to 11
-are not.
+are not (07 was claimed on 2026-12-31; each ticket's status line says where it stands).
 
 ## Release
 
-0.15.0, after the work above that is meant to be in it. Version in `Cargo.toml`, tag `v0.15.0`,
-notes in `docs/release-notes/`.
+`v0.15.0` shipped on 2026-12-31 without the changes landed later that day: the arrangement hidden,
+search in the bottom bar, "Desfazer" beside "Voltar", the new app icon, the notice card and the
+preview shapes. They need a next release.
 
 ## Small
 

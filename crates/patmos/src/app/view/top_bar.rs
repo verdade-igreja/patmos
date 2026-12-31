@@ -28,7 +28,7 @@ pub(crate) const LIGHTS_W: f32 = 80.0;
 const BRAND_W: f32 = 88.0;
 /// The app mark before the word, square, at scale 1.
 const LOGO: f32 = 20.0;
-/// The live group's slot at the bar's right, at scale 1: "AO VIVO", the title, "2 / 3".
+/// The live group's slot at the bar's right, at scale 1: "NO AR", the title, "2 / 3".
 /// Fixed, so the room the title ellipsizes in and the count's end never move.
 pub(crate) const LIVE_W: f32 = 520.0;
 /// Below this window width (design points) the menus fold into one button.
@@ -246,7 +246,7 @@ pub(crate) fn enables(
 /// The live pill, the title and the count. `None` when nothing is on the output.
 ///
 /// The count is `"{n} / {count}"` when `place` is a 0-based index and a count, and `None` when
-/// the live item has no slides. The pill is "AO VIVO" / "LIVE" while the church can see the
+/// the live item has no slides. The pill is "NO AR" / "ON AIR" while the church can see the
 /// output, and "Projeção desligada" / "Projection off" when it cannot.
 pub(crate) fn on_air_parts(
     tr: &Tr,
@@ -1179,9 +1179,9 @@ pub(crate) fn live_slot(room: Rect, metrics: Metrics) -> Rect {
     Rect::from_min_max(Pos2::new(room.right() - width, room.top()), room.max)
 }
 
-/// Right-aligned in the slot: "AO VIVO", the title (ellipsized), then the count flush right.
+/// Right-aligned in the slot: "NO AR", the title (ellipsized), then the count flush right.
 /// The count's end never moves; the pill sits just before the title.
-/// The mark's width is the longer of "AO VIVO" and "Projeção desligada" with its icon, so
+/// The mark's width is the longer of "NO AR" and "Projeção desligada" with its icon, so
 /// hiding the projection does not move the title.
 fn on_air(
     ui: &mut egui::Ui,
@@ -1732,7 +1732,7 @@ mod tests {
         assert_eq!(
             on_air_parts(&pt, Some("Graça"), Some((1, 3)), true),
             Some((
-                "AO VIVO".to_owned(),
+                "NO AR".to_owned(),
                 "Graça".to_owned(),
                 Some("2 / 3".to_owned())
             ))
@@ -1740,14 +1740,14 @@ mod tests {
         assert_eq!(
             on_air_parts(&en, Some("Grace"), Some((0, 4)), true),
             Some((
-                "LIVE".to_owned(),
+                "ON AIR".to_owned(),
                 "Grace".to_owned(),
                 Some("1 / 4".to_owned())
             ))
         );
         assert_eq!(
             on_air_parts(&en, Some("Grace"), None, true),
-            Some(("LIVE".to_owned(), "Grace".to_owned(), None))
+            Some(("ON AIR".to_owned(), "Grace".to_owned(), None))
         );
         assert_eq!(
             on_air_parts(&pt, Some("Graça"), Some((1, 3)), false),

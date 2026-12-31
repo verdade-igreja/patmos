@@ -2892,7 +2892,7 @@ mod tests {
                 left_inset: 0.0,
                 captions: false,
             },
-            notice: Some("O item ao vivo não está mais no roteiro."),
+            notice: Some("O item no ar não está mais no roteiro."),
             notice_warning: false,
             notice_action: None,
             monitors: super::monitors::State {
@@ -3028,7 +3028,7 @@ mod tests {
 
     #[test]
     fn the_notice_bar_prefers_a_notice_and_keeps_the_background_error() {
-        let recovery = "O item ao vivo não está mais no roteiro.";
+        let recovery = "O item no ar não está mais no roteiro.";
         let background = "background: missing.png: no such file";
         assert_eq!(
             notice_line(Some(recovery), Some(background), false),
@@ -3211,7 +3211,7 @@ mod tests {
         let centre = expanded();
         let regions = laid(size, shown(true), centre);
         let mut input = sample_frame();
-        input.notice = Some("O item ao vivo não está mais no roteiro.");
+        input.notice = Some("O item no ar não está mais no roteiro.");
         let mut shapes = Vec::new();
         for _ in 0..2 {
             let mut output = ctx.run_ui(

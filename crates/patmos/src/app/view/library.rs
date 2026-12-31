@@ -330,12 +330,12 @@ fn tab_label(kind: Library) -> &'static str {
 }
 
 /// The name of the section new items go to: the chosen one, else the end of the run order.
-fn target_name(tr: &Tr, state: &State<'_>) -> String {
+/// The section chosen to add in; `None` is the end of the run order.
+fn target_section(state: &State<'_>) -> Option<String> {
     state
         .target
         .and_then(|index| state.targets.get(index))
         .cloned()
-        .unwrap_or_else(|| tr.t("new-song-end"))
 }
 
 /// Draws the page in `parts`: the header's section menu, the body and the foot.
@@ -397,7 +397,10 @@ fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         ),
         Vec2::new(m.px(TARGET_W), control),
     );
-    let label = tr.t_args("new-song-adding", &[("section", target_name(tr, state))]);
+    let label = match target_section(state) {
+        Some(section) => tr.t_args("new-song-adding", &[("section", section)]),
+        None => tr.t("new-song-adding-end"),
+    };
     let mut child = place(ui, at, "library-target");
     let clicked = Button::new(&label)
         .variant(Variant::Outline)
@@ -572,14 +575,14 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         }
         out.controls.push((Control::Plain, plain));
     }
-    let section = target_name(tr, state);
-    let label = if state.marked > 1 {
-        tr.t_args(
-            "lib-add-n-in",
-            &[("count", state.marked.to_string()), ("section", section)],
-        )
-    } else {
-        tr.t_args("lib-add-in", &[("section", section)])
+    let count = ("count", state.marked.to_string());
+    let label = match target_section(state) {
+        Some(section) if state.marked > 1 => {
+            tr.t_args("lib-add-n-in", &[count, ("section", section)])
+        }
+        Some(section) => tr.t_args("lib-add-in", &[("section", section)]),
+        None if state.marked > 1 => tr.t_args("lib-add-n-end", &[count]),
+        None => tr.t("lib-add-end"),
     };
     let mut at = place(ui, main, "library-add");
     if Button::new(&label)

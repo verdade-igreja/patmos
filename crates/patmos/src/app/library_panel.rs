@@ -2317,7 +2317,7 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         app.remove_deck_image(item, 1, &ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
-        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice.as_deref(), Some("Imagem excluída"));
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
         app.apply_notice_action(&ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a, b]);
@@ -2509,7 +2509,7 @@ mod tests {
         app.notice = Some("Aviso anterior".to_owned());
         app.remove_deck_image(item, 1, &ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
-        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice.as_deref(), Some("Imagem excluída"));
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
     }
 

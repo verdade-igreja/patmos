@@ -206,7 +206,7 @@ mod tests {
         assert_eq!(tr.t("nothing-live"), "Nada no ar");
         assert_eq!(
             tr.t("preview-mode-tip"),
-            "Clique mostra na prévia; duplo clique envia ao vivo"
+            "Clique mostra na prévia; duplo clique põe no ar"
         );
         assert_eq!(tr.t("library-search"), "Buscar em toda a biblioteca");
         assert_eq!(tr.t("monitor"), "Monitor");
@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(tr.t_args("output-size", &[("size", "—".into())]), "Saída —");
         assert_eq!(
             tr.t_args("live", &[("size", "1920×1080".into())]),
-            "Ao vivo · 1920×1080"
+            "No ar · 1920×1080"
         );
         assert_eq!(tr.t("preview-mode"), "Modo prévia");
         assert_eq!(
@@ -344,7 +344,7 @@ mod tests {
         );
         assert_eq!(
             tr.t_args("live", &[("size", "1920×1080".into())]),
-            "Live · 1920×1080"
+            "On air · 1920×1080"
         );
         assert_eq!(tr.t("preview-mode"), "Preview mode");
         assert_eq!(
@@ -372,15 +372,15 @@ mod tests {
         );
         assert_eq!(
             pt.t_count("media-delete-uses", 1),
-            "1 item do roteiro usa esta mídia e será removido."
+            "1 item do roteiro usa esta mídia e sairá do roteiro."
         );
         assert_eq!(
             pt.t_count("media-delete-uses", 3),
-            "3 itens do roteiro usam esta mídia e serão removidos."
+            "3 itens do roteiro usam esta mídia e sairão do roteiro."
         );
         assert_eq!(pt.t("media-choose"), "Escolha o fundo do evento");
         assert_eq!(pt.t("media-change"), "Trocar fundo…");
-        assert_eq!(pt.t("media-remove"), "Remover fundo");
+        assert_eq!(pt.t("media-remove"), "Tirar fundo");
 
         let en = Tr::new("en");
         assert_eq!(en.t("media"), "Media");
@@ -429,13 +429,13 @@ mod tests {
         let pt = Tr::new("pt-BR");
         assert_eq!(
             pt.t_args("event-template", &[("name", "Padrão".into())]),
-            "Modelo do evento: Padrão"
+            "Aparência do evento: Padrão"
         );
         assert_eq!(
             pt.t_args("item-template", &[("name", "Culto".into())]),
-            "Modelo: Culto"
+            "Aparência: Culto"
         );
-        assert_eq!(pt.t("item-template-event"), "Usar o do evento");
+        assert_eq!(pt.t("item-template-event"), "Usar a do evento");
         assert_eq!(pt.t("format-bold"), "B");
         assert_eq!(pt.t("format-italic"), "I");
         assert_eq!(pt.t("format-emphasis"), "★");
@@ -446,11 +446,11 @@ mod tests {
         let en = Tr::new("en");
         assert_eq!(
             en.t_args("event-template", &[("name", "Standard".into())]),
-            "Event template: Standard"
+            "Event text look: Standard"
         );
         assert_eq!(
             en.t_args("item-template", &[("name", "Evening".into())]),
-            "Template: Evening"
+            "Text look: Evening"
         );
         assert_eq!(en.t("item-template-event"), "Use the event's");
         assert_eq!(en.t("format-bold-tip"), "Bold (Ctrl+B)");
@@ -458,13 +458,13 @@ mod tests {
         assert_eq!(en.t("format-emphasis-tip"), "Emphasis (Ctrl+E)");
         assert_eq!(
             pt.t("template-protected"),
-            "O modelo padrão não pode ser excluído."
+            "A aparência padrão não pode ser excluída."
         );
         assert_eq!(pt.t("template-keep-editing"), "Continuar editando");
         assert_eq!(pt.t("template-builtin-tag"), "padrão");
         assert_eq!(
             en.t("template-protected"),
-            "The standard template cannot be deleted."
+            "The standard text look cannot be deleted."
         );
         assert_eq!(en.t("template-keep-editing"), "Keep editing");
         assert_eq!(
@@ -580,5 +580,105 @@ mod tests {
             en.t_args("obs-source-missing", &[("name", "Patmos Vídeo".into())]),
             "Source not found (Patmos Vídeo)"
         );
+    }
+
+    /// One word for each thing (15-ux/15, GLOSSARY.md): a retired word fails here.
+    #[test]
+    fn retired_words_are_in_no_catalog_and_not_on_the_phone() {
+        const PT_WORDS: &[&str] = &[
+            "ao vivo",
+            "publicar",
+            "despublicar",
+            "mostrar agora",
+            "esconder tudo",
+            "mostrar tudo",
+            "modelo de letra",
+            "modelos de letra",
+            "playlist",
+            "apagar",
+            "remover",
+            "aviso",
+            "avisos",
+            "encaixe do arquivo",
+            "em fim do roteiro",
+        ];
+        const EN_WORDS: &[&str] = &[
+            "live",
+            "go live",
+            "publish",
+            "unpublish",
+            "show now",
+            "hide all",
+            "lyric template",
+            "lyric templates",
+            "text model",
+            "playlist",
+        ];
+        fn has(text: &str, word: &str) -> bool {
+            let text = text.to_lowercase();
+            let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphabetic());
+            text.match_indices(word).any(|(at, _)| {
+                edge(text[..at].chars().next_back()) && edge(text[at + word.len()..].chars().next())
+            })
+        }
+        /// The words a catalog shows: no comments, ids or variables. The search synonyms
+        /// (`find-words-*`) are what people type, not what Patmos says.
+        fn shown(catalog: &str) -> String {
+            let mut out = String::new();
+            let mut synonyms = false;
+            for line in catalog.lines().filter(|line| !line.starts_with('#')) {
+                let value = if line.starts_with([' ', '}', '*', '[']) {
+                    line
+                } else {
+                    synonyms = line.starts_with("find-words-");
+                    line.split_once('=').map_or("", |(_, value)| value)
+                };
+                if synonyms {
+                    continue;
+                }
+                // Drop `{ $name }` placeables, keep the text around them.
+                let mut rest = value;
+                while let Some(at) = rest.find('$') {
+                    out.push_str(&rest[..at]);
+                    let name = rest[at + 1..]
+                        .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+                        .map_or(rest.len(), |end| at + 1 + end);
+                    rest = &rest[name..];
+                }
+                out.push_str(rest);
+                out.push('\n');
+            }
+            out
+        }
+        /// The values of the phone's flat JSON catalog.
+        fn values(json: &str) -> String {
+            json.lines()
+                .filter_map(|line| line.split_once(':'))
+                .map(|(_, value)| format!("{value}\n"))
+                .collect()
+        }
+        let phone = |name: &str| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../patmos-remote/web")
+                .join(name);
+            std::fs::read_to_string(path).expect("the phone's file")
+        };
+        let checks = [
+            ("pt-BR.ftl", shown(PT_BR), PT_WORDS),
+            ("en.ftl", shown(EN), EN_WORDS),
+            ("pt-BR.json", values(&phone("i18n/pt-BR.json")), PT_WORDS),
+            ("en.json", values(&phone("i18n/en.json")), EN_WORDS),
+            // The page and its script carry Portuguese only as fallback text; in them
+            // "live" is also a name in the code.
+            ("index.html", phone("index.html"), PT_WORDS),
+            ("app.js", phone("app.js"), PT_WORDS),
+        ];
+        let mut found = Vec::new();
+        for (file, text, words) in checks {
+            for word in words.iter().filter(|word| has(&text, word)) {
+                found.push(format!("{file}: {word}"));
+            }
+        }
+        assert!(found.is_empty(), "retired words: {found:?}");
     }
 }

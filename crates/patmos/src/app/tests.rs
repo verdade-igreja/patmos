@@ -6459,7 +6459,7 @@ fn an_empty_install_reaches_a_slide_on_the_wall_with_what_the_screen_offers() {
 
     click_text(&window, &mut app, "Montar o roteiro");
     click_text(&window, &mut app, "Uma luz");
-    click_text(&window, &mut app, "Adicionar em Fim do roteiro");
+    click_text(&window, &mut app, "Adicionar no fim do roteiro");
     assert!(
         app.items
             .iter()

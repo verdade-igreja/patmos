@@ -9,6 +9,7 @@ use patmos_kit::ThemeExt;
 use patmos_kit::{self, Metrics, TextRole, space};
 
 use super::top_bar::AutoMark;
+use crate::i18n::Tr;
 
 /// The heading row over the picture, at scale 1.
 pub(crate) const HEADING_H: f32 = 22.0;
@@ -135,6 +136,46 @@ pub(super) fn show_minimize(ui: &mut egui::Ui, slot: Rect, metrics: Metrics, tip
         .size(patmos_kit::Size::Sm)
         .variant(patmos_kit::Variant::Ghost)
         .show(&mut child, metrics, "minimize")
+        .intent
+        .is_some()
+}
+
+/// Where the button that turns the projection off goes: the top left corner of the picture.
+fn projection_rect(picture: Rect, metrics: Metrics) -> Rect {
+    Rect::from_min_size(
+        picture.min + Vec2::splat(metrics.space(space::XS)),
+        Vec2::splat(metrics.px(patmos_kit::size::CONTROL_SM)),
+    )
+}
+
+/// The button that closes the output window and frees the screen, or opens it again. Call it
+/// after the picture is painted, so it stays over the dim. True when it was clicked.
+pub(crate) fn show_projection(
+    ui: &mut egui::Ui,
+    picture: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    hidden: bool,
+    enabled: bool,
+) -> bool {
+    if picture.width() <= 0.0 || picture.height() <= 0.0 {
+        return false;
+    }
+    let tip = tr.t(if hidden {
+        "projection-turn-on"
+    } else {
+        "projection-turn-off"
+    });
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("monitor-projection")
+            .max_rect(projection_rect(picture, metrics))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    patmos_kit::IconButton::new(patmos_kit::Icon::Power, &tip)
+        .size(patmos_kit::Size::Sm)
+        .enabled(enabled)
+        .show(&mut child, metrics, "projection")
         .intent
         .is_some()
 }
@@ -409,8 +450,6 @@ mod tests {
     fn the_badge_wins_and_the_caption_fits_at_both_windows() {
         use patmos_core::Clear;
 
-        use crate::i18n::Tr;
-
         for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
             for lang in ["pt-BR", "en"] {
                 let tr = Tr::new(lang);
@@ -449,6 +488,12 @@ mod tests {
                     "{lang} {w}×{h}: caption {plate:?} outside {picture:?}"
                 );
                 assert!(picture.contains(plate.center()));
+                let button = projection_rect(picture, metrics);
+                assert!(picture.contains_rect(button), "{button:?} in {picture:?}");
+                assert!(
+                    !button.intersects(plate),
+                    "{lang} {w}×{h}: {button:?} over the caption {plate:?}"
+                );
             }
         }
     }

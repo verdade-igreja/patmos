@@ -53,10 +53,11 @@ pub enum Icon {
     PictureInPicture,
     MusicNote,
     Image,
+    Power,
 }
 
 impl Icon {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::Close,
         Self::Check,
         Self::CaretDown,
@@ -98,6 +99,7 @@ impl Icon {
         Self::PictureInPicture,
         Self::MusicNote,
         Self::Image,
+        Self::Power,
     ];
 
     /// The icon's codepoint in the Phosphor font.
@@ -144,6 +146,7 @@ impl Icon {
             Self::PictureInPicture => '\u{e64c}',
             Self::MusicNote => '\u{e33c}',
             Self::Image => '\u{e2ca}',
+            Self::Power => '\u{e3da}',
         }
     }
 
@@ -191,6 +194,7 @@ impl Icon {
             Self::PictureInPicture => "picture-in-picture",
             Self::MusicNote => "music-note",
             Self::Image => "image",
+            Self::Power => "power",
         }
     }
 }

@@ -1462,9 +1462,16 @@ impl PatmosApp {
             recording: recording_data.as_ref().map(recording::RecordingData::state),
         };
         let painted = view::frame(ui, visibility, centre, &self.tr, &input);
+        let mut projection_clicked = false;
         let ticks = view::Tick::ALL.map(|tick| (tick, view::tick_on(tick, &input.bar)));
         if let Some(rect) = painted.live_picture {
             self.paint_live_in(ui, rect, true, projection_open);
+            let metrics = view::window_metrics(ui.max_rect().size(), self.ui.state.size);
+            let hidden = input.bar.projection_hidden;
+            let free = self.recording.is_none();
+            if view::show_projection(ui, rect, metrics, &self.tr, hidden, free) {
+                projection_clicked = true;
+            }
         }
         if let Some(rect) = painted.viewer_frame {
             self.paint_live_in(ui, rect, false, true);
@@ -1497,7 +1504,13 @@ impl PatmosApp {
             }
             None => Vec::new(),
         };
-        for intent in painted.intents.into_iter().chain(native_pressed) {
+        let projection = projection_clicked.then_some(view::Intent::ToggleProjection);
+        for intent in painted
+            .intents
+            .into_iter()
+            .chain(native_pressed)
+            .chain(projection)
+        {
             if self.floating.topic() == Some(view::Topic::Announcements)
                 && matches!(
                     intent,

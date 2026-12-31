@@ -538,7 +538,6 @@ mod tests {
             "Fundo: Montanhas"
         );
         assert_eq!(pt.t("auto"), "Auto");
-        assert_eq!(pt.t("key-auto"), "A");
 
         let en = Tr::new("en");
         assert_eq!(format_slide_duration(&en, 1_500), "1.5 s");

@@ -50,3 +50,5 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
   search that would hide it is cleared.
 - 2026-12-31: "Criar" has "Fundo animado" (second entry, seven in all). It opens the same editor as
   "Novo fundo" in the strip, and a look saved there is chosen on "Tudo" when the editor closes.
+- 2026-12-31: with nothing found on "Tudo" the page says "Nada com “…”" and offers the lyrics and,
+  under it, the fundo animado with the typed name.

@@ -196,6 +196,7 @@ pub(in crate::app) struct LibraryData {
     locked: bool,
     empty: String,
     action: Option<String>,
+    fundo_action: Option<String>,
     focus_search: bool,
     preview: Option<super::song_detail::DetailData>,
     hint: String,
@@ -307,6 +308,7 @@ impl LibraryData {
             locked: self.locked,
             empty: &self.empty,
             action: self.action.as_deref(),
+            fundo_action: self.fundo_action.as_deref(),
             focus_search: self.focus_search,
             preview: self
                 .preview
@@ -468,7 +470,10 @@ impl PatmosApp {
         let listed = self.listed(kind);
         let panel = &self.library_panel;
         let empty = match kind {
-            RunLibrary::All if typing => self.tr.t("lib-no-match"),
+            RunLibrary::All if typing => self.tr.t_args(
+                "lib-nothing-named",
+                &[("name", self.search.trim().to_owned())],
+            ),
             RunLibrary::All | RunLibrary::Looks => self.tr.t("lib-all-empty"),
             RunLibrary::Songs if self.summaries.is_empty() => self.tr.t("library-empty"),
             RunLibrary::Songs => self.tr.t("library-no-match"),
@@ -481,6 +486,10 @@ impl PatmosApp {
         };
         // Slides, Anúncios and an empty Músicas have their "new" rows right under the text.
         let typed = self.search.trim();
+        let fundo_action = (kind == RunLibrary::All && !typed.is_empty()).then(|| {
+            self.tr
+                .t_args("lib-create-look-named", &[("name", typed.to_owned())])
+        });
         let action = match kind {
             RunLibrary::All | RunLibrary::Songs if !typed.is_empty() => Some(
                 self.tr
@@ -642,6 +651,7 @@ impl PatmosApp {
             locked: self.run_locked,
             empty,
             action,
+            fundo_action,
             focus_search: self.focus_search,
             preview,
             hint,
@@ -950,6 +960,11 @@ impl PatmosApp {
                     } else {
                         self.choose_media_files();
                     }
+                }
+                Intent::EmptyFundo => {
+                    let name = self.search.trim().to_owned();
+                    self.apply_library_intents(vec![view::LibraryIntent::NewLook], data, ctx);
+                    self.backdrop.set_typed_name(name);
                 }
                 Intent::NewDeckImages => self.new_deck_from_files(),
                 Intent::NewDeckFolder => self.new_deck_from_folder(),
@@ -2320,6 +2335,20 @@ mod tests {
         let data = app.library_data(&ctx).expect("a library is open");
         assert!(matches!(app.library_panel.picked[..], [Pick::Look(_)]));
         assert!(data.reveal.is_some(), "its row is scrolled to");
+    }
+
+    #[test]
+    fn nothing_found_on_tudo_offers_a_fundo_with_that_name() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        app.floating.open_topic(Topic::Library);
+        app.library_data(&ctx).expect("a library is open");
+        app.search = "maré".to_owned();
+        app.library_data(&ctx).expect("a library is open");
+        assert_eq!(app.search, "maré");
+        app.apply_library_intents(vec![view::LibraryIntent::EmptyFundo], None, &ctx);
+        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
+        assert_eq!(app.backdrop.typed_name(), Some("maré"));
     }
 
     #[test]

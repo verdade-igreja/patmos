@@ -183,6 +183,8 @@ pub(crate) struct State<'a> {
     /// The button under [`Self::empty`]: "Criar \"texto\"", "Importar…". `None` when the page's own
     /// "new" rows are right under it.
     pub action: Option<&'a str>,
+    /// Under `action`, on "Tudo" with nothing found: a fundo with the typed name.
+    pub fundo_action: Option<&'a str>,
     /// Take the keyboard focus in the search field now (Ctrl/Cmd+F).
     pub focus_search: bool,
     /// Músicas: the song clicked, shown beside the list.
@@ -245,6 +247,7 @@ pub(crate) enum Intent {
     ChooseFiles,
     /// The button of an empty list.
     EmptyAction,
+    EmptyFundo,
     NewDeckImages,
     NewDeckFolder,
     /// Tudo, Imagens or Vídeos.
@@ -287,6 +290,7 @@ pub(crate) enum Control {
     Search,
     /// The button of an empty list.
     EmptyAction,
+    EmptyFundo,
     Row(usize),
     /// The "+" of a tile of the wall.
     TileAdd(usize),
@@ -1152,14 +1156,23 @@ fn map_announce_control(control: announcements::Control) -> Control {
 const EMPTY_W: f32 = 280.0;
 
 /// The one thing to do in an empty list.
-fn empty_button(ui: &mut egui::Ui, rect: Rect, m: Metrics, label: &str) -> bool {
+/// The sign of the first offer of an empty page: a song, or files from the computer.
+fn offer_icon(kind: Library) -> Icon {
+    match kind {
+        Library::All | Library::Songs => Icon::MusicNote,
+        _ => Icon::Plus,
+    }
+}
+
+fn empty_button(ui: &mut egui::Ui, rect: Rect, m: Metrics, icon: Icon, label: &str) -> bool {
     let room = rect.width() - patmos_kit::icon_size(m) - m.space(space::MD) * 3.0;
     let label = patmos_kit::ellipsize(ui, label, m.font(TextRole::Body), room);
-    let mut child = place(ui, rect, "library-empty-action");
+    let salt = ("library-empty-action", icon as u8);
+    let mut child = place(ui, rect, salt);
     Button::new(&label)
-        .icon(Icon::Plus)
+        .icon(icon)
         .width(Width::Fixed(rect.width() / m.scale))
-        .show(&mut child, m, "library-empty-action")
+        .show(&mut child, m, salt)
         .intent
         .is_some()
 }
@@ -1199,7 +1212,9 @@ fn rows(
             let row_h = m.px(LIST_ROW_H);
             across = columns;
             let total = state.rows.len();
-            let blank = usize::from(total == 0) * (1 + usize::from(state.action.is_some()));
+            let offers =
+                usize::from(state.action.is_some()) + usize::from(state.fundo_action.is_some());
+            let blank = usize::from(total == 0) * (1 + offers);
             let count = total + news.len() + blank;
             let lines = count.div_ceil(columns);
             let full = lines as f32 * (row_h + gap);
@@ -1229,11 +1244,22 @@ fn rows(
                         cell(1).min,
                         Vec2::new(column_w.min(m.px(EMPTY_W)), row_h),
                     );
-                    if empty_button(ui, at, m, action) {
+                    if empty_button(ui, at, m, offer_icon(state.kind), action) {
                         intents.push(Intent::EmptyAction);
                     }
                     shown.push((Control::EmptyAction, at));
                     slot = 2;
+                }
+                if let Some(action) = state.fundo_action {
+                    let at = Rect::from_min_size(
+                        cell(slot).min,
+                        Vec2::new(column_w.min(m.px(EMPTY_W)), row_h),
+                    );
+                    if empty_button(ui, at, m, Icon::Waves, action) {
+                        intents.push(Intent::EmptyFundo);
+                    }
+                    shown.push((Control::EmptyFundo, at));
+                    slot += 1;
                 }
             }
             if let Some(index) = state.reveal.filter(|index| *index < total) {
@@ -2300,6 +2326,7 @@ mod tests {
             locked: false,
             empty: "Nada aqui",
             action: None,
+            fundo_action: None,
             focus_search: false,
             preview: None,
             hint: "Clique numa música para ver",

@@ -118,6 +118,7 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
         locked: false,
         empty: "",
         action: None,
+        fundo_action: None,
         focus_search: true,
         preview: None,
         hint: &hint,

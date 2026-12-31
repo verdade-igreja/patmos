@@ -1341,7 +1341,10 @@ fn show_topic(
         input.library.is_some()
             || orders.is_some()
             || matches!(input.setup, Some(run_setup::Page::Templates(_))),
-        None,
+        match &input.setup {
+            Some(run_setup::Page::Templates(state)) => Some(state.can_undo),
+            _ => None,
+        },
         // The library's four topics are one page, titled "Biblioteca". The settings
         // topics are one page, titled "Configurações".
         &tr.t(if input.library.is_some() {
@@ -1387,6 +1390,7 @@ fn show_topic(
         out.setup = run_templates::show(&mut child, framed.parts, metrics, tr, state)
             .intents
             .into_iter()
+            .chain(framed.undo.then_some(run_templates::Intent::Undo))
             .map(run_setup::Intent::Template)
             .collect();
         return out;

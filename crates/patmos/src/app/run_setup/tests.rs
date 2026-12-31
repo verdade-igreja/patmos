@@ -455,6 +455,22 @@ fn a_change_is_stored_at_once_and_ctrl_z_gives_it_back() {
 }
 
 #[test]
+fn desfazer_on_the_templates_page_gives_the_last_change_back() {
+    let (mut app, _) = on_templates();
+    let before = stored(&app);
+    let can_undo = |app: &mut super::super::PatmosApp| match app.setup_page() {
+        Some(super::super::view::SetupPage::Templates(page)) => page.can_undo,
+        _ => panic!("the templates page"),
+    };
+    assert!(!can_undo(&mut app));
+    app.apply_template_intent(TemplateIntent::Remove(TemplateLine::Time(1)));
+    assert!(can_undo(&mut app));
+    app.apply_template_intent(TemplateIntent::Undo);
+    assert_eq!(stored(&app), before);
+    assert!(!can_undo(&mut app));
+}
+
+#[test]
 fn a_bad_time_shows_why_and_is_not_stored() {
     let (mut app, _) = on_templates();
     app.apply_template_intent(TemplateIntent::Text(TemplateLine::Time(0), "9h".into()));

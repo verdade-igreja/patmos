@@ -689,6 +689,7 @@ fn run_types(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         }),
         status: tr.t("song-page-saved"),
         problem: false,
+        can_undo: false,
     });
     paint(
         ui,

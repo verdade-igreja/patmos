@@ -75,6 +75,7 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
             on: index == 0,
             in_run: index == 1,
             swatch: None,
+            behind: None,
             pixels: None,
             lists: &[],
             file: false,

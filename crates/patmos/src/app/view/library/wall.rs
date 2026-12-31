@@ -209,6 +209,18 @@ pub(super) fn of(kind: Library, intent: Intent) -> Intent {
 pub(super) fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, row: &Row<'_>) {
     let corner = CornerRadius::same(m.radius(radius::MD));
     ui.painter().rect_filled(at, corner, Color32::BLACK);
+    if let Some(Swatch::Image(texture)) = row.behind {
+        // Cut to the tile's shape, never stretched.
+        let [width, height] = texture.resolution().map(|side| side.max(1) as f32);
+        let ratio = (at.aspect_ratio() * height / width).max(f32::EPSILON);
+        let cut = Vec2::new(ratio.min(1.0), (1.0 / ratio).min(1.0));
+        ui.painter().image(
+            texture.id(),
+            at,
+            Rect::from_center_size(Pos2::new(0.5, 0.5), cut),
+            Color32::WHITE,
+        );
+    }
     let mark = match row.kind {
         // A video's length; a deck's images.
         Library::Media => row.detail,

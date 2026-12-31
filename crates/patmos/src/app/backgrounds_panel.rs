@@ -2936,6 +2936,24 @@ mod tests {
         // Changed while on air, the wall follows.
         app.set_library_song_background(song, Some(SongBackground::Media(second)), &ctx);
         assert_eq!(wall(app), Some(second));
+        // The Biblioteca shows the song over it, and no other song.
+        app.floating.open_topic(crate::app::view::Topic::Songs);
+        app.reload_summaries().expect("summaries");
+        let _ = app.library_data(&ctx);
+        let data = app.library_data(&ctx).expect("the library is open");
+        let rows = app.library_rows(&data);
+        let mut behind = Vec::new();
+        for index in 0..crate::app::view::LibraryRowSource::len(&rows) {
+            crate::app::view::LibraryRowSource::row(&rows, index, &mut |row| {
+                behind.push(row.behind.is_some());
+            });
+        }
+        assert_eq!(
+            behind.iter().filter(|shown| **shown).count(),
+            1,
+            "{behind:?}"
+        );
+        app.floating.close_topic();
         // The item's own is over the song's, and clearing it gives the song's back.
         app.set_song_background(one, Some(first), &ctx);
         app.set_background_override(Some(second), &ctx);

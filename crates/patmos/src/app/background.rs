@@ -127,7 +127,7 @@ impl super::PatmosApp {
         let media = self.look_of(item).template.background?;
         self.background_source(Some(MediaId(media.0)))
     }
-    fn background_source(&self, id: Option<MediaId>) -> Option<MediaId> {
+    pub(in crate::app) fn background_source(&self, id: Option<MediaId>) -> Option<MediaId> {
         let id = id?;
         self.media.iter().any(|media| media.id == id).then_some(id)
     }

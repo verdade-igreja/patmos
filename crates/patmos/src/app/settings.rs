@@ -587,6 +587,11 @@ impl PatmosApp {
         } else {
             Vec::new()
         };
+        let sets = if self.backdrop.editing() {
+            self.colour_sets(&draft)
+        } else {
+            Vec::new()
+        };
         let featured = if self.backdrop.editing() {
             self.featured_looks()
         } else {
@@ -595,6 +600,7 @@ impl PatmosApp {
         let tr = &self.tr;
         let editor = self.backdrop.editing().then(|| view::FundoEditor {
             featured,
+            sets,
             title: tr.t(if modelos.is_some() {
                 "fundo-title-styles"
             } else {
@@ -781,6 +787,58 @@ impl PatmosApp {
                     scene: scene as usize,
                     name: scene_name(&self.tr, scene),
                     on: scene == draft.scene,
+                    picture: match self.backdrop.style_picture(&recipe) {
+                        Some(texture) => view::FundoPicture::Still(texture),
+                        None => view::fundo_stand(&recipe),
+                    },
+                }
+            })
+            .collect()
+    }
+
+    /// The first screen's colours on the draft's movement: five schemes, with the draft's own
+    /// colours taking a place when they are not among them.
+    fn colour_sets(&mut self, draft: &patmos_backdrop::Recipe) -> Vec<view::FundoColours> {
+        let en = self.tr.lang() == "en";
+        let mine = self.backdrop.scheme();
+        // Spread over the list: neighbours there are shades of one another.
+        let count = patmos_backdrop::PALETTES.len();
+        let mut sets: Vec<Option<usize>> = (0..count)
+            .step_by((count / 5).max(1))
+            .take(5)
+            .map(Some)
+            .collect();
+        match mine {
+            Some(index) if !sets.contains(&mine) => {
+                sets.pop();
+                sets.push(Some(index));
+            }
+            None => {
+                sets.pop();
+                sets.insert(0, None);
+            }
+            _ => {}
+        }
+        let Some(preset) = patmos_backdrop::presets().first() else {
+            return Vec::new();
+        };
+        sets.into_iter()
+            .map(|index| {
+                let palette = index.and_then(|at| patmos_backdrop::PALETTES.get(at));
+                let mut recipe = preset.recipe();
+                recipe.colors = draft.colors.clone();
+                if let Some(palette) = palette {
+                    recipe = recipe.with_palette(palette.colors);
+                }
+                recipe.overlays.clear();
+                recipe.set_movement(0, draft.scene);
+                view::FundoColours {
+                    index,
+                    name: match palette {
+                        Some(palette) => (if en { palette.en } else { palette.pt }).to_owned(),
+                        None => self.tr.t("fundo-custom-colours"),
+                    },
+                    on: index == mine,
                     picture: match self.backdrop.style_picture(&recipe) {
                         Some(texture) => view::FundoPicture::Still(texture),
                         None => view::fundo_stand(&recipe),

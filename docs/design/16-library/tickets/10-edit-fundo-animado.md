@@ -42,3 +42,7 @@ The locks did not come back: "Sortear respects locks" is open.
 2026-12-31 (Claude), third slice: "Começar de um modelo" is under the preview of the sheet, with
 ready looks taken evenly from the list: two rows of four at 1920x1080, one at 960x510 (whole rows
 only, so nothing is cut). Choosing one is undoable. "Ver os 136" stays where it was, beside Estilo.
+
+2026-12-31 (Claude), fourth slice: "Cores" on the sheet's first screen is five schemes drawn on
+the chosen movement, then "Todas…" (the sixteen schemes and the four colours), in place of the one
+bar. The draft's own colours take a place when they are not among the five.

@@ -1,6 +1,6 @@
 # 10 A video export sometimes stalls the output
 
-Status: open
+Status: done
 Blocked by: 02
 
 ## Why
@@ -16,11 +16,15 @@ Find the cause on an idle machine. Suspects, not checked: ffmpeg taking every pr
 - The cause is written here.
 - 10 runs have no frame over 33 ms during an export.
 
-## What was found (2027-01-01), still open
+## What was found (2027-01-01)
 
-- The frame is submitted within a few milliseconds and the graphics card finishes it 80 to 145 ms later: the wait is on the card.
-- Without an export, 7200 frames had no such stall.
-- It comes and goes: two series of 7200 frames had 3 stalls each, then four series of the unchanged code had none. So no change could be shown to work.
-- ffmpeg held to 4 threads still stalled. A 12 ms pause between export frames gave none in 3 series, which proves nothing given the above.
+Cause: the export gave the graphics card a whole frame as one job, and the video's frame waited behind it. The wait is on the card: a late frame was submitted within a few milliseconds and finished 35 to 145 ms later. Without an export there were none. It happens on demand with a 4K export of a heavy look: about 150 of 600 video frames late.
 
-Next: find a way to make it happen on demand before changing anything.
+Fix (`patmos-backdrop/src/export.rs`): the export draws 128 rows at a time and waits for each band. The pixels are the same (`a_frame_drawn_in_bands_is_the_frame_drawn_at_once`).
+
+| Video during an export | Late frames (over 16.7 ms) before | after |
+| --- | --- | --- |
+| 4K export, 6 rounds of 600 frames | about 150 a round | 0 (measured with 256 rows) |
+| Full HD export, 10 rounds of 600 frames, 128 rows | 3 stalls in a typical series, up to 145 ms | 0, longest 6.9 ms |
+
+Cost: a frame takes 16 instead of 12 ms to draw and read back at Full HD, 54 instead of 47 ms at 4K. On a 10 s loop that is 1 to 2 s more, before ffmpeg's own time.

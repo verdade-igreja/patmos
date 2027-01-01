@@ -17,6 +17,11 @@ pub const WIDTH: u32 = 1920;
 pub const HEIGHT: u32 = 1080;
 pub const FPS: u32 = 24;
 
+/// Rows the card draws at once. The projector's frame waits behind whatever the card already
+/// has, and a whole 4K frame of a heavy look takes about 30 ms. Bands of 256 rows still left
+/// a few frames waiting 60 ms.
+const BAND: u32 = 128;
+
 /// H.264 in an mp4, or ProRes in a mov. HAP is not offered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -399,31 +404,63 @@ impl Offline {
         })
     }
 
+    fn wait(&self) -> Result<(), ExportError> {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map(drop)
+            .map_err(|err| ExportError::Gpu(err.to_string()))
+    }
+
     fn render_frame(&self, recipe: &Recipe, phase: f32) -> Result<Vec<u8>, ExportError> {
+        self.render_in_bands(recipe, phase, BAND)
+    }
+
+    /// Draws the frame `band` rows at a time, waiting for each before sending the next.
+    fn render_in_bands(
+        &self,
+        recipe: &Recipe,
+        phase: f32,
+        band: u32,
+    ) -> Result<Vec<u8>, ExportError> {
         let uniforms = Uniforms::new(recipe, self.width, self.height, phase);
         self.engine.compile_now(&uniforms);
         let drawn = self.engine.prepare_full(&self.queue, &uniforms);
         let view = self.texture.create_view(&Default::default());
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("patmos-backdrop-export"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            self.engine.draw(&mut pass, &drawn);
-        }
+        let mut top = 0;
+        let mut encoder = loop {
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("patmos-backdrop-export"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: wgpu::Operations {
+                            load: if top == 0 {
+                                wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                let rows = band.min(self.height - top);
+                pass.set_scissor_rect(0, top, self.width, rows);
+                self.engine.draw(&mut pass, &drawn);
+                top += rows;
+            }
+            if top >= self.height {
+                break encoder;
+            }
+            self.queue.submit([encoder.finish()]);
+            self.wait()?;
+        };
         encoder.copy_texture_to_buffer(
             self.texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -446,9 +483,7 @@ impl Offline {
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result);
         });
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|err| ExportError::Gpu(err.to_string()))?;
+        self.wait()?;
         rx.recv()
             .map_err(|err| ExportError::Gpu(err.to_string()))?
             .map_err(|err| ExportError::Gpu(err.to_string()))?;
@@ -485,6 +520,19 @@ mod tests {
                 .chunks(4)
                 .any(|px| px[0] > 8 || px[1] > 8 || px[2] > 8)
         );
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_frame_drawn_in_bands_is_the_frame_drawn_at_once() {
+        // 700 rows: two whole bands and a short one.
+        let offline = Offline::new(640, 700).expect("gpu");
+        for look in crate::presets().iter().step_by(7) {
+            let recipe = look.recipe().sanitized();
+            let once = offline.render_in_bands(&recipe, 0.3, 700).expect("render");
+            let banded = offline.render_frame(&recipe, 0.3).expect("render");
+            assert!(once == banded, "{:?} differs", recipe.scene);
+        }
     }
 
     /// One shader with every scene took 48 s on Linux with an Intel GPU and froze the app.

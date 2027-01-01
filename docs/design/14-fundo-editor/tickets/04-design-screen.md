@@ -1,6 +1,6 @@
 # 04 Design the fuller editor
 
-Status: drawn, waiting for Gustavo's approval
+Status: done. Superseded by the owner's "build all tickets" (2026-12-24); tickets 06 to 13 are built.
 Blocked by: none, except Gustavo's go
 Suggested model: Opus, with Gustavo approving
 Design: this ticket makes it; decisions in ../notes.md

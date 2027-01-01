@@ -29,6 +29,10 @@ pub(crate) struct State<'a> {
     /// How the chosen picture meets the screen.
     pub encaixe: Encaixe,
     pub on_air: bool,
+    /// The library's pictures, while one is being picked to add.
+    pub library: Option<&'a [Picture<'a>]>,
+    /// The section a new item goes to, when one is chosen.
+    pub section: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +44,10 @@ pub(crate) enum Intent {
     Move(usize, usize),
     Remove(usize),
     AddPictures,
+    /// "Da biblioteca" and "Voltar": the library's pictures in place of the slides, and back.
+    Library(bool),
+    /// The picture at this place in the library's joins the end.
+    AddFromLibrary(usize),
     /// Files let go over the page.
     Drop(Vec<std::path::PathBuf>),
     Encaixe(Encaixe),
@@ -73,6 +81,12 @@ pub(crate) fn show(
         left.min,
         Pos2::new(left.right(), left.bottom() - strip_h - gap),
     );
+    if let Some(library) = state.library {
+        from_library(ui, left, m, tr, library, &mut out);
+        tools(ui, pane, m, tr, state, &mut out);
+        take_drop(ui, body, m, tr, &mut out);
+        return Painted { intents: out };
+    }
     if let Some(picture) = state.pictures.get(state.chosen) {
         preview(
             ui,
@@ -125,7 +139,8 @@ fn pictures(
     let gap = m.space(space::SM);
     let tile = Vec2::new(m.px(TILE[0]), m.px(TILE[1]));
     let across = (((area.width() + gap) / (tile.x + gap)).floor() as usize).max(1);
-    let rows = (state.pictures.len() + 1).div_ceil(across);
+    // The slides, then "+ Imagem" and "Da biblioteca".
+    let rows = (state.pictures.len() + 2).div_ceil(across);
     egui::ScrollArea::vertical()
         .id_salt("edit-deck-pictures")
         .auto_shrink([false, false])
@@ -183,6 +198,89 @@ fn pictures(
             {
                 out.push(Intent::AddPictures);
             }
+            let slot = at(state.pictures.len() + 1);
+            let rect =
+                Rect::from_center_size(slot.center(), Vec2::new(slot.width(), m.px(size::CONTROL)));
+            let label = tr.t("edit-deck-from-library");
+            let mut child = place(ui, rect, "edit-deck-library");
+            if Button::new(&label)
+                .variant(Variant::Outline)
+                .width(Width::Fixed(rect.width() / m.scale))
+                .show(&mut child, m, "edit-deck-library")
+                .intent
+                .is_some()
+            {
+                out.push(Intent::Library(true));
+            }
+        });
+}
+
+/// Every picture of the library; a click adds it and the grid stays, for the next one.
+fn from_library(
+    ui: &mut egui::Ui,
+    area: Rect,
+    m: Metrics,
+    tr: &Tr,
+    library: &[Picture<'_>],
+    out: &mut Vec<Intent>,
+) {
+    let control = m.px(size::CONTROL);
+    let label = tr.t("fundo-back-to-page");
+    let back = Rect::from_min_size(area.min, Vec2::new(m.px(TILE[0]), control));
+    let mut child = place(ui, back, "edit-deck-back");
+    if Button::new(&label)
+        .variant(Variant::Secondary)
+        .width(Width::Fixed(back.width() / m.scale))
+        .show(&mut child, m, "edit-deck-back")
+        .intent
+        .is_some()
+    {
+        out.push(Intent::Library(false));
+    }
+    let grid = Rect::from_min_max(
+        Pos2::new(area.left(), area.top() + control + m.space(space::MD)),
+        area.max,
+    );
+    let mut child = place(ui, grid, "edit-deck-library-grid");
+    child.set_clip_rect(grid);
+    let gap = m.space(space::SM);
+    let tile = Vec2::new(m.px(TILE[0]), m.px(TILE[1]));
+    let across = (((grid.width() + gap) / (tile.x + gap)).floor() as usize).max(1);
+    let rows = library.len().div_ceil(across);
+    egui::ScrollArea::vertical()
+        .id_salt("edit-deck-library")
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            let height = (rows as f32 * (tile.y + gap) - gap).max(0.0);
+            let (all, _) = ui.allocate_exact_size(Vec2::new(grid.width(), height), Sense::hover());
+            let corner = CornerRadius::same(m.radius(radius::SM));
+            for (index, picture) in library.iter().enumerate() {
+                let step = Vec2::new(
+                    (index % across) as f32 * (tile.x + gap),
+                    (index / across) as f32 * (tile.y + gap),
+                );
+                let rect = Rect::from_min_size(all.min + step, tile);
+                let id = ui.scope_id().with(("edit-deck-library-picture", index));
+                let response = ui
+                    .interact(rect, id, Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                ui.painter().rect_filled(rect, corner, Color32::BLACK);
+                if let Some(still) = picture.still {
+                    let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                    ui.painter().image(still.id(), rect, whole, Color32::WHITE);
+                }
+                let theme = ui.theme();
+                let edge = if response.hovered() {
+                    Stroke::new(2.0, theme.tones.accent.fill)
+                } else {
+                    Stroke::new(1.0, theme.border.subtle)
+                };
+                ui.painter()
+                    .rect_stroke(rect, corner, edge, StrokeKind::Inside);
+                if response.clicked() {
+                    out.push(Intent::AddFromLibrary(index));
+                }
+            }
         });
 }
 
@@ -203,7 +301,10 @@ fn tools(
     let inner = pane.shrink(m.space(space::MD));
     let control = m.px(size::CONTROL);
     let add = Rect::from_min_max(Pos2::new(inner.left(), inner.bottom() - control), inner.max);
-    let label = tr.t("edit-file-add");
+    let label = match state.section {
+        Some(section) => tr.t_args("lib-add-in", &[("section", section.to_owned())]),
+        None => tr.t("lib-add-end"),
+    };
     let mut child = place(ui, add, "edit-deck-add");
     if Button::new(&label)
         .variant(Variant::Default)

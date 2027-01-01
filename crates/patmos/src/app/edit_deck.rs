@@ -3,7 +3,7 @@
 
 use eframe::egui;
 use patmos_core::Encaixe;
-use patmos_library::{DeckId, LibraryError, MediaId};
+use patmos_library::{DeckId, LibraryError, MediaId, MediaKind};
 
 use super::library_panel::Pick;
 use super::undo::UndoStep;
@@ -19,21 +19,36 @@ pub(in crate::app) struct EditDeck {
     fits: Vec<Encaixe>,
     chosen: usize,
     pub from: Option<Topic>,
+    /// "Da biblioteca" is open.
+    pub picking: bool,
 }
+
+/// A picture's thumbnail, once painted, and its size.
+type Still = (Option<egui::TextureHandle>, Option<[u32; 2]>);
 
 /// The page's data, copied out of the application.
 pub(in crate::app) struct EditDeckData {
     title: String,
     name: String,
-    pictures: Vec<(Option<egui::TextureHandle>, Option<[u32; 2]>)>,
+    pictures: Vec<Still>,
     chosen: usize,
     encaixe: Encaixe,
     on_air: bool,
+    library: Option<Vec<Still>>,
+    section: Option<String>,
 }
 
 impl EditDeckData {
     pub(in crate::app) fn pictures(&self) -> Vec<view::EditDeckPicture<'_>> {
-        self.pictures
+        Self::shown(&self.pictures)
+    }
+
+    pub(in crate::app) fn library(&self) -> Option<Vec<view::EditDeckPicture<'_>>> {
+        self.library.as_deref().map(Self::shown)
+    }
+
+    fn shown(pictures: &[Still]) -> Vec<view::EditDeckPicture<'_>> {
+        pictures
             .iter()
             .map(|(still, pixels)| view::EditDeckPicture {
                 still: still.as_ref(),
@@ -45,6 +60,7 @@ impl EditDeckData {
     pub(in crate::app) fn state<'a>(
         &'a self,
         pictures: &'a [view::EditDeckPicture<'a>],
+        library: Option<&'a [view::EditDeckPicture<'a>]>,
     ) -> view::EditDeckState<'a> {
         view::EditDeckState {
             title: &self.title,
@@ -53,6 +69,8 @@ impl EditDeckData {
             chosen: self.chosen,
             encaixe: self.encaixe,
             on_air: self.on_air,
+            library,
+            section: self.section.as_deref(),
         }
     }
 }
@@ -73,6 +91,7 @@ impl PatmosApp {
                 fits: kept.fits().to_vec(),
                 chosen: 0,
                 from,
+                picking: false,
             });
         }
     }
@@ -112,8 +131,36 @@ impl PatmosApp {
         }
         let page = self.edit_deck.as_ref()?;
         let (images, chosen) = (page.images.clone(), page.chosen);
-        let pictures = images
+        let pictures = self.stills(&images);
+        let picking = self.edit_deck.as_ref()?.picking;
+        let library = picking.then(|| {
+            let ids = self.library_pictures();
+            self.stills(&ids)
+        });
+        let page = self.edit_deck.as_ref()?;
+        Some(EditDeckData {
+            title: page.title.clone(),
+            name: page.name.clone(),
+            pictures,
+            chosen,
+            encaixe: page.fits.get(chosen).copied().unwrap_or(Encaixe::Fit),
+            on_air: self.deck_on_air(page.deck),
+            library,
+            section: self.target_section_name(),
+        })
+    }
+
+    /// The pictures "Da biblioteca" offers, in the library's order.
+    fn library_pictures(&self) -> Vec<MediaId> {
+        self.media
             .iter()
+            .filter(|media| media.kind == MediaKind::Image)
+            .map(|media| media.id)
+            .collect()
+    }
+
+    fn stills(&mut self, ids: &[MediaId]) -> Vec<Still> {
+        ids.iter()
             .map(|id| {
                 let still = match self.swatch_for(*id) {
                     Swatch::Image(texture) => Some(texture),
@@ -127,16 +174,7 @@ impl PatmosApp {
                     .map(|(w, h)| [w, h]);
                 (still, pixels)
             })
-            .collect();
-        let page = self.edit_deck.as_ref()?;
-        Some(EditDeckData {
-            title: page.title.clone(),
-            name: page.name.clone(),
-            pictures,
-            chosen,
-            encaixe: page.fits.get(chosen).copied().unwrap_or(Encaixe::Fit),
-            on_air: self.deck_on_air(page.deck),
-        })
+            .collect()
     }
 
     /// One change of the deck in the library, as one step of undo.
@@ -236,6 +274,13 @@ impl PatmosApp {
                         filter_name: self.tr.t("deck-file-filter"),
                     });
                 }
+                Intent::Library(open) => page.picking = open,
+                Intent::AddFromLibrary(at) => {
+                    let deck = page.deck;
+                    if let Some(id) = self.library_pictures().get(at).copied() {
+                        self.append_to_library_deck(deck, vec![id], ctx);
+                    }
+                }
                 Intent::Drop(paths) => {
                     let after = super::imports::After::AppendToLibraryDeck { deck: page.deck };
                     self.import_deck_images(&paths, after);
@@ -273,8 +318,14 @@ impl PatmosApp {
         });
     }
 
-    /// Back to the library as it was left.
+    /// Back to the library as it was left. With "Da biblioteca" open, back to the slides.
     pub(in crate::app) fn leave_edit_deck(&mut self) {
+        if let Some(page) = &mut self.edit_deck
+            && page.picking
+        {
+            page.picking = false;
+            return;
+        }
         let from = self.edit_deck.as_ref().and_then(|page| page.from);
         self.store_deck_name();
         self.edit_deck = None;
@@ -330,6 +381,18 @@ mod tests {
             ("Semana".to_owned(), vec![ids[1], ids[0], ids[2]])
         );
         app.apply_edit_deck_intents(vec![Intent::Remove(0)], &ctx);
+        assert_eq!(stored(&app).1, vec![ids[0], ids[2]]);
+        app.apply_edit_deck_intents(vec![Intent::Library(true)], &ctx);
+        let offered = app.library_pictures();
+        let at = offered
+            .iter()
+            .position(|id| *id == ids[1])
+            .expect("offered");
+        app.apply_edit_deck_intents(vec![Intent::AddFromLibrary(at)], &ctx);
+        assert_eq!(stored(&app).1, vec![ids[0], ids[2], ids[1]]);
+        app.leave_edit_deck();
+        assert_eq!(app.page, Some(view::Page::EditDeck), "only the grid closes");
+        app.undo_latest(&ctx);
         assert_eq!(stored(&app).1, vec![ids[0], ids[2]]);
 
         for _ in 0..4 {

@@ -52,6 +52,24 @@ impl PatmosApp {
         }
     }
 
+    /// Makes from what is on the page, so a change still in the hand is kept first. A
+    /// variation takes the page over, and is kept as a new look at its first change.
+    pub(in crate::app) fn make_from_fundo_page(&mut self, make: view::Make) {
+        self.keep_fundo();
+        let Some(id) = self.backdrop.selected() else {
+            return;
+        };
+        match make {
+            view::Make::Image => self.make_image_from_look(id),
+            view::Make::Video => self.make_video_from_look(id),
+            view::Make::Variation => {
+                if self.backdrop.vary_look(id) {
+                    self.notice.info(self.tr.t("fundo-variation-hint"));
+                }
+            }
+        }
+    }
+
     fn keep_fundo(&mut self) {
         let name = self.backdrop_shown_name();
         let name = if name.trim().is_empty() {
@@ -76,6 +94,27 @@ impl PatmosApp {
 #[cfg(test)]
 mod tests {
     use super::super::view;
+
+    #[test]
+    fn a_variation_is_a_new_look_and_leaves_the_first() {
+        let library = patmos_library::Library::open_in_memory().expect("library");
+        let (mut app, _dir) = super::super::tests::app_on(library);
+        let ctx = eframe::egui::Context::default();
+        app.backdrop.new_background();
+        app.backdrop.save_as_new("Noite");
+        let first = app.backdrop.selected().expect("saved look");
+        app.open_edit_fundo(&ctx, first);
+        let before = app.backdrop.look_recipe(first);
+        app.make_from_fundo_page(view::Make::Variation);
+        app.sync_edit_fundo(&ctx);
+        assert_eq!(app.backdrop.selected(), None, "nothing to keep yet");
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropSpeed(9.0)]);
+        app.sync_edit_fundo(&ctx);
+        let second = app.backdrop.selected().expect("variation");
+        assert_ne!(first, second);
+        assert_eq!(app.page, Some(view::Page::EditFundo));
+        assert_eq!(app.backdrop.look_recipe(first), before);
+    }
 
     #[test]
     fn editar_opens_the_page_and_a_change_is_kept() {

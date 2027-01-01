@@ -1553,6 +1553,17 @@ fn show_page(
             };
             let body = framed.parts.body;
             super::fundo::library_page(ui, body, metrics, tr, state, &mut page_out);
+            if state.editor.as_ref().is_some_and(|editor| editor.saved) {
+                let header = framed.parts.header;
+                let right = header.right() - metrics.space(patmos_kit::space::LG);
+                ui.painter().text(
+                    egui::pos2(right, header.center().y),
+                    egui::Align2::RIGHT_CENTER,
+                    tr.t("fundo-saved"),
+                    metrics.font(patmos_kit::TextRole::Small),
+                    ui.theme().text.muted,
+                );
+            }
             out.edit_fundo = page_out.intents;
             if framed.undo {
                 out.edit_fundo.push(settings::Intent::BackdropUndo);

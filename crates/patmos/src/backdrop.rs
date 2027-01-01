@@ -1285,11 +1285,21 @@ impl State {
         if self.overwrite(&typed) {
             return true;
         }
-        if !self.changed() {
+        // The book holds one of each picture: "save as new" of one it has would select that
+        // entry, and the next change would write over it. So it waits until this one differs.
+        if !self.changed() || self.holds_the_picture() {
             return false;
         }
         self.save_as_new(copy_name);
         true
+    }
+
+    fn holds_the_picture(&self) -> bool {
+        let print = fingerprint(&self.book.draft().clone().sanitized());
+        self.book
+            .entries()
+            .iter()
+            .any(|entry| fingerprint(&entry.recipe) == print)
     }
 
     /// The editor draft as it is now, so "Desfazer" can put it back after a discard.

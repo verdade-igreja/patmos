@@ -468,6 +468,7 @@ impl PatmosApp {
                         self.show_saved_look();
                     }
                 }
+                Intent::BackdropMake(make) => self.make_from_fundo_page(make),
                 Intent::BackdropEditorUse => {
                     let name = self.backdrop_stored_name();
                     self.backdrop.put_live(&name);
@@ -603,6 +604,7 @@ impl PatmosApp {
             featured,
             sets,
             locks: self.backdrop.locks(),
+            saved: !self.backdrop.changed(),
             title: tr.t(if modelos.is_some() {
                 "fundo-title-styles"
             } else {

@@ -114,6 +114,13 @@ jobs:
           & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" installer\patmos.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
+      # docs/design/17-robustness/tickets/04-stay-light.md
+      - name: Installer size limit
+        run: |
+          $size = (Get-Item "dist\patmos-setup-${{ steps.ver.outputs.version }}.exe").Length
+          Write-Host "installer: $size bytes"
+          if ($size -gt 60000000) { throw "the installer passed its limit of 60 MB: $size bytes" }
+
       - name: Prepare release assets
         run: |
           $ver = '${{ steps.ver.outputs.version }}'

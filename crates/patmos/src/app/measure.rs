@@ -279,7 +279,97 @@ fn frames_on_this_card() {
     });
     assert!(shown > FRAMES / 2, "the video did not play");
 
+    let mut video = |ctx: &egui::Context, painter: &egui::Painter, rect: egui::Rect| {
+        if let Some(texture) = target.texture(ctx) {
+            painter.image(
+                texture.id(),
+                rect,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+        }
+    };
+    while_other_work(&card, &mut video, dir.path());
+
     every_look(&card, words, &template);
+}
+
+/// The video on air while something else uses the card.
+fn while_other_work(
+    card: &Card,
+    video: &mut dyn FnMut(&egui::Context, &egui::Painter, egui::Rect),
+    dir: &Path,
+) {
+    // A 4K still chosen while it plays: its texture goes to the card in one frame.
+    let mut frame = 0;
+    let mut stills = Vec::new();
+    card.measure(
+        "video, a new 4K still every half second",
+        &mut |ctx, painter, rect| {
+            if frame % 30 == 0 {
+                stills = vec![ctx.load_texture(
+                    format!("still-{frame}"),
+                    egui::ColorImage::filled([3840, 2160], egui::Color32::DARK_GRAY),
+                    egui::TextureOptions::LINEAR,
+                )];
+            }
+            frame += 1;
+            painter.image(
+                stills[0].id(),
+                egui::Rect::from_min_size(rect.min, rect.size() * 0.1),
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+            video(ctx, painter, rect);
+        },
+    );
+
+    let heavy = patmos_backdrop::presets()
+        .iter()
+        .find(|look| look.name == "Meadow · Warm Glow")
+        .expect("the look")
+        .recipe();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut made = 0;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                patmos_backdrop::export_video(
+                    &heavy,
+                    &dir.join(format!("export-{made}.mp4")),
+                    patmos_backdrop::ExportOptions::default(),
+                    |_, _| {},
+                )
+                .expect("the export");
+                made += 1;
+            }
+        });
+        // Past the export's start, which compiles its shader.
+        std::thread::sleep(Duration::from_secs(2));
+        card.measure("video while a video is exported", video);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+
+    // The "Fundos animados" wall opened: two dozen looks move beside the video.
+    let engine = patmos_backdrop::Engine::new(&card.gpu.device, card.gpu.target_format, || {});
+    card.gpu.renderer.write().callback_resources.insert(engine);
+    let looks: Vec<_> = patmos_backdrop::presets()
+        .iter()
+        .step_by(patmos_backdrop::presets().len() / 24)
+        .take(24)
+        .map(|look| look.recipe())
+        .collect();
+    let started = Instant::now();
+    card.measure("video beside 24 moving looks", &mut |ctx, painter, rect| {
+        video(ctx, painter, rect);
+        for (at, recipe) in looks.iter().enumerate() {
+            let tile = egui::Rect::from_min_size(
+                rect.min + egui::vec2((at % 6) as f32 * 320.0, (at / 6) as f32 * 180.0),
+                egui::vec2(312.0, 176.0),
+            );
+            crate::backdrop::paint_preview(painter, tile, recipe, started, Instant::now());
+        }
+    });
 }
 
 /// Every ready-made look, briefly, to find the heaviest ones.
@@ -324,5 +414,74 @@ fn every_look(card: &Card, words: &str, template: &Template) {
         .map(|(_, cost)| cost)
     {
         println!("  {id}: {:.2} ms", time.as_secs_f64() * 1000.0);
+    }
+}
+
+/// How long the window thread is held while a folder of 200 4K pictures comes in and gets its
+/// thumbnails. The window is built and painted with no screen; only the processor's time counts.
+#[test]
+#[ignore = "a measurement: scripts/measure-frames.sh jobs"]
+fn the_window_while_a_folder_comes_in() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let status = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=3840x2160:rate=1:duration=200")
+        .args(["-q:v", "3"])
+        .arg(dir.path().join("%03d.jpg"))
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success(), "ffmpeg made no pictures");
+    let paths: Vec<PathBuf> = (1..=200)
+        .map(|n| dir.path().join(format!("{n:03}.jpg")))
+        .collect();
+
+    let mut app = super::tests::song_app();
+    let window = super::tests::Window::new(&mut app);
+    let before = app.media.len();
+    app.import_files(
+        vec![super::imports::Batch::files(paths)],
+        None,
+        super::imports::After::Stay,
+    );
+    let mut turns: Vec<(Duration, &str)> = Vec::new();
+    let started = Instant::now();
+    let (mut imported, mut worst) = (false, Duration::ZERO);
+    loop {
+        let since = Instant::now();
+        app.pump_imports(&window.ctx);
+        app.pump_thumbs(&window.ctx);
+        window.frame(&mut app, Vec::new());
+        let took = since.elapsed();
+        if !imported && !app.imports.is_running() {
+            imported = true;
+            println!("imported in {:.0} s", started.elapsed().as_secs_f64());
+        }
+        worst = worst.max(took);
+        turns.push((took, if imported { "after" } else { "importing" }));
+        if imported && app.thumb_textures.len() + app.thumb_failed.len() >= app.media.len() {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(600), "never ends");
+        std::thread::sleep(BUDGET.saturating_sub(took));
+    }
+    println!("{} pictures added", app.media.len() - before);
+    for phase in ["importing", "after"] {
+        let mut times: Vec<Duration> = turns.iter().filter(|t| t.1 == phase).map(|t| t.0).collect();
+        times.sort();
+        if times.is_empty() {
+            continue;
+        }
+        let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+        println!(
+            "{phase}: {} turns, median {:.2} ms, worst 1 % {:.2} ms, longest {:.2} ms, over 50 ms {}",
+            times.len(),
+            ms(times[times.len() / 2]),
+            ms(times[times.len() * 99 / 100]),
+            ms(times[times.len() - 1]),
+            times
+                .iter()
+                .filter(|t| **t > Duration::from_millis(50))
+                .count(),
+        );
     }
 }

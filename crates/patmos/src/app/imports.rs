@@ -225,7 +225,7 @@ impl Imports {
         }
     }
 
-    fn is_running(&self) -> bool {
+    pub(in crate::app) fn is_running(&self) -> bool {
         self.running > 0
     }
 

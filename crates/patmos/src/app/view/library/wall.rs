@@ -123,7 +123,7 @@ fn tile(
     let theme = ui.theme();
     let corner = CornerRadius::same(m.radius(radius::MD));
     let picture = Rect::from_min_size(at.min, Vec2::new(at.width(), at.width() * 9.0 / 16.0));
-    paint_picture(ui, picture, m, row);
+    paint_picture(ui, picture, m, tr, row);
     let over = ui.rect_contains_pointer(picture) || response.has_focus();
     let edge = if over {
         theme.border.control
@@ -207,7 +207,7 @@ pub(super) fn of(kind: Library, intent: Intent) -> Intent {
 }
 
 /// What the projector would show: the file, or the first words on black.
-pub(super) fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, row: &Row<'_>) {
+pub(super) fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, tr: &Tr, row: &Row<'_>) {
     let corner = CornerRadius::same(m.radius(radius::MD));
     ui.painter().rect_filled(at, corner, Color32::BLACK);
     if let Some(Swatch::Image(texture)) = row.behind {
@@ -281,10 +281,27 @@ pub(super) fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, row: &Row<'
         ui.painter().galley(plate.min + pad, galley, Color32::WHITE);
     }
     if row.live {
-        let side = Vec2::splat(m.px(size::ICON));
-        let dot = Rect::from_min_size(at.min + Vec2::splat(m.space(space::XS)), side);
+        // Over the top left corner, in words: a dot alone says nothing to a volunteer.
+        let theme = ui.theme();
+        let font = m.strong(TextRole::Small);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(tr.t("fundo-live-pill"), font, theme.text.primary);
+        let pad = Vec2::new(m.space(space::XS), m.space(space::XXS));
+        let plate = Rect::from_min_size(
+            at.min + Vec2::splat(m.space(space::XS)),
+            galley.size() + pad * 2.0,
+        );
+        let corner = CornerRadius::same(m.radius(radius::SM));
+        ui.painter().rect_filled(plate, corner, theme.surface.card);
+        ui.painter().rect_stroke(
+            plate,
+            corner,
+            Stroke::new(m.px(HAIRLINE), theme.emphasis),
+            egui::StrokeKind::Inside,
+        );
         ui.painter()
-            .circle_filled(dot.center(), m.space(space::XS), ui.theme().emphasis);
+            .galley(plate.min + pad, galley, theme.text.primary);
     }
 }
 

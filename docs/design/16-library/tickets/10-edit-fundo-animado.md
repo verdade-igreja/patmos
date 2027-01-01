@@ -24,3 +24,12 @@ Takes the place of the fundo editor's sheet (`view/fundo.rs`, [part 14](../../14
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+2026-12-31 (Claude), first slice: a fundo animado had no "Editar" in the library. It now has one,
+in the pane and in the right-click menu, and it opens today's editor (the sheet); Esc comes back
+to the library with the fundo still chosen.
+What the sheet already has of this ticket: the preview on the left, six Estilo pictures in the
+chosen colours with "Ver os 136", the colours as one bar with "Trocar", how long a loop takes,
+"Mais ajustes", undo, and the wall changes only on "Usar no telão".
+Still to do: the page in place of the sheet; "Começar de um modelo" under the preview; Movimento
+and Cores as six pictures each; "Sortear" in the pane; "Criar a partir deste" in the editor.

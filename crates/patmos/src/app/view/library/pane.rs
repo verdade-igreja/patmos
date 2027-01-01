@@ -380,7 +380,8 @@ fn item(
         Library::Media => Some(("deck-edit", Intent::EditFile(row.key))),
         // Its fields are in the tab of announcements.
         Library::Announcements => Some(("deck-edit", Intent::Edit(row.key))),
-        Library::All | Library::Looks => None,
+        Library::Looks => Some(("deck-edit", Intent::EditLook(row.key))),
+        Library::All => None,
     };
     let mut words = name;
     if let Some((label, asked)) = edit {

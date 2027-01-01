@@ -48,3 +48,11 @@ The right side belongs to the chosen item, of any kind. Replaces the song previe
   "Editar", "•••"). The design draws the picture above the lyrics there; the preview has none.
 - 2026-12-31: `every_kind_fits_the_small_windows_in_both_languages` covers the fit at 1280x680 and
   960x510, wall and list, in both languages (menus closed).
+
+Look, 2026-12-31 (Claude): the built library at 1920x1080 (app on a virtual screen, sample data,
+pt-BR) was compared with reference/library-new-all-pt-br-1080.png. Same parts in the same places.
+Differences, left as they are:
+- With nothing chosen the reference is not drawn. With a picture chosen (960x510) the actions
+  stand one above the other; the reference puts "Mostrar agora" beside "Adicionar em …".
+- The add button says "Adicionar no fim do roteiro", not the section's name, on a run order
+  with no sections.

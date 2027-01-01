@@ -28,3 +28,10 @@ release (`one_letter_over_a_large_library`, ignored test); the order was not che
 - 2026-12-31: measured in release with `one_letter_over_a_large_library`: 7,200 items in 0.8 ms (on a
   machine with a load of about 13), against 16 ms. An idle frame reuses the list
   (`an_idle_frame_makes_no_new_list_of_everything`). The order was still not checked on a real library.
+
+Look, 2026-12-31 (Claude): the built library at 1920x1080 (app on a virtual screen, sample data,
+pt-BR) was compared with reference/library-new-all-pt-br-1080.png. Same parts in the same places.
+Differences, left as they are:
+- The search box says "Buscar em toda a biblioteca", with no magnifier, and does not take the
+  keyboard on opening; the reference says "Buscar em tudo: nome, um verso da letra, uma cor".
+- The order's arrow is left of "Usados há pouco"; in the reference it is right of it.

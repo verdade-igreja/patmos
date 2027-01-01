@@ -51,3 +51,9 @@ Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `til
   open menu was not compared with `library-new-order`.
 - 2026-12-31: `every_kind_fits_the_small_windows_in_both_languages` covers the fit at 1280x680 and
   960x510, wall and list, in both languages (menus closed).
+
+Look, 2026-12-31 (Claude): the built library at 1920x1080 (app on a virtual screen, sample data,
+pt-BR) was compared with reference/library-new-all-pt-br-1080.png. Same parts in the same places.
+Differences, left as they are:
+- Five tiles across, where the reference has four larger ones.
+- Sample data had no song, video or announcement, so their tiles were not compared.

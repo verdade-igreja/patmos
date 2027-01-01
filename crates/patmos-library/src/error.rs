@@ -30,6 +30,8 @@ pub enum LibraryError {
     InvalidTiming(TimingError),
     /// A migration rolled back. The database is unchanged. The string is the reason.
     Migration(String),
+    /// A newer Patmos saved this database. Nothing is written to it.
+    Newer,
     /// A song-only call was made on a video or deck item.
     NotSong,
     /// An image was given where a video is required, or a video where an image is required.
@@ -67,6 +69,7 @@ impl fmt::Display for LibraryError {
             LibraryError::InvalidTemplate(err) => write!(f, "{err}"),
             LibraryError::InvalidTiming(err) => write!(f, "{err}"),
             LibraryError::Migration(message) => write!(f, "migration: {message}"),
+            LibraryError::Newer => write!(f, "saved by a newer version"),
             LibraryError::NotSong => write!(f, "not a song item"),
             LibraryError::WrongMediaKind => write!(f, "wrong media kind"),
             LibraryError::EmptyDeck => write!(f, "deck has no images"),
@@ -97,6 +100,7 @@ impl Error for LibraryError {
             | LibraryError::Duplicate(_)
             | LibraryError::BadTime(_)
             | LibraryError::Migration(_)
+            | LibraryError::Newer
             | LibraryError::NotSong
             | LibraryError::WrongMediaKind
             | LibraryError::EmptyDeck
@@ -106,6 +110,21 @@ impl Error for LibraryError {
             | LibraryError::EmptyLabel
             | LibraryError::InvalidEncaixe => None,
         }
+    }
+}
+
+impl LibraryError {
+    /// The database file itself is broken, or is not a database.
+    #[must_use]
+    pub fn is_damaged(&self) -> bool {
+        matches!(
+            self,
+            LibraryError::Sqlite(rusqlite::Error::SqliteFailure(error, _))
+                if matches!(
+                    error.code,
+                    rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+                )
+        )
     }
 }
 

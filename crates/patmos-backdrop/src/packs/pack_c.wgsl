@@ -451,6 +451,12 @@ fn c_fountains(uv: vec2<f32>) -> vec3<f32> {
             let e = vec2<f32>((ti + 0.5 - fg * 0.5) * w, select(-1.05, 1.05, top));
             let de = length(p - e);
             acc += accent(1.6 + fg * 0.5) * (exp(-de * 6.0) * 0.35 + exp(-de * 25.0) * 0.5);
+            // Where this fountain's sparks can be, with their glow: outside it they add
+            // less than one step of colour, and most pixels are outside most of them.
+            let reach = select(0.44, 0.69, top);
+            let low = select(-1.19, -0.08, top);
+            let high = select(-0.37, 1.19, top);
+            if (abs(p.x - e.x) > reach || p.y < low || p.y > high) { continue; }
             for (var n = 0; n < 12; n++) {
                 let fn_ = f32(n);
                 let hh = hash22(vec2<f32>(ti * 3.7 + fn_ * 0.61, fg * 9.0 + fn_));

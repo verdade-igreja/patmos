@@ -406,7 +406,10 @@ impl BackgroundPump {
 
 fn background_worker(jobs: Receiver<BackgroundJob>, done: Sender<BackgroundDone>) {
     while let Ok(job) = jobs.recv() {
-        let picture = match decode_background_file(&job.path) {
+        let decoded = crate::media::guarded(|| {
+            decode_background_file(&job.path).map_err(|err| err.to_string())
+        });
+        let picture = match decoded {
             Ok(image) => {
                 let image = color_image(image.width, image.height, &image.rgba);
                 Some(match &job.gpu {

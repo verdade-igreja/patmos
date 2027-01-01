@@ -163,6 +163,13 @@ impl ThumbnailPump {
     }
 }
 
+/// `work`, with a panic turned into its error. A decoder that panics on one bad file must not
+/// end its thread, which would leave every later picture blank.
+pub(crate) fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .unwrap_or_else(|_| Err("the decoder stopped on this file".to_owned()))
+}
+
 /// The picture in the kept thumbnail file, which this makes when it is missing. A folder that
 /// cannot be written still shows the picture, decoded from the original.
 fn kept_or_decoded(job: &ThumbJob) -> Result<Thumbnail, String> {
@@ -181,7 +188,7 @@ fn kept_or_decoded(job: &ThumbJob) -> Result<Thumbnail, String> {
 
 fn thumb_worker(jobs: Receiver<ThumbJob>, done: Sender<ThumbDone>) {
     while let Ok(job) = jobs.recv() {
-        let (image, colours) = match kept_or_decoded(&job) {
+        let (image, colours) = match guarded(|| kept_or_decoded(&job)) {
             Ok(thumb) => {
                 let colours = crate::app::fundo_search::colours_of_rgba(
                     thumb.width,
@@ -218,6 +225,12 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    #[test]
+    fn a_decoder_that_panics_is_a_failed_file() {
+        assert!(guarded::<()>(|| panic!("bad file")).is_err());
+        assert_eq!(guarded(|| Ok(1)), Ok(1));
+    }
 
     #[test]
     fn duration_badge_is_minutes_and_seconds() {

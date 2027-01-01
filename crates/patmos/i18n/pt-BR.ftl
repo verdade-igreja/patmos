@@ -33,6 +33,8 @@ startup-no-data-dir = Não foi possível achar a pasta da biblioteca.
 startup-error = O Patmos não conseguiu abrir a biblioteca. Nada foi apagado. Feche, reinicie o computador e abra de novo; se repetir, mande o arquivo de registro para quem cuida do computador.
 startup-library = O Patmos não conseguiu abrir a biblioteca.
 startup-window = O Patmos não conseguiu abrir a janela. O problema pode ser a placa de vídeo deste computador.
+startup-newer = Uma versão mais nova do Patmos salvou esta biblioteca. Instale a versão mais nova. Nada foi alterado.
+startup-damaged = O arquivo da biblioteca está danificado. Nada foi apagado. Se houver cópias feitas antes de uma atualização, elas estão na mesma pasta, com nomes terminados em ".before-" e um número.
 startup-log = Os detalhes ficaram no arquivo { $path }
 
 event-default-name = { $weekday ->

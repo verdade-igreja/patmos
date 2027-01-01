@@ -32,6 +32,7 @@ pub(crate) fn library_error(tr: &Tr, err: &LibraryError) -> String {
         LibraryError::InvalidTemplate(_) => "error-template",
         LibraryError::InvalidTiming(_) => "error-timing",
         LibraryError::Migration(_) => "error-migration",
+        LibraryError::Newer => "startup-newer",
         LibraryError::NotSong => "error-not-song",
         LibraryError::WrongMediaKind => "error-wrong-media",
         LibraryError::EmptyDeck => "error-empty-deck",

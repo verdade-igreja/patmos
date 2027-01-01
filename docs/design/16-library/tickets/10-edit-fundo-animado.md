@@ -46,3 +46,7 @@ only, so nothing is cut). Choosing one is undoable. "Ver os 136" stays where it 
 2026-12-31 (Claude), fourth slice: "Cores" on the sheet's first screen is five schemes drawn on
 the chosen movement, then "Todas…" (the sixteen schemes and the four colours), in place of the one
 bar. The draft's own colours take a place when they are not among the five.
+
+2026-12-31 (Claude), fifth slice: the locks are back, as three switches under "Mais ajustes" →
+Ajustes ("Ao sortear, manter": Estilo, Cores, Ajustes). With all three on, "Sortear" is dimmed.
+They hold while the app is open.

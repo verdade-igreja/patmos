@@ -12,7 +12,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use eframe::egui_wgpu::{WgpuConfiguration, wgpu};
+use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, wgpu};
 use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::window::WindowId;
@@ -52,6 +52,22 @@ pub(crate) fn hear_lost_surfaces(config: &mut WgpuConfiguration) {
         }
         decide(status)
     });
+}
+
+/// Has the card's memory reserved in blocks of 8 to 16 MB. With wgpu's default of up to
+/// 256 MB, reserving the next block while a 4K picture came in held the window's frame about
+/// 35 ms. A resource that does not fit a block gets one of its own.
+pub(crate) fn reserve_small_blocks(config: &mut WgpuConfiguration) {
+    if let WgpuSetup::CreateNew(new) = &mut config.wgpu_setup {
+        let inner = Arc::clone(&new.device_descriptor);
+        new.device_descriptor = Arc::new(move |adapter| {
+            let mut descriptor = inner(adapter);
+            descriptor.memory_hints = wgpu::MemoryHints::Manual {
+                suballocated_device_memory_block_size: (8 << 20)..(16 << 20),
+            };
+            descriptor
+        });
+    }
 }
 
 /// How many refused operations are written to the log; a broken one can repeat every frame.

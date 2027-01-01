@@ -708,6 +708,7 @@ fundo-see-all = See all { $count }
 fundo-swap = Change
 fundo-more-settings = More settings…
 fundo-sortear = Surprise me
+fundo-start-from = Start from a look
 fundo-edit-name = Change the name
 fundo-change-colour = Change one colour
 fundo-custom-colours = Your colours

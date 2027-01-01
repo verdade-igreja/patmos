@@ -708,6 +708,13 @@ impl super::PatmosApp {
                 AnnounceIntent::Select(id) => {
                     self.choose_announcement(id);
                 }
+                AnnounceIntent::Copy => {
+                    if (!self.announce.dirty() || self.save_announcement(false))
+                        && let Some(id) = self.announce.selected_id()
+                    {
+                        self.copy_library_announcement(id);
+                    }
+                }
                 AnnounceIntent::New => {
                     if !self.announce.dirty() || self.save_announcement(false) {
                         self.new_announcement();
@@ -843,6 +850,19 @@ mod tests {
             "Carro azul",
             "renamed in the run order"
         );
+        let from = app.announce.selected_id().expect("one selected");
+        let (name, text) = (
+            app.announce.name().to_owned(),
+            app.announce.text().to_owned(),
+        );
+        app.apply_announce_intents(vec![AnnounceIntent::Copy], &ctx);
+        assert_ne!(
+            app.announce.selected_id(),
+            Some(from),
+            "the copy is selected"
+        );
+        assert_ne!(app.announce.name(), name);
+        assert_eq!(app.announce.text(), text);
     }
 
     #[test]

@@ -50,6 +50,8 @@ pub(crate) struct Edit<'a> {
 pub(crate) enum Intent {
     Select(i64),
     New,
+    /// "Cópia": another one with the same text.
+    Copy,
     Delete,
     Name(String),
     Text(String),

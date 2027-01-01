@@ -105,6 +105,7 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
             live_unchanged: false,
         },
         editor: Some(view::FundoEditor {
+            featured: Vec::new(),
             title: name.clone(),
             scenes: (0..patmos_backdrop::SCENES.len())
                 .map(|index| tr.t(&format!("plugins-scene-{index}")))

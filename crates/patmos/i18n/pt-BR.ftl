@@ -713,6 +713,7 @@ fundo-see-all = Ver os { $count }
 fundo-swap = Trocar
 fundo-more-settings = Mais ajustes…
 fundo-sortear = Sortear
+fundo-start-from = Começar de um modelo
 fundo-edit-name = Mudar o nome
 fundo-change-colour = Mudar uma cor
 fundo-custom-colours = Suas cores

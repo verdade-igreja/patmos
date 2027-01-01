@@ -3134,6 +3134,16 @@ mod tests {
             unreachable!("plugins");
         };
         inner.editor = Some(super::super::FundoEditor {
+            featured: (0..4)
+                .map(|index| super::super::FundoFeatured {
+                    index: 20 + index,
+                    name: format!("Modelo {index}"),
+                    picture: super::super::FundoPicture::Stand {
+                        field: color("#001b37"),
+                        light: color("#d48c64"),
+                    },
+                })
+                .collect(),
             title: "Raios de luz · roxo".to_owned(),
             scenes: vec![
                 "Aurora".to_owned(),
@@ -3548,8 +3558,17 @@ mod tests {
             click(&naming, center(Control::BackdropNameCancel)),
             [Intent::BackdropNameEdit(false)]
         );
+        let first = plugins_editor();
+        assert_eq!(
+            click(&first, center(Control::BackdropModelo(20))),
+            [Intent::BackdropApplyModelo(20)]
+        );
         let modelos = plugins_editor_modelos();
         let shown = controls_of(&modelos);
+        assert!(
+            !shown.contains(&Control::BackdropModelo(20)),
+            "the offer under the preview leaves while every look is listed"
+        );
         assert!(shown.contains(&Control::BackdropModelosSearch));
         assert!(
             click(&modelos, center(Control::BackdropModelosBack))

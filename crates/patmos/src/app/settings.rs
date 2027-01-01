@@ -587,8 +587,14 @@ impl PatmosApp {
         } else {
             Vec::new()
         };
+        let featured = if self.backdrop.editing() {
+            self.featured_looks()
+        } else {
+            Vec::new()
+        };
         let tr = &self.tr;
         let editor = self.backdrop.editing().then(|| view::FundoEditor {
+            featured,
             title: tr.t(if modelos.is_some() {
                 "fundo-title-styles"
             } else {
@@ -776,6 +782,32 @@ impl PatmosApp {
                     name: scene_name(&self.tr, scene),
                     on: scene == draft.scene,
                     picture: match self.backdrop.style_picture(&recipe) {
+                        Some(texture) => view::FundoPicture::Still(texture),
+                        None => view::fundo_stand(&recipe),
+                    },
+                }
+            })
+            .collect()
+    }
+
+    /// Twelve ready looks taken evenly from the list, for the editor's first screen.
+    fn featured_looks(&mut self) -> Vec<view::FundoFeatured> {
+        const COUNT: usize = 12;
+        let presets = patmos_backdrop::presets();
+        let en = self.tr.lang() == "en";
+        let step = (presets.len() / COUNT).max(1);
+        presets
+            .iter()
+            .enumerate()
+            .step_by(step)
+            .take(COUNT)
+            .map(|(index, preset)| {
+                let recipe = preset.recipe();
+                let (pt_name, en_name) = modelo_names(preset, &self.tr, &self.tr);
+                view::FundoFeatured {
+                    index,
+                    name: if en { en_name } else { pt_name },
+                    picture: match self.backdrop.stills.get(&recipe) {
                         Some(texture) => view::FundoPicture::Still(texture),
                         None => view::fundo_stand(&recipe),
                     },

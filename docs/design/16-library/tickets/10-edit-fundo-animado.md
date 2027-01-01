@@ -38,3 +38,7 @@ and Cores as six pictures each; "Sortear" in the pane; "Criar a partir deste" in
 screen. It draws movement, colours and settings, and "Desfazer" brings the look back. The editor
 redesign of 14-fundo-editor had dropped it and its three locks; this ticket asks for it again.
 The locks did not come back: "Sortear respects locks" is open.
+
+2026-12-31 (Claude), third slice: "Começar de um modelo" is under the preview of the sheet, with
+ready looks taken evenly from the list: two rows of four at 1920x1080, one at 960x510 (whole rows
+only, so nothing is cut). Choosing one is undoable. "Ver os 136" stays where it was, beside Estilo.

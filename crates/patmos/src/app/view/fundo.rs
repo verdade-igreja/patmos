@@ -133,6 +133,8 @@ pub(crate) struct QuickIn {
 }
 
 pub(crate) struct EditorIn {
+    /// "Começar de um modelo": a few ready looks. The preview shows as many rows as fit.
+    pub featured: Vec<FeaturedIn>,
     /// A draw or a ready look can be taken back.
     pub can_undo: bool,
     /// The look's name in the title.
@@ -188,6 +190,13 @@ pub(crate) struct EditorIn {
 }
 
 /// A style on the first screen: the draft's colours with another base movement.
+/// A ready look offered under the preview.
+pub(crate) struct FeaturedIn {
+    pub index: usize,
+    pub name: String,
+    pub picture: Picture,
+}
+
 pub(crate) struct StyleIn {
     pub scene: usize,
     pub name: String,
@@ -1339,7 +1348,10 @@ impl Page<'_> {
         let left = Rect::from_min_size(body.min, Vec2::new(half, body.height()));
         let right = Rect::from_min_max(Pos2::new(body.right() - half, body.top()), body.max);
         let column_w = half / metrics.scale;
-        self.preview(ui, left, editor);
+        let under = self.preview(ui, left, editor);
+        if page.modelos.is_none() && editor.tab == TAB_START {
+            self.featured(ui, under, editor);
+        }
         if let Some(modelos) = &page.modelos {
             self.modelos(ui, right, modelos, column_w);
         } else {
@@ -1525,7 +1537,8 @@ impl Page<'_> {
     }
 
     /// The draft at half the width, what it is below it, and the sample lyrics switch.
-    fn preview(&mut self, ui: &mut egui::Ui, left: Rect, editor: &EditorIn) {
+    /// Draws the preview and its row. Returns the room left under them.
+    fn preview(&mut self, ui: &mut egui::Ui, left: Rect, editor: &EditorIn) -> Rect {
         let (metrics, tr, page) = (self.metrics, self.tr, self.page);
         let theme = ui.theme();
         // One reserved 16:9 area: another projector shape never moves the controls.
@@ -1595,6 +1608,47 @@ impl Page<'_> {
             theme.text.muted,
             Align2::RIGHT_CENTER,
         );
+        let under = lyrics_row.bottom() + metrics.space(space::LG);
+        Rect::from_min_max(
+            Pos2::new(left.left(), under.min(left.bottom())),
+            Pos2::new(left.left() + reserved_w, left.bottom()),
+        )
+    }
+
+    /// "Começar de um modelo": whole rows of four only, so nothing is cut or scrolls.
+    fn featured(&mut self, ui: &mut egui::Ui, room: Rect, editor: &EditorIn) {
+        const COLS: usize = 4;
+        let (metrics, tr) = (self.metrics, self.tr);
+        let gap = metrics.px(HAIRLINE_GAP);
+        let tile_w = ((room.width() - gap * (COLS as f32 - 1.0)) / COLS as f32).max(1.0);
+        let tile_h = tile_w * 9.0 / 16.0;
+        let caption_h = metrics.px(size::CAPTION_H);
+        let fit = ((room.height() - caption_h + gap) / (tile_h + gap))
+            .floor()
+            .max(0.0) as usize;
+        let rows = fit.min(editor.featured.len() / COLS);
+        if rows == 0 {
+            return;
+        }
+        let caption = Rect::from_min_size(room.min, Vec2::new(room.width(), caption_h));
+        self.caption(ui, caption, &tr.t("fundo-start-from"));
+        for (slot, look) in editor.featured.iter().take(rows * COLS).enumerate() {
+            let origin = Pos2::new(
+                room.left() + (slot % COLS) as f32 * (tile_w + gap),
+                caption.bottom() + (slot / COLS) as f32 * (tile_h + gap),
+            );
+            let tile = Rect::from_min_size(origin, Vec2::new(tile_w, tile_h));
+            let id = egui::Id::unique(("fundo-featured", look.index));
+            let hit = self.picture_tile(ui, id, tile, &look.picture, &look.name, false);
+            self.out
+                .controls
+                .push((Control::BackdropModelo(look.index), tile));
+            if hit.clicked() {
+                self.out
+                    .intents
+                    .push(Intent::BackdropApplyModelo(look.index));
+            }
+        }
     }
 
     fn column(&mut self, ui: &mut egui::Ui, right: Rect, editor: &EditorIn, column_w: f32) {

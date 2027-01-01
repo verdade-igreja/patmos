@@ -24,7 +24,7 @@ A scripted run of several hours' worth of actions: thousands of slide changes, v
 | 450 | 925 | 30 | 224 | 33 |
 | 600 | 937 | 30 | 224 | 33 |
 
-Memory stops growing by round 250, once every look's shader has been built and kept. A real service uses a few looks. Whether to drop shaders no longer in use belongs to ticket [04](04-stay-light.md).
+Memory stops growing by round 250. Corrected the same day: it is the videos, not the backgrounds. The same 600 rounds with no video stay at 255 MB from round 150, and all 136 looks' shaders together take about 105 MB. Ticket [12](12-memory-after-many-videos.md).
 
 Phone server, 100 starts and stops with 2000 connections: 3.3 MB and 2 threads before; 15 MB and 402 threads at the end; 10 MB and 2 threads 20 s later.
 

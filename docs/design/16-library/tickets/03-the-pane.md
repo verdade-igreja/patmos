@@ -56,3 +56,9 @@ Differences, left as they are:
   stand one above the other; the reference puts "Mostrar agora" beside "Adicionar em …".
 - The add button says "Adicionar no fim do roteiro", not the section's name, on a run order
   with no sections.
+
+2027-01-01 (Claude): the song panel now has the picture of one slide (the one a search found, else
+the first) and every slide's words under its name, in place of the grid of cards. Version pills
+show only with more than one version. Seen in the running app at 1920x1080 and 960x510; at 960x510
+there is no room for the picture. The "text too long" warning of the cards is no longer in the
+library; the song editor still shows it.

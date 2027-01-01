@@ -1,12 +1,13 @@
 //! Frame times of the output's picture on this machine's graphics card, with no window.
 //!
-//! `scripts/measure-frames.sh` runs it. The picture is painted at 1920×1080 by the code the
+//! `scripts/measure-frames.sh` runs it. The picture is painted at 1920×1080 (4K with `MEASURE_4K=1`) by the code the
 //! projector uses, into a texture. A frame's time is everything from painting it to the card
 //! having finished it. It is not run by the checks: it needs a real card and an idle machine.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use eframe::egui_wgpu::{RenderState, RendererOptions, ScreenDescriptor, WgpuConfiguration};
@@ -17,7 +18,14 @@ use patmos_video::{AudioOutput, Video, VideoOptions};
 use super::video_texture::VideoTarget;
 use crate::output::{self, FitSource};
 
-const SIZE: [u32; 2] = [1920, 1080];
+/// The projector's size: 1920×1080, or 3840×2160 when `MEASURE_4K` is set.
+static SIZE: LazyLock<[u32; 2]> = LazyLock::new(|| {
+    if std::env::var_os("MEASURE_4K").is_some() {
+        [3840, 2160]
+    } else {
+        [1920, 1080]
+    }
+});
 const FRAMES: usize = 600;
 const BUDGET: Duration = Duration::from_micros(16_667);
 
@@ -85,7 +93,7 @@ impl Card {
             .ctx
             .tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point);
         let screen = ScreenDescriptor {
-            size_in_pixels: SIZE,
+            size_in_pixels: *SIZE,
             pixels_per_point: 1.0,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -185,9 +193,9 @@ fn frames_on_this_card() {
     let template = Template::standard();
     let template_of = |_: TemplateKey| Cow::Borrowed(&template);
     let fit = FitSource {
-        frame_px: SIZE,
-        key: &|_| (Encaixe::default(), SIZE),
-        video: &|_| (Encaixe::default(), SIZE),
+        frame_px: *SIZE,
+        key: &|_| (Encaixe::default(), *SIZE),
+        video: &|_| (Encaixe::default(), *SIZE),
     };
     let picture = card.ctx.load_texture(
         "still",
@@ -309,7 +317,12 @@ fn every_look(card: &Card, words: &str, template: &Template) {
     }
     costs.sort_by_key(|cost| std::cmp::Reverse(cost.0));
     println!("{} looks, the heaviest by median frame:", costs.len());
-    for (time, id) in costs.iter().take(8) {
+    for (time, id) in costs
+        .iter()
+        .enumerate()
+        .filter(|(place, cost)| *place < 8 || cost.1.starts_with("Spark Fountains"))
+        .map(|(_, cost)| cost)
+    {
         println!("  {id}: {:.2} ms", time.as_secs_f64() * 1000.0);
     }
 }

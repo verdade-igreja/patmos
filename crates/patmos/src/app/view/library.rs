@@ -263,6 +263,8 @@ pub(crate) enum Intent {
     SetEncaixe(i64, patmos_core::Encaixe),
     /// Show this row's file in the system file manager.
     ShowFile(i64),
+    /// "Editar" on a fundo animado.
+    EditLook(i64),
     /// "Editar" on a picture or a video.
     EditFile(i64),
     /// "Exportar…" on a picture or a video.
@@ -2077,6 +2079,7 @@ fn menu(
             if row.lists.get(1).copied().unwrap_or(false) {
                 entries.push((tr.t("fundo-menu-delete"), Intent::Delete(key)));
             }
+            entries.insert(0, (tr.t("deck-edit"), Intent::EditLook(key)));
             entries
         }
         Library::Songs => vec![
@@ -3068,6 +3071,12 @@ mod tests {
             click(&page, Control::Edit),
             [Intent::Of(Library::Media, Box::new(Intent::EditFile(3)))]
         );
+        let mut look = row(9, "Aurora", true);
+        look.kind = Library::Looks;
+        let rows = [look];
+        let mut page = state(Library::Looks, &rows, &targets);
+        (page.marked, page.chosen) = (1, Some(0));
+        assert_eq!(click(&page, Control::Edit), [Intent::EditLook(9)]);
     }
 
     #[test]

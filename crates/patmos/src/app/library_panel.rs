@@ -966,6 +966,13 @@ impl PatmosApp {
                 Intent::RenameCollection(index) => self.begin_collection_rename(index),
                 Intent::DeleteCollection(index) => self.delete_collection(index),
                 Intent::EditFile(key) => self.open_edit_file(MediaId(key)),
+                Intent::EditLook(key) => {
+                    if let Ok(id) = u64::try_from(key) {
+                        let edit = view::SettingsIntent::BackdropEdit(Some(id));
+                        self.apply_settings(ctx, vec![edit]);
+                        self.open_fundo_sheet();
+                    }
+                }
                 Intent::Rename(key) => {
                     if kind == Some(RunLibrary::Looks) {
                         if let Ok(id) = u64::try_from(key)
@@ -3535,6 +3542,29 @@ mod tests {
         );
         assert_eq!(app.floating.topic(), Some(Topic::Announcements));
         assert_eq!(app.announce.selected_id(), Some(first));
+    }
+
+    #[test]
+    fn editar_on_a_fundo_opens_its_editor() {
+        let library = patmos_library::Library::open_in_memory().expect("library");
+        let (mut app, _dir) = super::super::tests::app_on(library);
+        let ctx = eframe::egui::Context::default();
+        app.backdrop.new_background();
+        app.backdrop.save_as_new("Noite");
+        let id = app.backdrop.selected().expect("saved look");
+        app.backdrop.close_editor();
+        app.open_library_on(view::RunLibrary::All);
+        let key = i64::try_from(id).expect("key");
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Of(
+                view::RunLibrary::Looks,
+                Box::new(view::LibraryIntent::EditLook(key)),
+            )],
+            None,
+            &ctx,
+        );
+        assert!(app.backdrop.editing());
+        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
     }
 
     #[test]

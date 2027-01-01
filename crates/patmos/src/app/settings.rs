@@ -942,7 +942,7 @@ impl PatmosApp {
     }
 
     /// The name the page shows: typed, else the default, else "Novo fundo".
-    fn backdrop_shown_name(&self) -> String {
+    pub(in crate::app) fn backdrop_shown_name(&self) -> String {
         if let Some(typed) = self.backdrop.typed_name() {
             return typed.to_owned();
         }

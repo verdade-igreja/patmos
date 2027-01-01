@@ -63,6 +63,10 @@ const TAP_W: f32 = 104.0;
 const UNDO_W: f32 = 136.0;
 /// Sample-lyrics switch.
 const LYRICS_W: f32 = 220.0;
+/// The library page's pane, and the width under which its ready looks go two to a row.
+const PANE_MIN_W: f32 = 300.0;
+const PANE_MAX_W: f32 = 400.0;
+const NARROW_LOOKS_W: f32 = 420.0;
 /// Search in Modelos.
 const SEARCH_W: f32 = 280.0;
 /// One colour scheme row: four chips and a name.
@@ -406,6 +410,31 @@ pub(super) fn body(
         rect
     };
     page_ui.export_card(ui, card_area);
+}
+
+/// "Editar" on a fundo from the library: the preview and ready looks on the left, the choices
+/// in a pane. It has no "Salvar": what changes is kept. Every other control of the sheet is
+/// under "Ajustes…", in the same pane.
+pub(super) fn library_page(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    page: &PluginsIn,
+    out: &mut Out,
+) {
+    let mut page_ui = Page {
+        metrics,
+        tr,
+        page,
+        out,
+    };
+    let Some(editor) = &page.editor else {
+        return;
+    };
+    page_ui.library_editor(ui, rect, editor);
+    page_ui.dialogs(ui);
+    page_ui.export_card(ui, rect);
 }
 
 /// The editor body: the sheet minus the action row, and minus the head outside the sheet.
@@ -1363,7 +1392,7 @@ impl Page<'_> {
         let column_w = half / metrics.scale;
         let under = self.preview(ui, left, editor);
         if page.modelos.is_none() && editor.tab == TAB_START {
-            self.featured(ui, under, editor);
+            self.featured(ui, under, editor, 4);
         }
         if let Some(modelos) = &page.modelos {
             self.modelos(ui, right, modelos, column_w);
@@ -1373,6 +1402,288 @@ impl Page<'_> {
         self.bottom_row(ui, actions, editor);
         if let Some(picker) = &page.picker {
             self.picker_card(ui, left, picker);
+        }
+    }
+
+    fn library_editor(&mut self, ui: &mut egui::Ui, rect: Rect, editor: &EditorIn) {
+        let (metrics, page) = (self.metrics, self.page);
+        if page.modelos.is_none()
+            && !ui.ctx().text_edit_focused()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            self.out.intents.push(Intent::BackdropUndo);
+        }
+        let rect = rect.shrink(metrics.space(space::MD));
+        let gap = metrics.space(space::LG);
+        let pane_w = (rect.width() * 0.36)
+            .clamp(metrics.px(PANE_MIN_W), metrics.px(PANE_MAX_W))
+            .min(rect.width() * 0.6);
+        let pane = Rect::from_min_max(Pos2::new(rect.right() - pane_w, rect.top()), rect.max);
+        let left = Rect::from_min_max(rect.min, Pos2::new(pane.left() - gap, rect.bottom()));
+        let under = self.preview(ui, left, editor);
+        if page.modelos.is_none() {
+            self.page_looks(ui, under, editor);
+        }
+        self.pane(ui, pane, editor);
+        if let Some(picker) = &page.picker {
+            self.picker_card(ui, left, picker);
+        }
+    }
+
+    /// "Começar de um modelo" on the page, with the way to every look beside its name.
+    fn page_looks(&mut self, ui: &mut egui::Ui, room: Rect, editor: &EditorIn) {
+        let (metrics, tr) = (self.metrics, self.tr);
+        let head = metrics.px(size::CONTROL);
+        if room.height() < head {
+            return;
+        }
+        let all = tr.t_args(
+            "fundo-see-all",
+            &[("count", patmos_backdrop::presets().len().to_string())],
+        );
+        let width = metrics.px(SEE_ALL_W).min(room.width());
+        let see = Rect::from_min_size(
+            Pos2::new(room.right() - width, room.top()),
+            Vec2::new(width, head),
+        );
+        self.button(
+            ui,
+            see,
+            Control::BackdropModelos,
+            Button::new(&all).variant(Variant::Ghost),
+            width / metrics.scale,
+            Intent::BackdropModelos,
+        );
+        let under = Rect::from_min_max(
+            Pos2::new(room.left(), room.top() + head - metrics.px(size::CAPTION_H)),
+            room.max,
+        );
+        let cols = if room.width() < metrics.px(NARROW_LOOKS_W) {
+            2
+        } else {
+            4
+        };
+        self.featured(ui, under, editor, cols);
+    }
+
+    fn pane(&mut self, ui: &mut egui::Ui, pane: Rect, editor: &EditorIn) {
+        let (metrics, tr, page) = (self.metrics, self.tr, self.page);
+        let column_w = pane.width() / metrics.scale;
+        let mut cut = Cut::new(pane);
+        if page.modelos.is_some() || editor.tab != TAB_START {
+            let row = cut.top(metrics.px(size::CONTROL));
+            let _ = cut.top(metrics.space(space::MD));
+            let (control, intent) = if page.modelos.is_some() {
+                (Control::BackdropModelosBack, Intent::BackdropModelosBack)
+            } else {
+                (Control::BackdropDone, Intent::BackdropTab(TAB_START))
+            };
+            // The sheet's export button has no footer here: it shares the row with "Voltar".
+            let exports = page.modelos.is_none() && editor.tab >= TAB_SETTINGS;
+            let between = metrics.space(space::SM);
+            let width = if exports {
+                (row.width() - between) * 0.5
+            } else {
+                row.width()
+            };
+            let back = Rect::from_min_size(row.min, Vec2::new(width, row.height()));
+            let label = tr.t("fundo-back-to-page");
+            self.button(
+                ui,
+                back,
+                control,
+                Button::new(&label).variant(Variant::Secondary),
+                width / metrics.scale,
+                intent,
+            );
+            if exports {
+                let label = tr.t("fundo-menu-export");
+                self.button(
+                    ui,
+                    back.translate(Vec2::new(width + between, 0.0)),
+                    Control::BackdropExport,
+                    Button::new(&label)
+                        .variant(Variant::Secondary)
+                        .enabled(!matches!(
+                            page.export,
+                            ExportNote::Running(_) | ExportNote::Unavailable
+                        )),
+                    width / metrics.scale,
+                    Intent::BackdropExport(None),
+                );
+            }
+            if let Some(modelos) = &page.modelos {
+                self.modelos(ui, cut.rest(), modelos, column_w);
+                return;
+            }
+            if editor.tab == TAB_SETTINGS {
+                let brightness = cut.bottom(metrics.px(size::CONTROL));
+                let _ = cut.bottom(metrics.space(space::SM));
+                let speed = cut.bottom(metrics.px(size::CONTROL));
+                self.brightness_slider(ui, speed, editor, column_w);
+                self.loop_slider(ui, brightness, editor, column_w);
+            }
+            self.column(ui, cut.rest(), editor, column_w);
+            return;
+        }
+        let control = metrics.px(size::CONTROL);
+        let small = metrics.space(space::SM);
+        let caption_h = metrics.px(size::CAPTION_H);
+        let line = metrics.px(HAIRLINE_GAP);
+
+        // From the foot up, so the foot never moves.
+        let use_row = cut.bottom(control);
+        let label = tr.t("lib-pane-background");
+        self.button(
+            ui,
+            use_row,
+            Control::BackdropEditorUse,
+            Button::new(&label)
+                .variant(Variant::Default)
+                .enabled(!page.quick.live_unchanged),
+            column_w,
+            Intent::BackdropEditorUse,
+        );
+        let _ = cut.bottom(small);
+
+        self.caption(ui, cut.top(caption_h), &tr.t("fundo-name"));
+        let row = cut.top(control);
+        let mut name = editor.name.clone();
+        let mut at = place(ui, row, "fundo-page-name");
+        let typed = patmos_kit::text_input(
+            &mut at,
+            metrics,
+            "fundo-page-name",
+            TextInput {
+                text: &mut name,
+                hint: &tr.t("fundo-new-name"),
+                enabled: true,
+                on: false,
+                width: column_w,
+                password: false,
+                number: false,
+                focus: false,
+                select_all: false,
+                invalid: false,
+            },
+        );
+        self.out.controls.push((Control::BackdropName, row));
+        if typed.intent == Some(TextIntent::Changed) {
+            self.out.intents.push(Intent::BackdropName(name));
+        }
+        let _ = cut.top(small);
+
+        let tile_w = ((pane.width() - 2.0 * line) / 3.0).max(1.0);
+        let fixed = 2.0 * caption_h + control + 2.0 * line + 2.0 * small;
+        let tile_h = (tile_w * 9.0 / 16.0)
+            .min((cut.rest().height() - fixed) / 4.0)
+            .max(1.0);
+        let cell = |grid: Rect, slot: usize| {
+            Rect::from_min_size(
+                Pos2::new(
+                    grid.left() + (slot % 3) as f32 * (tile_w + line),
+                    grid.top() + (slot / 3) as f32 * (tile_h + line),
+                ),
+                Vec2::new(tile_w, tile_h),
+            )
+        };
+        let last = |at: Rect| Rect::from_center_size(at.center(), Vec2::new(tile_w, control));
+
+        self.caption(ui, cut.top(caption_h), &tr.t("fundo-style"));
+        let grid = cut.top(2.0 * tile_h + line);
+        // Five and "Todos…": the draft's own is always one of the five.
+        let mut styles: Vec<&StyleIn> = editor.starts.iter().take(5).collect();
+        if let Some(own) = editor.starts.iter().skip(5).find(|style| style.on)
+            && let Some(slot) = styles.last_mut()
+        {
+            *slot = own;
+        }
+        for (slot, style) in styles.into_iter().enumerate() {
+            let tile = cell(grid, slot);
+            let id = egui::Id::unique(("fundo-page-style", style.scene));
+            let hit = self.picture_tile(ui, id, tile, &style.picture, &style.name, style.on);
+            self.out
+                .controls
+                .push((Control::BackdropStyle(style.scene), tile));
+            if hit.clicked() {
+                self.out.intents.push(Intent::BackdropMovement {
+                    index: 0,
+                    scene: style.scene,
+                });
+            }
+        }
+        let all = tr.t("fundo-all-styles");
+        self.button(
+            ui,
+            last(cell(grid, 5)),
+            Control::BackdropAddMovement,
+            Button::new(&all).variant(Variant::Secondary),
+            tile_w / metrics.scale,
+            Intent::BackdropTab(TAB_LAYERS),
+        );
+        let _ = cut.top(small);
+
+        self.caption(ui, cut.top(caption_h), &tr.t("fundo-tab-colours"));
+        let grid = cut.top(2.0 * tile_h + line);
+        for (slot, set) in editor.sets.iter().enumerate().take(5) {
+            self.colour_set(ui, cell(grid, slot), slot, set);
+        }
+        let all = tr.t("fundo-all-colours");
+        self.button(
+            ui,
+            last(cell(grid, 5)),
+            Control::BackdropColourBar,
+            Button::new(&all).variant(Variant::Secondary),
+            tile_w / metrics.scale,
+            Intent::BackdropTab(TAB_COLOURS),
+        );
+        let _ = cut.top(small);
+
+        let buttons = cut.top(control);
+        let half = (buttons.width() - small) * 0.5;
+        let draw = Rect::from_min_size(buttons.min, Vec2::new(half, control));
+        let label = tr.t("fundo-sortear");
+        self.button(
+            ui,
+            draw,
+            Control::BackdropSortear,
+            Button::new(&label)
+                .variant(Variant::Secondary)
+                .enabled(editor.locks != [true; 3]),
+            half / metrics.scale,
+            Intent::BackdropSortear,
+        );
+        let label = tr.t("fundo-page-settings");
+        self.button(
+            ui,
+            draw.translate(Vec2::new(half + small, 0.0)),
+            Control::BackdropSettings,
+            Button::new(&label).variant(Variant::Secondary),
+            half / metrics.scale,
+            Intent::BackdropTab(TAB_SETTINGS),
+        );
+        if cut.rest().height() >= small + control {
+            let _ = cut.top(small);
+            self.loop_slider(ui, cut.top(control), editor, column_w);
+        }
+    }
+
+    /// One set of colours on the chosen movement.
+    fn colour_set(&mut self, ui: &mut egui::Ui, tile: Rect, slot: usize, set: &ColoursIn) {
+        let metrics = self.metrics;
+        let id = egui::Id::unique(("fundo-set", slot));
+        let hit = ui.interact(tile, id, egui::Sense::click());
+        let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
+        hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, set.on, &set.name));
+        paint_picture(ui, tile, metrics, &set.picture);
+        ring(ui, metrics, tile, set.on, &hit);
+        if let Some(index) = set.index {
+            self.out
+                .controls
+                .push((Control::BackdropScheme(index), tile));
+            if hit.clicked() {
+                self.out.intents.push(Intent::BackdropScheme(index));
+            }
         }
     }
 
@@ -1629,26 +1940,25 @@ impl Page<'_> {
     }
 
     /// "Começar de um modelo": whole rows of four only, so nothing is cut or scrolls.
-    fn featured(&mut self, ui: &mut egui::Ui, room: Rect, editor: &EditorIn) {
-        const COLS: usize = 4;
+    fn featured(&mut self, ui: &mut egui::Ui, room: Rect, editor: &EditorIn, cols: usize) {
         let (metrics, tr) = (self.metrics, self.tr);
         let gap = metrics.px(HAIRLINE_GAP);
-        let tile_w = ((room.width() - gap * (COLS as f32 - 1.0)) / COLS as f32).max(1.0);
+        let tile_w = ((room.width() - gap * (cols as f32 - 1.0)) / cols as f32).max(1.0);
         let tile_h = tile_w * 9.0 / 16.0;
         let caption_h = metrics.px(size::CAPTION_H);
         let fit = ((room.height() - caption_h + gap) / (tile_h + gap))
             .floor()
             .max(0.0) as usize;
-        let rows = fit.min(editor.featured.len() / COLS);
+        let rows = fit.min(editor.featured.len() / cols);
         if rows == 0 {
             return;
         }
         let caption = Rect::from_min_size(room.min, Vec2::new(room.width(), caption_h));
         self.caption(ui, caption, &tr.t("fundo-start-from"));
-        for (slot, look) in editor.featured.iter().take(rows * COLS).enumerate() {
+        for (slot, look) in editor.featured.iter().take(rows * cols).enumerate() {
             let origin = Pos2::new(
-                room.left() + (slot % COLS) as f32 * (tile_w + gap),
-                caption.bottom() + (slot / COLS) as f32 * (tile_h + gap),
+                room.left() + (slot % cols) as f32 * (tile_w + gap),
+                caption.bottom() + (slot / cols) as f32 * (tile_h + gap),
             );
             let tile = Rect::from_min_size(origin, Vec2::new(tile_w, tile_h));
             let id = egui::Id::unique(("fundo-featured", look.index));
@@ -1773,23 +2083,7 @@ impl Page<'_> {
             )
         };
         for (slot, set) in editor.sets.iter().enumerate().take(5) {
-            let tile = cell(slot);
-            let id = egui::Id::unique(("fundo-set", slot));
-            let hit = ui.interact(tile, id, egui::Sense::click());
-            let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
-            hit.widget_info(|| {
-                egui::WidgetInfo::selected(egui::Role::Button, true, set.on, &set.name)
-            });
-            paint_picture(ui, tile, metrics, &set.picture);
-            ring(ui, metrics, tile, set.on, &hit);
-            if let Some(index) = set.index {
-                self.out
-                    .controls
-                    .push((Control::BackdropScheme(index), tile));
-                if hit.clicked() {
-                    self.out.intents.push(Intent::BackdropScheme(index));
-                }
-            }
+            self.colour_set(ui, cell(slot), slot, set);
         }
         let all = tr.t("fundo-all-colours");
         let more_colours = Rect::from_center_size(
@@ -2124,12 +2418,26 @@ impl Page<'_> {
 
     fn sliders(&mut self, ui: &mut egui::Ui, col: &mut Cut, editor: &EditorIn, column_w: f32) {
         let metrics = self.metrics;
+        let row = col.top(metrics.px(size::CONTROL));
+        self.brightness_slider(ui, row, editor, column_w);
+        let _ = col.top(metrics.space(space::SM));
+        let row = col.top(metrics.px(size::CONTROL));
+        self.loop_slider(ui, row, editor, column_w);
+    }
+
+    fn brightness_slider(
+        &mut self,
+        ui: &mut egui::Ui,
+        row: Rect,
+        editor: &EditorIn,
+        column_w: f32,
+    ) {
         let tr = self.tr;
         let brightness = percent(editor.brightness);
         let brightness_label = tr.t("fundo-brightness");
         self.slider(
             ui,
-            col.top(metrics.px(size::CONTROL)),
+            row,
             Control::BackdropBrightness,
             SliderRow {
                 label: &brightness_label,
@@ -2145,14 +2453,17 @@ impl Page<'_> {
             },
             Intent::BackdropBrightness,
         );
-        let _ = col.top(metrics.space(space::SM));
+    }
+
+    fn loop_slider(&mut self, ui: &mut egui::Ui, row: Rect, editor: &EditorIn, column_w: f32) {
+        let tr = self.tr;
         let loops =
             |seconds: f32| tr.t_args("fundo-speed-value", &[("time", seconds_text(seconds))]);
         let speed_text = loops(editor.loop_seconds);
         let speed_label = tr.t("fundo-speed");
         self.slider(
             ui,
-            col.top(metrics.px(size::CONTROL)),
+            row,
             Control::BackdropSpeed,
             SliderRow {
                 label: &speed_label,

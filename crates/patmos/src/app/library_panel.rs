@@ -444,7 +444,7 @@ impl PatmosApp {
         let topic = self.floating.topic();
         let Some(kind) = library_topic(topic) else {
             // "Editar" comes back to the library as it was: what is marked and searched stays.
-            if self.edit_file.is_none() && self.edit_deck.is_none() {
+            if self.edit_file.is_none() && self.edit_deck.is_none() && self.edit_fundo.is_none() {
                 self.library_panel.shown = None;
             }
             return None;
@@ -968,9 +968,7 @@ impl PatmosApp {
                 Intent::EditFile(key) => self.open_edit_file(MediaId(key)),
                 Intent::EditLook(key) => {
                     if let Ok(id) = u64::try_from(key) {
-                        let edit = view::SettingsIntent::BackdropEdit(Some(id));
-                        self.apply_settings(ctx, vec![edit]);
-                        self.open_fundo_sheet();
+                        self.open_edit_fundo(ctx, id);
                     }
                 }
                 Intent::Rename(key) => {
@@ -3564,7 +3562,7 @@ mod tests {
             &ctx,
         );
         assert!(app.backdrop.editing());
-        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
+        assert_eq!(app.page, Some(view::Page::EditFundo));
     }
 
     #[test]

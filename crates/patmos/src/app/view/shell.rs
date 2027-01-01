@@ -762,6 +762,7 @@ pub(crate) struct FrameIn<'a> {
     pub compare: Option<compare::State<'a>>,
     pub edit_file: Option<edit_file::State<'a>>,
     pub edit_deck: Option<edit_deck::State<'a>>,
+    pub edit_fundo: Option<&'a super::PluginsIn>,
     /// A confirmation dialog is open over the floating panels.
     pub dialog: bool,
     /// The run-order column.
@@ -821,6 +822,7 @@ pub(crate) struct FrameOut {
     pub compare: Vec<compare::Intent>,
     pub edit_file: Vec<edit_file::Intent>,
     pub edit_deck: Vec<edit_deck::Intent>,
+    pub edit_fundo: Vec<settings::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
     /// Where the page over the middle column is, while one is open.
@@ -1287,6 +1289,7 @@ pub(crate) fn frame(
         compare: paged.compare,
         edit_file: paged.edit_file,
         edit_deck: paged.edit_deck,
+        edit_fundo: paged.edit_fundo,
         page_back: paged.back || topic_out.back,
         panel_rect: centre.page.then_some(laid.editor),
         run_order: run_order
@@ -1445,6 +1448,7 @@ struct PageOut {
     new_song: Vec<new_song::Intent>,
     compare: Vec<compare::Intent>,
     edit_file: Vec<edit_file::Intent>,
+    edit_fundo: Vec<settings::Intent>,
     edit_deck: Vec<edit_deck::Intent>,
     text_models: Vec<text_models::Intent>,
 }
@@ -1483,9 +1487,20 @@ fn show_page(
             .as_ref()
             .map(|state| state.title.to_owned())
             .unwrap_or_default(),
+        page::Page::EditFundo => input
+            .edit_fundo
+            .and_then(|state| state.editor.as_ref())
+            .map(|editor| editor.name.clone())
+            .unwrap_or_default(),
     };
     let can_undo = match open {
         page::Page::Song => Some(input.song_page.as_ref().is_some_and(|state| state.can_undo)),
+        page::Page::EditFundo => Some(
+            input
+                .edit_fundo
+                .and_then(|state| state.editor.as_ref())
+                .is_some_and(|editor| editor.can_undo),
+        ),
         page::Page::TextLook => Some(
             input
                 .text_models
@@ -1527,6 +1542,21 @@ fn show_page(
     if open == page::Page::EditFile {
         if let Some(state) = &input.edit_file {
             out.edit_file = edit_file::show(ui, framed.parts.body, metrics, tr, state).intents;
+        }
+        return out;
+    }
+    if open == page::Page::EditFundo {
+        if let Some(state) = input.edit_fundo {
+            let mut page_out = settings::Out {
+                intents: Vec::new(),
+                controls: Vec::new(),
+            };
+            let body = framed.parts.body;
+            super::fundo::library_page(ui, body, metrics, tr, state, &mut page_out);
+            out.edit_fundo = page_out.intents;
+            if framed.undo {
+                out.edit_fundo.push(settings::Intent::BackdropUndo);
+            }
         }
         return out;
     }
@@ -3159,6 +3189,7 @@ mod tests {
             compare: None,
             edit_file: None,
             edit_deck: None,
+            edit_fundo: None,
             dialog: false,
             viewer: None,
             run_order: super::run_order::State {

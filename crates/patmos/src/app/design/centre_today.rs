@@ -541,6 +541,7 @@ pub(super) fn draw_with(
         compare: None,
         edit_file: None,
         edit_deck: None,
+        edit_fundo: None,
         dialog: false,
         run_order: RunState {
             rows: &rows,

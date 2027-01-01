@@ -57,3 +57,8 @@ pt-BR) was compared with reference/library-new-all-pt-br-1080.png. Same parts in
 Differences, left as they are:
 - Five tiles across, where the reference has four larger ones.
 - Sample data had no song, video or announcement, so their tiles were not compared.
+
+2027-01-01 (Claude): Letras, Imagens, Vídeos and Slides have the order button too, with "Usados há
+pouco" and "Por nome" (one choice for all tabs; the filter by collection or colour stays on
+"Tudo"). While something is typed the best answers stay first. Letras now opens by last use, as
+the design says, where it listed by name.

@@ -61,6 +61,7 @@ struct ListKey {
     search: String,
     filter: usize,
     collection: Option<usize>,
+    by_name: bool,
     /// The serial of the songs, or of the media, and the one of the playlists and decks.
     data: (u64, u64),
     len: usize,
@@ -1221,12 +1222,12 @@ impl PatmosApp {
     fn wall_list(&mut self) -> Rc<[Listed]> {
         let key = ListKey {
             kind: RunLibrary::All,
+            by_name: self.library_panel.by_name,
             search: self.search.clone(),
-            filter: usize::from(self.library_panel.by_name)
-                + match self.library_panel.only {
-                    Some(Kept::Colour(colour)) => 2 * (colour as usize + 1),
-                    _ => 0,
-                },
+            filter: match self.library_panel.only {
+                Some(Kept::Colour(colour)) => colour as usize + 1,
+                _ => 0,
+            },
             collection: match self.library_panel.only {
                 Some(Kept::Collection(id)) => self
                     .library_panel
@@ -1370,6 +1371,7 @@ impl PatmosApp {
             search: self.search.clone(),
             filter,
             collection,
+            by_name: panel.by_name,
             data,
             len: self.media.len(),
         };
@@ -1378,13 +1380,52 @@ impl PatmosApp {
         {
             return Rc::clone(rows);
         }
-        let rows: Rc<[Listed]> = self.list_rows(kind, filter, collection).into();
+        let mut rows = self.list_rows(kind, filter, collection);
+        // While something is typed, the best answers stay first.
+        if self.search.trim().is_empty() {
+            self.order_rows(kind, &mut rows);
+        }
+        let rows: Rc<[Listed]> = rows.into();
         #[cfg(test)]
         {
             self.library_panel.filtered += 1;
         }
         self.library_panel.listed[slot] = Some((key, Rc::clone(&rows)));
         rows
+    }
+
+    /// A tab's rows by the order chosen: the last use, or the name.
+    fn order_rows(&self, kind: RunLibrary, rows: &mut [Listed]) {
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let entries = self.wall_entries(&today);
+        let query = Query {
+            order: if self.library_panel.by_name {
+                Order::Name
+            } else {
+                Order::Recent
+            },
+            ..Query::default()
+        };
+        let places: HashMap<i64, usize> = find(&entries, &query, &HashMap::new())
+            .into_iter()
+            .map(|found| &entries[found.at])
+            .filter(|entry| match kind {
+                RunLibrary::Songs => entry.kind == Kind::Song,
+                RunLibrary::Slides => entry.kind == Kind::Slides,
+                RunLibrary::Media => matches!(entry.kind, Kind::Image | Kind::Video),
+                _ => false,
+            })
+            .enumerate()
+            .map(|(place, entry)| (entry.key, place))
+            .collect();
+        rows.sort_by_key(|row| {
+            let key = match kind {
+                // A deck's row is keyed by its place among the decks.
+                RunLibrary::Slides => self.library_panel.decks.get(row.at).map(|deck| deck.id.0),
+                _ => Some(row.key),
+            };
+            key.and_then(|key| places.get(&key).copied())
+        });
     }
 
     fn list_rows(&self, kind: RunLibrary, filter: usize, collection: Option<usize>) -> Vec<Listed> {
@@ -2860,6 +2901,29 @@ mod tests {
             app.apply_library_intents(vec![intent], data.as_ref(), &ctx);
             assert_eq!(wall(&app), before);
         }
+    }
+
+    #[test]
+    fn a_tab_lists_by_last_use_or_by_name_and_a_search_keeps_its_own_order() {
+        let mut app = app();
+        add_song(&app, "Alfa");
+        let used = add_song(&app, "Beta");
+        lock_library(&app.library)
+            .add_item(app.event.id, used)
+            .expect("item");
+        app.floating.open_topic(Topic::Library);
+        app.reload_items().expect("items");
+        app.reload_summaries().expect("summaries");
+        let songs = |app: &mut PatmosApp| -> Vec<i64> {
+            app.listed(RunLibrary::Songs)
+                .iter()
+                .map(|row| row.key)
+                .collect()
+        };
+        let recent = songs(&mut app);
+        assert_eq!(recent.first(), Some(&used.0), "the one in a run order");
+        app.library_panel.by_name = true;
+        assert_eq!(songs(&mut app).last(), Some(&used.0), "by name");
     }
 
     #[test]

@@ -743,7 +743,7 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         rect.max,
     );
     let line = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL)));
-    // Anúncios is its list and editor. Only "Tudo" has an order to choose.
+    // Anúncios is its list and editor, with no order to choose.
     let words = if state.kind != Library::Announcements {
         let side = Vec2::splat(line.height());
         let list = Rect::from_min_size(Pos2::new(line.right() - side.x, line.top()), side);
@@ -760,12 +760,8 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
             Pos2::new(tiles.left() - m.space(space::SM) - order_w, line.top()),
             Vec2::new(order_w, line.height()),
         );
-        if state.kind == Library::All {
-            order_menu(ui, order, m, tr, state, narrow, out);
-            line.with_max_x(order.left() - m.space(space::SM))
-        } else {
-            line.with_max_x(tiles.left() - m.space(space::SM))
-        }
+        order_menu(ui, order, m, tr, state, narrow, out);
+        line.with_max_x(order.left() - m.space(space::SM))
     } else {
         line
     };
@@ -857,7 +853,8 @@ fn order_menu(
         (true, tr.t("lib-order-name")),
     ];
     // With a filter on, the button says it.
-    let filter = match state.only {
+    let everything = state.kind == Library::All;
+    let filter = match state.only.filter(|_| everything) {
         Some(Only::Collection(at)) => state.playlists.get(at).cloned(),
         Some(Only::Colour(colour)) => Some(tr.t(colour_key(colour))),
         None => None,
@@ -906,6 +903,10 @@ fn order_menu(
                 picked = Some(Intent::ByName(*by_name));
                 body.close();
             }
+        }
+        // Only "Tudo" is narrowed here: the other tabs have their own ways.
+        if !everything {
+            return;
         }
         body.separator();
         body.heading(&tr.t("lib-only-title"));

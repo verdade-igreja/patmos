@@ -135,6 +135,8 @@ pub(crate) struct QuickIn {
 pub(crate) struct EditorIn {
     /// "Começar de um modelo": a few ready looks. The preview shows as many rows as fit.
     pub featured: Vec<FeaturedIn>,
+    /// Five colour sets for the first screen; "Todas…" follows them.
+    pub sets: Vec<ColoursIn>,
     /// A draw or a ready look can be taken back.
     pub can_undo: bool,
     /// The look's name in the title.
@@ -190,6 +192,15 @@ pub(crate) struct EditorIn {
 }
 
 /// A style on the first screen: the draft's colours with another base movement.
+/// A set of colours on the first screen, drawn on the chosen movement. `index` is `None` for
+/// the draft's own colours when they are no scheme.
+pub(crate) struct ColoursIn {
+    pub index: Option<usize>,
+    pub name: String,
+    pub picture: Picture,
+    pub on: bool,
+}
+
 /// A ready look offered under the preview.
 pub(crate) struct FeaturedIn {
     pub index: usize,
@@ -1715,10 +1726,13 @@ impl Page<'_> {
             Intent::BackdropModelos,
         );
         // The rows under the styles, so the pictures take only what is left.
-        let under = metrics.px(size::CAPTION_H + COLOUR_BAR_H + 4.0 * size::CONTROL)
+        let line = metrics.px(HAIRLINE_GAP);
+        let set_w = ((right.width() - 5.0 * line) / 6.0).max(1.0);
+        let set_h = set_w * 9.0 / 16.0;
+        let under = set_h
+            + metrics.px(size::CAPTION_H + 4.0 * size::CONTROL)
             + metrics.space(space::LG) * 3.0
             + metrics.space(space::SM) * 2.0;
-        let line = metrics.px(HAIRLINE_GAP);
         let tile_w = (right.width() - 2.0 * line) / 3.0;
         let room = (right.height() - metrics.px(size::CONTROL) - under - line) * 0.5;
         let tile_h = (tile_w * 9.0 / 16.0).min(room).max(1.0);
@@ -1749,23 +1763,45 @@ impl Page<'_> {
             cut.top(metrics.px(size::CAPTION_H)),
             &tr.t("fundo-tab-colours"),
         );
-        let bar = cut.top(metrics.px(COLOUR_BAR_H));
-        let swap = tr.t("fundo-swap");
-        let hit = ui.interact(
-            bar,
-            egui::Id::unique("fundo-colour-bar"),
-            egui::Sense::click(),
-        );
-        let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
-        hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &swap));
-        paint_stripes(ui, bar, metrics, &editor.colours);
-        badge(ui, metrics, bar, &editor.colour_name, Align2::LEFT_CENTER);
-        badge(ui, metrics, bar, &swap, Align2::RIGHT_CENTER);
-        ring(ui, metrics, bar, false, &hit);
-        self.out.controls.push((Control::BackdropColourBar, bar));
-        if hit.clicked() {
-            self.out.intents.push(Intent::BackdropTab(TAB_COLOURS));
+        let row = cut.top(set_h);
+        let cell = |slot: usize| {
+            Rect::from_min_size(
+                Pos2::new(row.left() + slot as f32 * (set_w + line), row.top()),
+                Vec2::new(set_w, set_h),
+            )
+        };
+        for (slot, set) in editor.sets.iter().enumerate().take(5) {
+            let tile = cell(slot);
+            let id = egui::Id::unique(("fundo-set", slot));
+            let hit = ui.interact(tile, id, egui::Sense::click());
+            let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
+            hit.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Button, true, set.on, &set.name)
+            });
+            paint_picture(ui, tile, metrics, &set.picture);
+            ring(ui, metrics, tile, set.on, &hit);
+            if let Some(index) = set.index {
+                self.out
+                    .controls
+                    .push((Control::BackdropScheme(index), tile));
+                if hit.clicked() {
+                    self.out.intents.push(Intent::BackdropScheme(index));
+                }
+            }
         }
+        let all = tr.t("fundo-all-colours");
+        let more_colours = Rect::from_center_size(
+            cell(5).center(),
+            Vec2::new(set_w, metrics.px(size::CONTROL)),
+        );
+        self.button(
+            ui,
+            more_colours,
+            Control::BackdropColourBar,
+            Button::new(&all).variant(Variant::Secondary),
+            set_w / metrics.scale,
+            Intent::BackdropTab(TAB_COLOURS),
+        );
         let _ = cut.top(metrics.space(space::LG));
         self.sliders(ui, &mut cut, editor, column_w);
         let _ = cut.top(metrics.space(space::LG));

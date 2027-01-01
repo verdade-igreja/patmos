@@ -91,10 +91,10 @@ pub(crate) use find_any::{Intent as FindAnyIntent, Row as FindAnyRow, State as F
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Sheet, Topic};
 pub(crate) use fundo::FAVOURITES as FAVOURITES_FILTER;
 pub(crate) use fundo::{
-    EditorIn as FundoEditor, ExportCardIn as FundoExportCard, FeaturedIn as FundoFeatured,
-    ModeloIn as FundoModelo, ModelosIn as FundoModelos, OtherIn as FundoOther,
-    PickerIn as FundoPicker, Picture as FundoPicture, QuickIn as FundoQuick, StyleIn as FundoStyle,
-    TAB_COLOURS as FUNDO_TAB_COLOURS, TAB_LAYERS as FUNDO_TAB_LAYERS,
+    ColoursIn as FundoColours, EditorIn as FundoEditor, ExportCardIn as FundoExportCard,
+    FeaturedIn as FundoFeatured, ModeloIn as FundoModelo, ModelosIn as FundoModelos,
+    OtherIn as FundoOther, PickerIn as FundoPicker, Picture as FundoPicture, QuickIn as FundoQuick,
+    StyleIn as FundoStyle, TAB_COLOURS as FUNDO_TAB_COLOURS, TAB_LAYERS as FUNDO_TAB_LAYERS,
     TAB_PALETTES as FUNDO_TAB_PALETTES, TAB_SETTINGS as FUNDO_TAB_SETTINGS,
     TAB_START as FUNDO_TAB_START, TileIn as FundoTile, hex_color as fundo_color,
     stand_of as fundo_stand,

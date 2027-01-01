@@ -3134,6 +3134,17 @@ mod tests {
             unreachable!("plugins");
         };
         inner.editor = Some(super::super::FundoEditor {
+            sets: (0..5)
+                .map(|index| super::super::FundoColours {
+                    index: Some(index),
+                    name: format!("Cores {index}"),
+                    on: index == 0,
+                    picture: super::super::FundoPicture::Stand {
+                        field: color("#001b37"),
+                        light: color("#d48c64"),
+                    },
+                })
+                .collect(),
             featured: (0..4)
                 .map(|index| super::super::FundoFeatured {
                     index: 20 + index,
@@ -3559,6 +3570,10 @@ mod tests {
             [Intent::BackdropNameEdit(false)]
         );
         let first = plugins_editor();
+        assert_eq!(
+            click(&first, center(Control::BackdropScheme(2))),
+            [Intent::BackdropScheme(2)]
+        );
         assert_eq!(
             click(&first, center(Control::BackdropModelo(20))),
             [Intent::BackdropApplyModelo(20)]

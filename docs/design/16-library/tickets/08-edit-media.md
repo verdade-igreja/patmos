@@ -35,3 +35,6 @@ the page, adding pictures already in the library. Still to do: announcements.
 
 2026-12-31 (Claude), announcements: their fields are the Anúncios tab itself; "Editar" on one in
 "Tudo" goes there with it chosen. Left as it is (no separate page). Esc does not return to "Tudo".
+
+Fit, 2026-12-31: the picture and slides pages were seen at 960x510 in pt-BR and en; nothing is cut.
+Not seen at 1280x680, and no comparison with the reference PNGs of this ticket by the view script.

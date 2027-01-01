@@ -410,6 +410,8 @@ pub(crate) enum Intent {
     BackdropModelosVisible(Vec<usize>),
     /// A click on a ready look: apply it to the draft.
     BackdropApplyModelo(usize),
+    /// "Sortear": a random look in the draft.
+    BackdropSortear,
     /// Ctrl+Z: the draft from before the last look or the last draw.
     BackdropUndo,
     /// Open or leave the name field in the editor's head.
@@ -527,6 +529,7 @@ pub(crate) enum Control {
     BackdropColour(usize),
     BackdropDone,
     BackdropSettings,
+    BackdropSortear,
     BackdropNameEdit,
     BackdropNameSave,
     BackdropNameCancel,

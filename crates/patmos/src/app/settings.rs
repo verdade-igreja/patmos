@@ -431,6 +431,10 @@ impl PatmosApp {
                     self.backdrop.ask_modelo_stills();
                 }
                 Intent::BackdropApplyModelo(index) => self.backdrop.apply_modelo(index),
+                Intent::BackdropSortear => {
+                    let since = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+                    self.backdrop.sortear(since.subsec_nanos().into());
+                }
                 Intent::BackdropUndo => {
                     self.backdrop.undo_draft();
                 }

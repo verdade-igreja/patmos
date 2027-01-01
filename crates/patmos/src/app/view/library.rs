@@ -625,6 +625,12 @@ fn announce_menu(
     let label = tr.t("an-delete");
     let enabled = state.announce.as_ref().is_some_and(|edit| edit.chosen);
     let _ = patmos_kit::Menu::new(SONGS_MENU_W).show(popup, m, &theme, |body| {
+        let copy = body.item(&tr.t("lib-make-copy")).enabled(enabled).show();
+        out.controls.push((Control::CopyDeck, copy.rect));
+        if copy.intent.is_some() {
+            out.announce.push(announcements::Intent::Copy);
+            body.close();
+        }
         let shown = body.item(&label).enabled(enabled).danger(true).show();
         out.controls.push((Control::Delete, shown.rect));
         if shown.intent.is_some() {

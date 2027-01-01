@@ -52,3 +52,6 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
   "Novo fundo" in the strip, and a look saved there is chosen on "Tudo" when the editor closes.
 - 2026-12-31: with nothing found on "Tudo" the page says "Nada com “…”" and offers the lyrics and,
   under it, the fundo animado with the typed name.
+
+2027-01-01 (Claude): the Anúncios tab has "Cópia" in its "⋯", above "Apagar"; the copy is the one
+then being edited.

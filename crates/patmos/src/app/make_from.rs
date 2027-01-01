@@ -276,6 +276,8 @@ impl super::PatmosApp {
         match copied {
             Ok(Some((copy, name))) => {
                 self.reload_announcements();
+                // The tab of announcements edits the one selected there.
+                self.choose_announcement(copy);
                 self.show_brought(vec![Pick::Announcement(copy)]);
                 self.offer_made_announcement_undo(copy, name);
             }

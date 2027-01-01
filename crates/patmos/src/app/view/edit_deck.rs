@@ -40,6 +40,8 @@ pub(crate) enum Intent {
     Move(usize, usize),
     Remove(usize),
     AddPictures,
+    /// Files let go over the page.
+    Drop(Vec<std::path::PathBuf>),
     Encaixe(Encaixe),
     Add,
 }
@@ -84,7 +86,28 @@ pub(crate) fn show(
     let strip = Rect::from_min_max(Pos2::new(left.left(), left.bottom() - strip_h), left.max);
     pictures(ui, strip, m, tr, state, &mut out);
     tools(ui, pane, m, tr, state, &mut out);
+    take_drop(ui, body, m, tr, &mut out);
     Painted { intents: out }
+}
+
+/// Files dropped anywhere on the page join the end of the slides.
+fn take_drop(ui: &mut egui::Ui, body: Rect, m: Metrics, tr: &Tr, out: &mut Vec<Intent>) {
+    let over = ui
+        .input(|input| input.pointer.latest_pos())
+        .is_some_and(|pos| body.contains(pos));
+    if ui.input(|input| !input.raw.hovered_files.is_empty()) {
+        let label = over.then(|| tr.t("drop-deck"));
+        super::drop_paint::paint(ui, body, m, over, label.as_deref());
+    }
+    if !over {
+        return;
+    }
+    let files = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
+    if !files.is_empty() {
+        out.push(Intent::Drop(
+            files.iter().map(|file| file.path().to_path_buf()).collect(),
+        ));
+    }
 }
 
 /// The pictures in their order: a click chooses, a drag moves.
@@ -279,4 +302,30 @@ fn tools(
             out.push(Intent::Encaixe(FITS[at].0));
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_dropped_on_the_page_is_asked_for_and_outside_it_is_left() {
+        let ctx = egui::Context::default();
+        let body = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
+        let tr = Tr::new("en");
+        for (at, asked) in [(body.center(), true), (Pos2::new(500.0, 20.0), false)] {
+            let mut out = Vec::new();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::PointerMoved(at)],
+                    dropped_files: vec![super::super::test_dropped_file("a.png")],
+                    ..Default::default()
+                },
+                |ui| take_drop(ui, body, Metrics::new(1.0), &tr, &mut out),
+            );
+            output.textures_delta.clear();
+            let expected = asked.then(|| Intent::Drop(vec!["a.png".into()]));
+            assert_eq!(out, expected.into_iter().collect::<Vec<_>>());
+        }
+    }
 }

@@ -22,3 +22,9 @@ The song page (`Page::Song`, `view/song_page.rs`) in the frame of ticket 08: a l
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+2027-01-01: the drawing (2026-12-30) was compared with the song page of main (4dd6abe). The layout is not built, so the drawing still stands as a direction, but it is behind the page:
+- Since 15-ux/52 and the hidden arrangement, the page is lyrics box left, slide grid, split row, version pills on top, "Pronto" at the foot. "Arrangement stays on it" above is out of date.
+- The drawing lacks "Desfazer", the versions and the split row. It has what the page lacks: a large preview, the name as a field and the song's background with "Trocar…".
+- Redraw with these before asking the owner.
+

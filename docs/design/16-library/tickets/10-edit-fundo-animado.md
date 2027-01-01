@@ -67,3 +67,23 @@ of it is started.
    um modelo" with "Ver os 136" (4x3 at 1920x1080, 2x1 at 1280x680).
 
 Neither reference covers 960x510, which the fit test asks for.
+
+2026-12-31 (Claude), sixth slice: "Editar" on a fundo in the library now opens a page, not the
+sheet. It has no "Salvar": a change is written once the mouse is up and no box has the keys, and
+on leaving; a shipped look gets one copy on its first change; the wall has its own copy and stays.
+Where every control of the sheet went:
+
+- preview, "Mostrar letra de exemplo": under the preview.
+- Estilo (five, then "Todos…" which opens Camadas), Cores (five, then "Todas…"), Nome, Sortear,
+  Velocidade (the loop time), "Usar como fundo": the pane.
+- "Começar de um modelo", "Ver os 136": under the preview.
+- Brilho, the loop time, vignette, dither, BPM, beats, tap, the locks, the sixteen schemes, the
+  four colours, the layers, "Exportar vídeo…": "Ajustes…", in the pane, with "Voltar".
+- "Desfazer": beside "Biblioteca". "Salvar" and "Salvar como novo": gone.
+
+Differences from the references and what is open: no "Salvo" mark; no "Prévia. O projetor não
+muda…" line; no "Criar a partir deste" on the page (the library's pane has it); the ready looks
+have their names on the picture, not under it; "Ver os 136" is a little above its caption; the
+export button is beside "Voltar" under "Ajustes…". The sheet still opens from the
+backgrounds strip and Configurações (ticket 11). Frame rate while dragging with video on air is
+not measured.

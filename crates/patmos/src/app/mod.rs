@@ -39,6 +39,7 @@ pub(crate) use backup::KEY_KEPT;
 pub(crate) use modals::song_problem_text;
 mod edit_deck;
 mod edit_file;
+mod edit_fundo;
 mod native_menu;
 mod new_song;
 mod notices;
@@ -484,6 +485,8 @@ pub struct PatmosApp {
     new_song: Option<new_song::NewSong>,
     edit_file: Option<edit_file::EditFile>,
     edit_deck: Option<edit_deck::EditDeck>,
+    /// The fundo page opened the editor, and closes it. Holds the topic it came from.
+    edit_fundo: Option<Option<view::Topic>>,
     compare: Option<compare::Compare>,
     /// The page over the middle column. Not saved itself: a song draft kept across a restart
     /// opens the song page again.
@@ -952,6 +955,7 @@ impl PatmosApp {
             new_song: None,
             edit_file: None,
             edit_deck: None,
+            edit_fundo: None,
             compare: None,
             page: None,
             field_before: None,
@@ -1413,12 +1417,17 @@ impl PatmosApp {
         let settings = self.settings_page(ui.ctx());
         let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
         let fundo_sheet = self.fundo_sheet(ui.ctx(), plugins_open);
-        let fundo_dialog = fundo_sheet.as_ref().is_some_and(|page| {
-            page.other.is_some()
-                || page.delete.is_some()
-                || page.picker.is_some()
-                || page.export_card.is_some()
-        });
+        self.sync_edit_fundo(ui.ctx());
+        let edit_fundo_data = self.edit_fundo_data(ui.ctx());
+        let fundo_dialog = fundo_sheet
+            .as_ref()
+            .or(edit_fundo_data.as_ref())
+            .is_some_and(|page| {
+                page.other.is_some()
+                    || page.delete.is_some()
+                    || page.picker.is_some()
+                    || page.export_card.is_some()
+            });
         let settings_nav = settings.as_ref().map(|_| self.settings_nav());
         let marks = self.settings_marks();
         let setup = self.setup_page();
@@ -1587,6 +1596,7 @@ impl PatmosApp {
             edit_deck: edit_deck_data
                 .as_ref()
                 .map(|data| data.state(&edit_deck_pictures)),
+            edit_fundo: edit_fundo_data.as_ref(),
             compare: compare_data.as_ref().map(compare::CompareData::state),
             run_order: run_data.state(
                 &run_rows,
@@ -1758,6 +1768,9 @@ impl PatmosApp {
         self.apply_new_song_intents(painted.new_song, ui.ctx());
         self.apply_edit_file_intents(painted.edit_file, ui.ctx());
         self.apply_edit_deck_intents(painted.edit_deck, ui.ctx());
+        if !painted.edit_fundo.is_empty() {
+            self.apply_settings(ui.ctx(), painted.edit_fundo);
+        }
         self.apply_compare_intents(painted.compare);
         self.library_panel.across = painted.library_across.max(1);
         self.library_panel.searching = painted.library_searching;
@@ -2806,6 +2819,7 @@ impl PatmosApp {
         // In the editor Esc leaves the name field, then the screen it is on.
         if self.backdrop.editing()
             && (self.floating.sheet() == Some(view::Sheet::Fundo)
+                || self.page == Some(view::Page::EditFundo)
                 || self.floating.topic() == Some(view::Topic::Plugins))
             && !self.backdrop.modelos_open()
             && (self.backdrop.name_edit().is_some()
@@ -2936,6 +2950,7 @@ impl PatmosApp {
         let card = self.backdrop.export_card();
         let picker = self.backdrop.picker().is_some()
             && (self.floating.sheet() == Some(view::Sheet::Fundo)
+                || self.page == Some(view::Page::EditFundo)
                 || self.floating.topic() == Some(view::Topic::Plugins));
         if !(card || picker) || self.modal_open() || something_on_top(ui.ctx()) {
             return false;
@@ -3024,6 +3039,8 @@ impl PatmosApp {
         if !self.page_guard_close() {
             if self.page == Some(view::Page::EditDeck) {
                 self.leave_edit_deck();
+            } else if self.page == Some(view::Page::EditFundo) {
+                self.leave_edit_fundo();
             } else if self.page == Some(view::Page::EditFile) {
                 self.leave_edit_file();
             } else {
@@ -3107,7 +3124,8 @@ impl PatmosApp {
     /// on air, on the Plugins page, on the Fundo sheet, or during an export.
     fn keep_backdrop_moving(&self, ctx: &egui::Context, fade: &patmos_core::Fade) {
         let plugins_open = self.floating.topic() == Some(view::Topic::Plugins);
-        let fundo_sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
+        let fundo_sheet = self.floating.sheet() == Some(view::Sheet::Fundo)
+            || self.page == Some(view::Page::EditFundo);
         if self.backdrop.output_moves(fade)
             || ((plugins_open || fundo_sheet) && self.backdrop.operator_moves())
             || self.look_preview_moves()

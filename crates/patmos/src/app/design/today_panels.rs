@@ -170,6 +170,7 @@ pub(super) fn paint(
         compare: None,
         edit_file: None,
         edit_deck: None,
+        edit_fundo: None,
         dialog: false,
         run_order: base.run_order,
         open_item: base.open_item,

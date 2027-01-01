@@ -1274,6 +1274,24 @@ impl State {
         true
     }
 
+    /// The library's page saves as it goes. A saved look is written over; a shipped one, which
+    /// never changes, gets a copy called `copy_name` that takes the later changes. The wall
+    /// keeps its own copy, so nothing on air changes. True when the book changed.
+    pub(crate) fn keep(&mut self, copy_name: &str) -> bool {
+        if !self.editing || !(self.changed() || self.typed_name.is_some()) {
+            return false;
+        }
+        let typed = self.typed_name.clone().unwrap_or_default();
+        if self.overwrite(&typed) {
+            return true;
+        }
+        if !self.changed() {
+            return false;
+        }
+        self.save_as_new(copy_name);
+        true
+    }
+
     /// The editor draft as it is now, so "Desfazer" can put it back after a discard.
     pub(crate) fn capture_editor(&self) -> EditorCapture {
         EditorCapture {
@@ -3162,6 +3180,27 @@ mod tests {
         state.set_lock(2, true);
         state.sortear(9);
         assert_eq!(state.draft_snapshot().recipe, after);
+    }
+
+    #[test]
+    fn keeping_a_shipped_look_copies_it_once_and_leaves_the_wall() {
+        let mut state = fresh();
+        let rays = id_named(&state, "look:rays");
+        state.open_editor(Some(rays));
+        state.put_live("look:rays");
+        let wall = state.book.live().clone();
+        let shipped = state.look_recipe(rays).expect("shipped");
+        assert!(!state.keep("Copy"), "nothing changed");
+        state.set_loop_seconds(9.0);
+        assert!(state.keep("Copy"));
+        let copy = state.selected().expect("copy");
+        assert_ne!(copy, rays);
+        state.set_loop_seconds(11.0);
+        assert!(state.keep("Other"));
+        assert_eq!(state.selected(), Some(copy), "one copy");
+        assert_eq!(state.entry_name(copy), Some("Copy"));
+        assert_eq!(state.look_recipe(rays), Some(shipped));
+        assert_eq!(state.book.live(), &wall);
     }
 
     #[test]

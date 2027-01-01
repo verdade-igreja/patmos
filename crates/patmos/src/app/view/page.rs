@@ -43,12 +43,14 @@ pub(crate) enum Page {
     EditFile,
     /// "Editar" on slides. It saves by itself.
     EditDeck,
+    /// "Editar" on a fundo animado. It saves by itself.
+    EditFundo,
 }
 
 impl Page {
     /// Every page. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Song,
         Self::NewSong,
         Self::TextLook,
@@ -56,6 +58,7 @@ impl Page {
         Self::Compare,
         Self::EditFile,
         Self::EditDeck,
+        Self::EditFundo,
     ];
 
     /// What this page blocks for the phone. No wildcard arm: a new page does not compile until
@@ -67,7 +70,8 @@ impl Page {
             | Self::TextLook
             | Self::Compare
             | Self::EditFile
-            | Self::EditDeck => RemoteBlock::Editing,
+            | Self::EditDeck
+            | Self::EditFundo => RemoteBlock::Editing,
             Self::Shortcuts => RemoteBlock::None,
         }
     }
@@ -76,7 +80,7 @@ impl Page {
     pub(super) fn has_foot(self) -> bool {
         match self {
             Self::Song | Self::NewSong | Self::TextLook | Self::Compare => true,
-            Self::Shortcuts | Self::EditFile | Self::EditDeck => false,
+            Self::Shortcuts | Self::EditFile | Self::EditDeck | Self::EditFundo => false,
         }
     }
 }
@@ -164,12 +168,16 @@ pub(super) fn frame(
     page: Page,
     title: &str,
 ) -> Framed {
-    let back = if matches!(page, Page::EditFile | Page::EditDeck) {
-        "edit-file-back"
-    } else {
-        "page-back"
-    };
+    let back = back_words(page);
     framed(ui, rect, metrics, tr, page.has_foot(), None, (back, title))
+}
+
+/// A page opened from the library goes back to it by name.
+fn back_words(page: Page) -> &'static str {
+    match page {
+        Page::EditFile | Page::EditDeck | Page::EditFundo => "edit-file-back",
+        _ => "page-back",
+    }
 }
 
 /// [`frame`] for a page that edits: "Desfazer" sits beside "Voltar", dimmed while there is
@@ -183,14 +191,15 @@ pub(super) fn frame_editing(
     can_undo: bool,
     title: &str,
 ) -> Framed {
-    frame_with(
+    let back = back_words(page);
+    framed(
         ui,
         rect,
         metrics,
         tr,
         page.has_foot(),
         Some(can_undo),
-        title,
+        (back, title),
     )
 }
 

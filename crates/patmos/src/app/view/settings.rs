@@ -4023,6 +4023,57 @@ mod tests {
     }
 
     #[test]
+    fn the_fundo_page_draws_every_control_inside_the_middle_column() {
+        use super::super::shell::{Slot, body_of};
+        for language in ["pt-BR", "en"] {
+            for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+                // The page is narrower than a wide sheet: the middle column of the shell.
+                let (sheet, metrics) = body_of(size, Slot::SheetWide);
+                let rect = Rect::from_center_size(
+                    sheet.center(),
+                    Vec2::new(sheet.width() * 0.6, sheet.height()),
+                );
+                let tr = Tr::new(language);
+                for tab in 0..5 {
+                    let Page::Plugins(mut page) = plugins_editor_tab(tab) else {
+                        unreachable!("plugins");
+                    };
+                    page.in_sheet = false;
+                    let ctx = fresh();
+                    let mut drawn = Vec::new();
+                    for _ in 0..2 {
+                        drawn.clear();
+                        let mut output = ctx.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                                ..Default::default()
+                            },
+                            |ui| {
+                                let mut out = Out {
+                                    intents: Vec::new(),
+                                    controls: Vec::new(),
+                                };
+                                super::super::fundo::library_page(
+                                    ui, rect, metrics, &tr, &page, &mut out,
+                                );
+                                drawn = out.controls;
+                            },
+                        );
+                        output.textures_delta.clear();
+                    }
+                    assert!(!drawn.is_empty());
+                    for (control, at) in drawn {
+                        assert!(
+                            rect.expand(1.0).contains_rect(at),
+                            "{language} {size:?} tab {tab}: {control:?} at {at:?} leaves {rect:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_fundo_editor_fits_the_sheet_at_1280_by_680_and_at_the_smallest_scale() {
         use super::super::shell::{Slot, body_of};
         for language in ["pt-BR", "en"] {

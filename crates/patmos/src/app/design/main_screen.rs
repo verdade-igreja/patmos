@@ -321,6 +321,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         compare: None,
         edit_file: None,
         edit_deck: None,
+        edit_fundo: None,
         dialog: false,
         run_order: RunState {
             rows: &rows,

@@ -15,3 +15,14 @@ Measure the same on Windows, where the church's computer is. Then find what is k
 
 - The Windows numbers are here.
 - Memory after 50 videos is within 150 MB of memory after one, or the reason it cannot be is written here.
+
+## What was found on Linux (2027-01-01)
+
+Nothing Patmos keeps: it is mostly freed memory the C allocator holds. 250 videos opened and closed:
+
+| Allocator | At the end | After `malloc_trim(0)` |
+| --- | --- | --- |
+| as it is | 805 MB | 581 MB |
+| `MALLOC_ARENA_MAX=2` | 460 MB | 329 MB |
+
+The first round is 216 MB. The releases ship only a Windows installer, and Windows has another allocator, so the app was not changed. Measure on Windows before deciding.

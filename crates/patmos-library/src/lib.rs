@@ -2769,6 +2769,12 @@ fn finish_open(
     path: Option<&Path>,
 ) -> Result<Library, LibraryError> {
     configure(&conn)?;
+    let stored: i64 = conn
+        .pragma_query_one(None, "user_version")
+        .map_err(sqlite)?;
+    if stored > schema_version() {
+        return Err(LibraryError::Newer);
+    }
     if let Some(path) = path {
         copy_before_migration(&conn, path);
     }

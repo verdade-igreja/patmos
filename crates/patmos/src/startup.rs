@@ -1,5 +1,6 @@
 //! Saying why Patmos did not open, and bringing forward the Patmos that already is.
 
+use patmos_library::LibraryError;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -19,6 +20,15 @@ pub(crate) enum Failure {
     Library(String),
     /// The window or the graphics did not start.
     Window,
+}
+
+/// What the message says under "could not open the library": what is wrong and what to do.
+pub(crate) fn library_detail(tr: &Tr, err: &LibraryError) -> String {
+    match err {
+        LibraryError::Newer => tr.t("startup-newer"),
+        err if err.is_damaged() => format!("{}\n\n{err}", tr.t("startup-damaged")),
+        err => err.to_string(),
+    }
 }
 
 /// The message box's text. Every failure but [`Failure::AlreadyOpen`] says where the log is.

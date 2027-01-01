@@ -32,6 +32,8 @@ startup-no-data-dir = Could not find a folder for the library.
 startup-error = Patmos could not open the library. Nothing was deleted. Close it, restart the computer and open it again; if it happens again, send the log file to whoever looks after this computer.
 startup-library = Patmos could not open the library.
 startup-window = Patmos could not open its window. The cause may be this computer's graphics card.
+startup-newer = A newer version of Patmos saved this library. Install the newest version. Nothing was changed.
+startup-damaged = The library file is damaged. Nothing was erased. Copies made before an update, if any, are in the same folder; their names end in ".before-" and a number.
 startup-log = The details are in the file { $path }
 
 event-default-name = { $weekday ->

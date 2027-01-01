@@ -381,7 +381,7 @@ fn fail_library(
     log: Option<&std::path::Path>,
     err: &patmos_library::LibraryError,
 ) -> ! {
-    let failure = startup::Failure::Library(err.to_string());
+    let failure = startup::Failure::Library(startup::library_detail(tr, err));
     startup::fail(tr, &failure, log, &err.to_string())
 }
 

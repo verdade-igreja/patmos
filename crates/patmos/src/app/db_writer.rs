@@ -35,6 +35,9 @@ pub(crate) enum Failure {
 pub(crate) struct DbWriter {
     send: Option<Sender<Message>>,
     failed: Receiver<Failure>,
+    /// For the writes made here when the thread is gone.
+    report: Sender<Failure>,
+    library: Arc<Mutex<Library>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -43,6 +46,7 @@ impl DbWriter {
     pub(crate) fn start(library: Arc<Mutex<Library>>) -> Self {
         let (send, receive) = mpsc::channel();
         let (failed_tx, failed) = mpsc::channel();
+        let report = failed_tx.clone();
         let spawned = std::thread::Builder::new()
             .name("patmos-db-writer".to_owned())
             .spawn({
@@ -53,6 +57,8 @@ impl DbWriter {
             Ok(thread) => Self {
                 send: Some(send),
                 failed,
+                report,
+                library,
                 thread: Some(thread),
             },
             Err(err) => {
@@ -60,6 +66,8 @@ impl DbWriter {
                 Self {
                     send: None,
                     failed,
+                    report,
+                    library,
                     thread: None,
                 }
             }
@@ -90,12 +98,17 @@ impl DbWriter {
     }
 
     fn send(&self, message: Message) {
-        let sent = self
-            .send
-            .as_ref()
-            .is_some_and(|send| send.send(message).is_ok());
-        if !sent {
-            log::error!("library writer is gone; a write was dropped");
+        let unsent = match &self.send {
+            Some(send) => send.send(message).err().map(|err| err.0),
+            None => Some(message),
+        };
+        // No thread to do it: a slow frame is better than a lost write.
+        if let Some(message) = unsent {
+            log::error!("library writer is gone; writing on the window thread");
+            let (send, receive) = mpsc::channel();
+            let _ = send.send(message);
+            drop(send);
+            writer(&self.library, &receive, &self.report);
         }
     }
 }
@@ -166,6 +179,19 @@ mod tests {
             .setting("ui_panel")
             .expect("setting");
         assert_eq!(stored.as_deref(), Some("0"));
+        assert!(writer.failures().is_empty());
+    }
+
+    #[test]
+    fn a_write_is_not_lost_when_the_thread_is_gone() {
+        let (_dir, library) = library();
+        let mut writer = DbWriter::start(Arc::clone(&library));
+        writer.send = None;
+        writer.set_setting("ui_panel", "1".to_owned());
+        let stored = super::super::lock_library(&library)
+            .setting("ui_panel")
+            .expect("setting");
+        assert_eq!(stored.as_deref(), Some("1"));
         assert!(writer.failures().is_empty());
     }
 

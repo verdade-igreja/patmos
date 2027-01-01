@@ -9,7 +9,7 @@
 //!   its old configuration, so [`EframeSurfaces`] lets it pass and has it done again under
 //!   [`alone`]. A new surface has no old configuration: it is made under [`alone`] at once.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use eframe::egui_wgpu::{WgpuConfiguration, wgpu};
@@ -21,6 +21,8 @@ static GATE: RwLock<()> = RwLock::new(());
 
 /// eframe failed to configure a surface.
 static FAILED: AtomicBool = AtomicBool::new(false);
+/// Refused operations so far.
+static REFUSED: AtomicUsize = AtomicUsize::new(0);
 
 /// eframe is about to make a surface.
 static NEW_SURFACE: AtomicBool = AtomicBool::new(false);
@@ -52,15 +54,27 @@ pub(crate) fn hear_lost_surfaces(config: &mut WgpuConfiguration) {
     });
 }
 
-/// Lets a failed configure pass. Every other GPU error still ends the app, as wgpu does.
+/// How many refused operations are written to the log; a broken one can repeat every frame.
+const LOGGED: usize = 20;
+
+/// Out of memory or a fault inside wgpu: nothing after it can be trusted. A refused operation
+/// (validation) only loses what it was drawing.
+fn ends_the_app(error: &wgpu::Error) -> bool {
+    !matches!(error, wgpu::Error::Validation { .. })
+}
+
+/// Lets a failed configure and a refused operation pass: a service goes on with one picture
+/// missing. The other GPU errors end the app, as wgpu does.
 pub(crate) fn survive_busy_configures(device: &wgpu::Device) {
     device.on_uncaptured_error(Arc::new(|error: wgpu::Error| {
         if is_busy_configure(&error.to_string()) {
             log::warn!("the GPU was busy while a window changed size; configuring it again");
             FAILED.store(true, Ordering::Release);
-        } else {
+        } else if ends_the_app(&error) {
             log::error!("wgpu error: {error}");
             panic!("wgpu error: {error}");
+        } else if REFUSED.fetch_add(1, Ordering::Relaxed) < LOGGED {
+            log::error!("wgpu error, going on: {error}");
         }
     }));
 }
@@ -112,6 +126,19 @@ impl EframeSurfaces {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_operation_does_not_end_the_app() {
+        let refused = wgpu::Error::Validation {
+            source: "refused".into(),
+            description: "refused".to_owned(),
+        };
+        assert!(!ends_the_app(&refused));
+        let full = wgpu::Error::OutOfMemory {
+            source: "full".into(),
+        };
+        assert!(ends_the_app(&full));
+    }
 
     #[test]
     fn only_the_busy_configure_is_survived() {

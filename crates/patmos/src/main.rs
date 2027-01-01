@@ -278,6 +278,7 @@ fn main() {
     };
 
     gpu_gate::hear_lost_surfaces(&mut native_options.wgpu_options);
+    gpu_gate::reserve_small_blocks(&mut native_options.wgpu_options);
 
     let projector = app::ProjectorLink::from_env();
     // `tr` goes into the app, and the failure below may need words too.

@@ -40,8 +40,11 @@ struct Card {
 impl Card {
     fn new() -> Card {
         let instance = wgpu::Instance::default();
+        // The app's own device settings.
+        let mut config = WgpuConfiguration::default();
+        crate::gpu_gate::reserve_small_blocks(&mut config);
         let gpu = pollster::block_on(RenderState::create(
-            &WgpuConfiguration::default(),
+            &config,
             &instance,
             None,
             RendererOptions::default(),
@@ -318,7 +321,8 @@ fn while_other_work(
     let uploader = Uploader::new(&card.gpu);
     let mut waiting = WaitingStills::default();
     let mut workers = Vec::new();
-    let mut still = None;
+    // Every picture is kept, as the app keeps them: the card's memory keeps growing.
+    let mut stills = Vec::new();
     let mut arrived = 0;
     let mut frame = 0;
     card.measure(
@@ -339,10 +343,10 @@ fn while_other_work(
                 waiting.add(ctx, MediaId(frame), picture);
             }
             if let Some((_, handle)) = waiting.ready(&card.gpu).pop() {
-                still = Some(handle);
+                stills.push(handle);
                 arrived += 1;
             }
-            if let Some(still) = &still {
+            if let Some(still) = stills.last() {
                 painter.image(
                     still.id(),
                     egui::Rect::from_min_size(rect.min, rect.size() * 0.1),

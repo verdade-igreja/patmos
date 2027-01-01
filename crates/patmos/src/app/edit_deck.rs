@@ -236,6 +236,10 @@ impl PatmosApp {
                         filter_name: self.tr.t("deck-file-filter"),
                     });
                 }
+                Intent::Drop(paths) => {
+                    let after = super::imports::After::AppendToLibraryDeck { deck: page.deck };
+                    self.import_deck_images(&paths, after);
+                }
                 Intent::Add => {
                     let deck = page.deck;
                     let entry = self.library_panel.decks.iter().find(|d| d.id == deck);

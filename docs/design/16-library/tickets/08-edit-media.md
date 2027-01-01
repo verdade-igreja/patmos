@@ -45,3 +45,6 @@ its add button says where it adds. The slides page has "Salvo" too. Compared at 
 with library-new-edit-image-pt-br-680.png: the one difference left is the fourth "Encaixe"
 (Original), which the program has and the draft left out.
 Still to do: on the slides page, dropping files and adding pictures already in the library.
+
+2026-12-31 (Claude): files dropped on the slides page join the end of the slides (covered by a
+test of the drop; not tried with a real drag). Still to do: adding pictures already in the library.

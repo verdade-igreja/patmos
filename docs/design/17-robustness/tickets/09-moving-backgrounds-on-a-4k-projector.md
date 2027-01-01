@@ -1,6 +1,6 @@
 # 09 Moving backgrounds on a 4K projector
 
-Status: open
+Status: done
 Blocked by: 01
 
 ## Why
@@ -16,3 +16,11 @@ Draw the moving background into a picture of at most 1920×1080 and scale it to 
 - No ready look is over 16.7 ms at 4K.
 - At 1080p nothing changes, to the byte.
 - A 4K picture before and after is compared for the looks with thin lines (sparks, glitter, comets).
+
+## Notes from implementation
+
+`patmos-backdrop/src/scaled.rs`: a picture bigger than 1920×1080 is drawn at that size and stretched. A video export keeps its own size.
+
+Same card, same script, at 4K: Meadow · Warm Glow 38.5 ms to 12.5 ms, and no look is over 16.7 ms. 1080p goes through the same path as before.
+
+The 4K pictures of sparks, glitter, comets, moiré and halftone were compared side by side: only the halftone dots' edges are a little softer. Grain is two pixels wide at 4K. The cost is up to eight 1080p pictures of graphics memory, only while a 4K picture is shown.

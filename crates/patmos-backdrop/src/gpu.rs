@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::recipe::{MAX_OVERLAYS, Recipe, parse_hex};
+use crate::scaled::{Small, Stretch, drawn_size};
 use bytemuck::{Pod, Zeroable};
 
 const SLOTS: usize = 8;
@@ -193,6 +194,16 @@ pub struct Engine {
     wake: Wake,
     slots: Vec<Slot>,
     next: AtomicUsize,
+    stretch: Arc<Stretch>,
+}
+
+/// What [`Engine::prepare`] made ready for [`Engine::draw`].
+#[derive(Clone)]
+pub struct Drawn {
+    slot: usize,
+    scenes: Vec<u32>,
+    /// A big picture, already drawn small.
+    small: Option<Small>,
 }
 
 fn slots(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Vec<Slot> {
@@ -247,6 +258,7 @@ impl Engine {
             immediate_size: 0,
         });
         Self {
+            stretch: Stretch::new(device, format),
             slots: slots(device, &layout),
             builder: Arc::new(Builder {
                 device: device.clone(),
@@ -287,6 +299,7 @@ impl Engine {
                 Arc::default()
             },
             wake: Arc::clone(&self.wake),
+            stretch: Stretch::new(device, format),
             slots: slots(device, uniforms),
             next: AtomicUsize::new(0),
         };
@@ -349,21 +362,80 @@ impl Engine {
             .is_ok();
     }
 
-    /// Upload `uniforms` into the next free slot. The returned index is what [`Self::draw`] uses.
-    pub fn write(&self, queue: &wgpu::Queue, uniforms: &Uniforms) -> usize {
-        self.want(uniforms.scenes());
+    /// [`Self::prepare`] at the picture's own size, however big: for a video file, where a
+    /// frame may take as long as it needs.
+    pub(crate) fn prepare_full(&self, queue: &wgpu::Queue, uniforms: &Uniforms) -> Drawn {
+        let scenes = uniforms.scenes();
+        self.want(scenes.clone());
         let slot = self.next.fetch_add(1, Ordering::Relaxed) % SLOTS;
         queue.write_buffer(&self.slots[slot].buffer, 0, bytemuck::bytes_of(uniforms));
-        slot
+        Drawn {
+            slot,
+            scenes,
+            small: None,
+        }
     }
 
-    /// Draw what [`Self::write`] put in `slot`. Draws nothing while its shader is compiling.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, slot: usize, uniforms: &Uniforms) {
-        let Some(pipeline) = lock(&self.pipelines).ready.get(&uniforms.scenes()).cloned() else {
+    /// Gets `uniforms` ready for [`Self::draw`] in the next free slot. A picture bigger than
+    /// 1920×1080 is drawn here, small, with `encoder`.
+    pub fn prepare(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        uniforms: &Uniforms,
+    ) -> Drawn {
+        let size = drawn_size(uniforms.res[0], uniforms.res[1]);
+        let scenes = uniforms.scenes();
+        let pipeline = lock(&self.pipelines).ready.get(&scenes).cloned();
+        let (Some(size), Some(pipeline)) = (size, pipeline) else {
+            return self.prepare_full(queue, uniforms);
+        };
+        self.want(scenes.clone());
+        let slot = self.next.fetch_add(1, Ordering::Relaxed) % SLOTS;
+        let mut smaller = *uniforms;
+        smaller.res = [size[0] as f32, size[1] as f32];
+        smaller.origin = [0.0; 2];
+        queue.write_buffer(&self.slots[slot].buffer, 0, bytemuck::bytes_of(&smaller));
+        let small = self.stretch.small(&self.builder.device, slot, size);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("patmos-backdrop-small"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &small.view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &self.slots[slot].bind, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        Drawn {
+            slot,
+            scenes,
+            small: Some(small),
+        }
+    }
+
+    /// Draws what [`Self::prepare`] made ready, over the pass's viewport. Draws nothing while its
+    /// shader is compiling.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, drawn: &Drawn) {
+        if let Some(small) = &drawn.small {
+            self.stretch.draw(pass, small);
+            return;
+        }
+        let Some(pipeline) = lock(&self.pipelines).ready.get(&drawn.scenes).cloned() else {
             return;
         };
         pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &self.slots[slot].bind, &[]);
+        pass.set_bind_group(0, &self.slots[drawn.slot].bind, &[]);
         pass.draw(0..3, 0..1);
     }
 }
@@ -480,6 +552,56 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_4k_picture_is_the_full_hd_one_stretched() {
+        let mut gpu = Headless::new();
+        let recipe = Recipe::default();
+        gpu.engine.warm(&recipe);
+        while !gpu.engine.ready(&recipe) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        gpu.resize(3840, 2160);
+        let big = gpu.draw_now(&recipe);
+        gpu.resize(1920, 1080);
+        let full = gpu.draw_now(&recipe);
+        // A pixel of the big one sits between the same small ones: near, not equal.
+        let at = |bytes: &[u8], width: usize, x: usize, y: usize| bytes[(y * width + x) * 4 + 2];
+        for (x, y) in [(10, 10), (960, 540), (1900, 1000), (300, 800)] {
+            let near = at(&big, 3840, x * 2, y * 2).abs_diff(at(&full, 1920, x, y));
+            assert!(near <= 6, "{x},{y} differs by {near}");
+        }
+    }
+
+    fn targets(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> (wgpu::Texture, wgpu::Buffer, u32) {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("repro"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let padded_bpr = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("repro-readback"),
+            size: padded_bpr as u64 * height as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        (texture, buffer, padded_bpr)
+    }
+
     struct Headless {
         device: wgpu::Device,
         queue: wgpu::Queue,
@@ -503,30 +625,8 @@ mod tests {
                 pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
                     .expect("device");
             let engine = Engine::new(&device, wgpu::TextureFormat::Rgba8Unorm, || {});
-            let width = 64;
-            let height = 36;
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("repro"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-            let padded_bpr = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-                * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("repro-readback"),
-                size: padded_bpr as u64 * height as u64,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
+            let (width, height) = (64, 36);
+            let (texture, buffer, padded_bpr) = targets(&device, width, height);
             Self {
                 device,
                 queue,
@@ -539,11 +639,16 @@ mod tests {
             }
         }
 
+        fn resize(&mut self, width: u32, height: u32) {
+            (self.texture, self.buffer, self.padded_bpr) = targets(&self.device, width, height);
+            (self.width, self.height) = (width, height);
+        }
+
         fn draw_now(&self, recipe: &Recipe) -> Vec<u8> {
             let uniforms = Uniforms::new(recipe, self.width, self.height, 0.3);
-            let slot = self.engine.write(&self.queue, &uniforms);
             let view = self.texture.create_view(&Default::default());
             let mut encoder = self.device.create_command_encoder(&Default::default());
+            let drawn = self.engine.prepare(&self.queue, &mut encoder, &uniforms);
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("repro"),
@@ -561,7 +666,7 @@ mod tests {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                self.engine.draw(&mut pass, slot, &uniforms);
+                self.engine.draw(&mut pass, &drawn);
             }
             encoder.copy_texture_to_buffer(
                 self.texture.as_image_copy(),

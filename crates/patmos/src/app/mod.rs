@@ -37,6 +37,7 @@ mod make_from;
 mod modals;
 pub(crate) use backup::KEY_KEPT;
 pub(crate) use modals::song_problem_text;
+mod edit_deck;
 mod edit_file;
 mod native_menu;
 mod new_song;
@@ -482,6 +483,7 @@ pub struct PatmosApp {
     /// "Nova música" while its page is open.
     new_song: Option<new_song::NewSong>,
     edit_file: Option<edit_file::EditFile>,
+    edit_deck: Option<edit_deck::EditDeck>,
     compare: Option<compare::Compare>,
     /// The page over the middle column. Not saved itself: a song draft kept across a restart
     /// opens the song page again.
@@ -949,6 +951,7 @@ impl PatmosApp {
             song_page: None,
             new_song: None,
             edit_file: None,
+            edit_deck: None,
             compare: None,
             page: None,
             field_before: None,
@@ -1426,6 +1429,12 @@ impl PatmosApp {
         let new_song_data = self.new_song_data();
         self.sync_edit_file();
         let edit_file_data = self.edit_file_data();
+        self.sync_edit_deck();
+        let edit_deck_data = self.edit_deck_data();
+        let edit_deck_pictures = edit_deck_data
+            .as_ref()
+            .map(edit_deck::EditDeckData::pictures)
+            .unwrap_or_default();
         let compare_data = self.compare_data();
         let models_data = self.text_models_data(output_size);
         let library_data = self.library_data(ui.ctx());
@@ -1575,6 +1584,9 @@ impl PatmosApp {
             song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
             new_song: new_song_data.as_ref().map(new_song::NewSongData::state),
             edit_file: edit_file_data.as_ref().map(edit_file::EditFileData::state),
+            edit_deck: edit_deck_data
+                .as_ref()
+                .map(|data| data.state(&edit_deck_pictures)),
             compare: compare_data.as_ref().map(compare::CompareData::state),
             run_order: run_data.state(
                 &run_rows,
@@ -1745,6 +1757,7 @@ impl PatmosApp {
         self.apply_song_page_intents(painted.song_page, ui.ctx());
         self.apply_new_song_intents(painted.new_song, ui.ctx());
         self.apply_edit_file_intents(painted.edit_file, ui.ctx());
+        self.apply_edit_deck_intents(painted.edit_deck, ui.ctx());
         self.apply_compare_intents(painted.compare);
         self.library_panel.across = painted.library_across.max(1);
         self.library_panel.searching = painted.library_searching;
@@ -3009,7 +3022,9 @@ impl PatmosApp {
             return;
         }
         if !self.page_guard_close() {
-            if self.page == Some(view::Page::EditFile) {
+            if self.page == Some(view::Page::EditDeck) {
+                self.leave_edit_deck();
+            } else if self.page == Some(view::Page::EditFile) {
                 self.leave_edit_file();
             } else {
                 self.close_page();

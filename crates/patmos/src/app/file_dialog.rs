@@ -57,6 +57,11 @@ pub(in crate::app) enum DialogRequest {
         title: String,
         filter_name: String,
     },
+    LibraryDeckImages {
+        deck: patmos_library::DeckId,
+        title: String,
+        filter_name: String,
+    },
     ExportSong {
         id: SongId,
         title: String,
@@ -112,6 +117,10 @@ pub(in crate::app) enum DialogResult {
     },
     AppendDeckImages {
         item: ItemId,
+        paths: Option<Vec<PathBuf>>,
+    },
+    LibraryDeckImages {
+        deck: patmos_library::DeckId,
         paths: Option<Vec<PathBuf>>,
     },
     ExportSong {
@@ -196,6 +205,17 @@ fn pick(request: DialogRequest) -> DialogResult {
                 .add_filter(filter_name, crate::deck::DECK_EXTENSIONS)
                 .pick_files();
             DialogResult::AppendDeckImages { item, paths }
+        }
+        DialogRequest::LibraryDeckImages {
+            deck,
+            title,
+            filter_name,
+        } => {
+            let paths = rfd::FileDialog::new()
+                .set_title(title)
+                .add_filter(filter_name, crate::deck::DECK_EXTENSIONS)
+                .pick_files();
+            DialogResult::LibraryDeckImages { deck, paths }
         }
         DialogRequest::ExportSong {
             id,
@@ -403,6 +423,12 @@ impl super::PatmosApp {
             DialogResult::AppendDeckImages { item, paths } => {
                 if let Some(paths) = paths {
                     self.append_dropped_to_deck(item, &paths);
+                }
+            }
+            DialogResult::LibraryDeckImages { deck, paths } => {
+                if let Some(paths) = paths {
+                    let after = super::imports::After::AppendToLibraryDeck { deck };
+                    self.import_deck_images(&paths, after);
                 }
             }
             DialogResult::ExportSong { id, path } => self.apply_export_song(id, path),

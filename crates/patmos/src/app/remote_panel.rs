@@ -1838,7 +1838,8 @@ mod tests {
                 | view::Page::NewSong
                 | view::Page::TextLook
                 | view::Page::Compare
-                | view::Page::EditFile => RemoteBlock::Editing,
+                | view::Page::EditFile
+                | view::Page::EditDeck => RemoteBlock::Editing,
                 view::Page::Shortcuts => RemoteBlock::None,
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");

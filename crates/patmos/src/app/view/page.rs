@@ -41,27 +41,33 @@ pub(crate) enum Page {
     Compare,
     /// "Editar" on a picture or a video. It saves by itself.
     EditFile,
+    /// "Editar" on slides. It saves by itself.
+    EditDeck,
 }
 
 impl Page {
     /// Every page. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Song,
         Self::NewSong,
         Self::TextLook,
         Self::Shortcuts,
         Self::Compare,
         Self::EditFile,
+        Self::EditDeck,
     ];
 
     /// What this page blocks for the phone. No wildcard arm: a new page does not compile until
     /// it is decided. Both pages edit library data.
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::Song | Self::NewSong | Self::TextLook | Self::Compare | Self::EditFile => {
-                RemoteBlock::Editing
-            }
+            Self::Song
+            | Self::NewSong
+            | Self::TextLook
+            | Self::Compare
+            | Self::EditFile
+            | Self::EditDeck => RemoteBlock::Editing,
             Self::Shortcuts => RemoteBlock::None,
         }
     }
@@ -70,7 +76,7 @@ impl Page {
     pub(super) fn has_foot(self) -> bool {
         match self {
             Self::Song | Self::NewSong | Self::TextLook | Self::Compare => true,
-            Self::Shortcuts | Self::EditFile => false,
+            Self::Shortcuts | Self::EditFile | Self::EditDeck => false,
         }
     }
 }
@@ -158,7 +164,7 @@ pub(super) fn frame(
     page: Page,
     title: &str,
 ) -> Framed {
-    let back = if page == Page::EditFile {
+    let back = if matches!(page, Page::EditFile | Page::EditDeck) {
         "edit-file-back"
     } else {
         "page-back"

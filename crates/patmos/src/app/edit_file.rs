@@ -26,6 +26,7 @@ pub(in crate::app) struct EditFileData {
     encaixe: Encaixe,
     collections: Vec<(String, bool)>,
     video: bool,
+    on_air: bool,
 }
 
 impl EditFileData {
@@ -38,6 +39,7 @@ impl EditFileData {
             encaixe: self.encaixe,
             collections: &self.collections,
             video: self.video,
+            on_air: self.on_air,
         }
     }
 }
@@ -91,6 +93,7 @@ impl PatmosApp {
             encaixe: media.encaixe,
             collections: self.collections_of(file),
             video: media.kind == MediaKind::Video,
+            on_air: self.file_on_air(file),
         })
     }
 

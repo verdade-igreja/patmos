@@ -57,6 +57,8 @@ pub(in crate::app) enum After {
     NewDeck { target: Option<ItemId> },
     /// More images for a deck of the run order.
     AppendToDeck { item: ItemId },
+    /// More images for a deck of the library, from its "Editar" page.
+    AppendToLibraryDeck { deck: patmos_library::DeckId },
     /// Made here from something in the library: chosen on the wall, with "Desfazer".
     Made(u64),
 }
@@ -579,11 +581,18 @@ impl super::PatmosApp {
         let mut left_out = false;
         let flat = matches!(
             ask.after,
-            After::AppendToDeck { .. } | After::AddToPlaylist { .. }
+            After::AppendToDeck { .. }
+                | After::AppendToLibraryDeck { .. }
+                | After::AddToPlaylist { .. }
         );
         for Stored { mut ids, deck } in stored {
             // A moving GIF picked with pictures came in as a video: a deck holds pictures only.
-            if deck.is_some() || matches!(ask.after, After::AppendToDeck { .. }) {
+            if deck.is_some()
+                || matches!(
+                    ask.after,
+                    After::AppendToDeck { .. } | After::AppendToLibraryDeck { .. }
+                )
+            {
                 let picked = ids.len();
                 ids.retain(|id| {
                     self.media
@@ -668,6 +677,18 @@ impl super::PatmosApp {
                     })
                     .collect();
                 self.append_to_deck(item, ids, ctx);
+            }
+            After::AppendToLibraryDeck { deck } => {
+                let ids = picks
+                    .into_iter()
+                    .filter_map(|pick| match pick {
+                        Pick::Media(id) => Some(id),
+                        Pick::Song(..) | Pick::Deck(_) | Pick::Announcement(_) | Pick::Look(_) => {
+                            None
+                        }
+                    })
+                    .collect();
+                self.append_to_library_deck(deck, ids, ctx);
             }
         }
     }

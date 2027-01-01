@@ -1423,6 +1423,7 @@ mod tests {
             new_song: None,
             compare: None,
             edit_file: None,
+            edit_deck: None,
             dialog: false,
             run_order: State {
                 rows: &[],

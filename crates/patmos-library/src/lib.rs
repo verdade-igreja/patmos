@@ -1837,6 +1837,38 @@ impl Library {
         Ok(())
     }
 
+    /// The images of a library deck, in order, and how each meets the frame. Refused while a
+    /// locked run order holds the deck.
+    pub fn set_deck_slides(
+        &mut self,
+        deck: DeckId,
+        images: &[MediaId],
+        fits: &[Encaixe],
+    ) -> Result<(), LibraryError> {
+        if images.is_empty() {
+            return Err(LibraryError::EmptyDeck);
+        }
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        deck_name(&tx, deck)?;
+        require_images(&tx, images)?;
+        let locked: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM items JOIN events ON events.id = items.event_id
+                 WHERE items.deck_id = ?1 AND events.locked != 0",
+                [deck.0],
+                |row| row.get(0),
+            )
+            .map_err(sqlite)?;
+        if locked != 0 {
+            return Err(LibraryError::EventLocked);
+        }
+        tx.execute("DELETE FROM deck_slides WHERE deck_id = ?1", [deck.0])
+            .map_err(sqlite)?;
+        write_deck_slides(&tx, deck, images, fits)?;
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
     /// How images of a deck meet the frame: those at `slides`, or every one when it is `None`.
     ///
     /// A run order that is locked for the service still allows it: the picture on the output is

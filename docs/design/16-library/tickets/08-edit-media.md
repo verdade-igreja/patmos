@@ -32,3 +32,6 @@ chooses, drag moves), Nome, "Antes"/"Depois"/"Tirar", "+ Imagem" (from disk), an
 chosen picture. Each change is one undo step. A deck held by a locked run order keeps its order.
 While what is edited is on the projector, the caption says so instead. Not done: dropping files on
 the page, adding pictures already in the library. Still to do: announcements.
+
+2026-12-31 (Claude), announcements: their fields are the Anúncios tab itself; "Editar" on one in
+"Tudo" goes there with it chosen. Left as it is (no separate page). Esc does not return to "Tudo".

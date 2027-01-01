@@ -378,7 +378,9 @@ fn item(
     let edit = match kind {
         Library::Songs | Library::Slides => Some(("deck-edit", Intent::Edit(row.key))),
         Library::Media => Some(("deck-edit", Intent::EditFile(row.key))),
-        Library::All | Library::Announcements | Library::Looks => None,
+        // Its fields are in the tab of announcements.
+        Library::Announcements => Some(("deck-edit", Intent::Edit(row.key))),
+        Library::All | Library::Looks => None,
     };
     let mut words = name;
     if let Some((label, asked)) = edit {

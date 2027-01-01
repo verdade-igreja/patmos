@@ -13,8 +13,10 @@ use std::time::{Duration, Instant};
 use eframe::egui_wgpu::{RenderState, RendererOptions, ScreenDescriptor, WgpuConfiguration};
 use eframe::{egui, wgpu};
 use patmos_core::{BackgroundKey, Encaixe, Fade, OutputState, Template, TemplateKey};
+use patmos_library::MediaId;
 use patmos_video::{AudioOutput, Video, VideoOptions};
 
+use super::still_texture::{Uploader, WaitingStills};
 use super::video_texture::VideoTarget;
 use crate::output::{self, FitSource};
 
@@ -125,9 +127,13 @@ impl Card {
             renderer.render(&mut pass.forget_lifetime(), &jobs, &screen);
         }
         commands.push(encoder.finish());
-        queue.submit(commands);
+        // Only this frame's work: a worker may be sending a picture at the same time.
+        let sent = queue.submit(commands);
         device
-            .poll(wgpu::PollType::wait_indefinitely())
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(sent),
+                timeout: None,
+            })
             .expect("the card answers");
         for id in output.textures_delta.free.drain() {
             renderer.free_texture(&id);
@@ -150,6 +156,12 @@ impl Card {
             let since = Instant::now();
             self.frame((30 + frame) as f64 / 60.0, draw);
             let took = since.elapsed();
+            if took > BUDGET {
+                println!(
+                    "  slow frame {frame}: {:.1} ms",
+                    took.as_secs_f64() * 1000.0
+                );
+            }
             times.push(took);
             std::thread::sleep(BUDGET.saturating_sub(took));
         }
@@ -300,29 +312,51 @@ fn while_other_work(
     video: &mut dyn FnMut(&egui::Context, &egui::Painter, egui::Rect),
     dir: &Path,
 ) {
-    // A 4K still chosen while it plays: its texture goes to the card in one frame.
+    // A 4K still chosen while it plays, sent to the card the way the app does it: by a worker,
+    // with the window only pointing a handle at it.
+    let (send, sent) = std::sync::mpsc::channel();
+    let uploader = Uploader::new(&card.gpu);
+    let mut waiting = WaitingStills::default();
+    let mut workers = Vec::new();
+    let mut still = None;
+    let mut arrived = 0;
     let mut frame = 0;
-    let mut stills = Vec::new();
     card.measure(
         "video, a new 4K still every half second",
         &mut |ctx, painter, rect| {
             if frame % 30 == 0 {
-                stills = vec![ctx.load_texture(
-                    format!("still-{frame}"),
-                    egui::ColorImage::filled([3840, 2160], egui::Color32::DARK_GRAY),
-                    egui::TextureOptions::LINEAR,
-                )];
+                let (uploader, send) = (uploader.clone(), send.clone());
+                workers.push(std::thread::spawn(move || {
+                    let image = egui::ColorImage::filled([3840, 2160], egui::Color32::DARK_GRAY);
+                    let Ok(picture) = uploader.upload(image) else {
+                        panic!("not a large picture");
+                    };
+                    send.send(picture).expect("the window");
+                }));
             }
             frame += 1;
-            painter.image(
-                stills[0].id(),
-                egui::Rect::from_min_size(rect.min, rect.size() * 0.1),
-                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                egui::Color32::WHITE,
-            );
+            for picture in sent.try_iter() {
+                waiting.add(ctx, MediaId(frame), picture);
+            }
+            if let Some((_, handle)) = waiting.ready(&card.gpu).pop() {
+                still = Some(handle);
+                arrived += 1;
+            }
+            if let Some(still) = &still {
+                painter.image(
+                    still.id(),
+                    egui::Rect::from_min_size(rect.min, rect.size() * 0.1),
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            }
             video(ctx, painter, rect);
         },
     );
+    assert!(arrived > 15, "the stills did not arrive: {arrived}");
+    for worker in workers {
+        worker.join().expect("the upload");
+    }
 
     let heavy = patmos_backdrop::presets()
         .iter()

@@ -41,8 +41,8 @@ Nothing was cut.
 | Proposal | Gain | Cost |
 | --- | --- | --- |
 | Thin link-time optimisation and one code unit, in the release workflow only | Linux program 48 to 43 MB | a release build of about 4 minutes on 16 threads; not timed without |
-| Drop the shaders of looks no longer in use | memory after browsing every look; ticket 07 saw 219 MB grow to about 940 MB, not all of it shaders | a look shown again is built again, with a short wait |
+| Drop the shaders of looks no longer in use | at most about 105 MB, measured with all 136 looks: not worth it | a look shown again is built again |
 | Redraw on a monitor change only, not every 2 s | idle processor, small on a graphics card | the screen code is delicate |
 
-The shader one is worth measuring first: it matters on a church computer with 8 GB.
+The larger memory cost is after many videos: ticket [12](12-memory-after-many-videos.md).
 

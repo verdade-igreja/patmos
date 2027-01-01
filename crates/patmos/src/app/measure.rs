@@ -485,3 +485,194 @@ fn the_window_while_a_folder_comes_in() {
         );
     }
 }
+
+/// Processor time the operator window takes for one frame with a long run order, a large
+/// library and Programa floating: what each frame of a video on air asks of it.
+#[test]
+#[ignore = "a measurement: scripts/measure-frames.sh window"]
+fn the_operator_window_for_one_video_frame() {
+    let mut app = super::tests::song_app();
+    {
+        let mut library = super::lock_library(&app.library);
+        let mut songs = Vec::new();
+        for n in 0..2000 {
+            let song = patmos_core::Song::from_pasted(
+                &format!("Canção {n:04}"),
+                "Degrau por degrau\na noite se desfaz\n\nCanta, casa, canta\nhá pão na mesa",
+            );
+            songs.push(library.add_song(&song).expect("song"));
+        }
+        for song in songs.into_iter().take(60) {
+            library.add_item(app.event.id, song).expect("item");
+        }
+    }
+    app.reload_items().expect("items");
+    app.programa.place = super::view::ProgramaPlace::Float;
+    let window = super::tests::Window::new(&mut app);
+    let frame = |app: &mut super::PatmosApp| {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
+        let input = egui::RawInput {
+            screen_rect: Some(rect),
+            ..Default::default()
+        };
+        let output = window.ctx.run_ui(input, |ui| app.new_frame(ui, None, None));
+        window
+            .ctx
+            .tessellate(output.shapes, output.pixels_per_point)
+            .len()
+    };
+    let time = |app: &mut super::PatmosApp, name: &str| {
+        for _ in 0..30 {
+            frame(app);
+        }
+        let mut times: Vec<Duration> = (0..600)
+            .map(|_| {
+                let since = Instant::now();
+                frame(app);
+                since.elapsed()
+            })
+            .collect();
+        times.sort();
+        let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+        println!(
+            "{name}: median {:.2} ms, worst 1 % {:.2} ms, longest {:.2} ms",
+            ms(times[300]),
+            ms(times[594]),
+            ms(times[599]),
+        );
+    };
+    time(
+        &mut app,
+        "60 rows in the run order, 2000 songs, Programa floating",
+    );
+    app.open_library_on(super::view::RunLibrary::Songs);
+    time(&mut app, "the same with the song library open");
+    let meshes = frame(&mut app);
+    let songs = super::lock_library(&app.library)
+        .summaries()
+        .expect("songs")
+        .len();
+    println!(
+        "rows in the run order: {}, songs: {songs}, meshes in a frame: {meshes}",
+        app.items.len()
+    );
+}
+
+/// What this process holds: memory, threads, open files.
+fn held() -> (u64, u64, usize) {
+    let status = std::fs::read_to_string("/proc/self/status").expect("Linux");
+    let field = |name: &str| {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(name))
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|number| number.parse::<u64>().ok())
+            .expect("a number")
+    };
+    let files = std::fs::read_dir("/proc/self/fd").expect("fd").count();
+    (field("VmRSS:") / 1024, field("Threads:"), files)
+}
+
+/// Hours of a service in minutes: slides changed, videos opened and closed, the library
+/// searched, moving backgrounds changed. Prints what the process holds as it goes.
+#[test]
+#[ignore = "a measurement: scripts/soak.sh"]
+fn a_long_service() {
+    let rounds: usize = std::env::var("SOAK_ROUNDS")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(600);
+    let card = Card::new();
+    let template = Template::standard();
+    let dir = tempfile::tempdir().expect("a folder");
+    let film = film(dir.path());
+    let engine = patmos_backdrop::Engine::new(&card.gpu.device, card.gpu.target_format, || {});
+    card.gpu.renderer.write().callback_resources.insert(engine);
+    let looks = patmos_backdrop::presets();
+    let started = Instant::now();
+
+    let mut app = super::tests::song_app();
+    {
+        let mut library = super::lock_library(&app.library);
+        for n in 0..300 {
+            let song = patmos_core::Song::from_pasted(&format!("Canção {n:03}"), "Canta\n\nCasa");
+            library.add_song(&song).expect("song");
+        }
+    }
+    let window = super::tests::Window::new(&mut app);
+    let item = app.selection_item().expect("selected item");
+    app.go_live(item, 0, &window.ctx);
+    let typed = |text: &str| vec![egui::Event::Text(text.to_owned())];
+
+    println!("round  memory MB  threads  open files  graphics MB");
+    let mut shown = 0;
+    for round in 1..=rounds {
+        for step in 0..10 {
+            let command = if step < 5 {
+                patmos_core::Command::Next
+            } else {
+                patmos_core::Command::Previous
+            };
+            super::keys::apply_command(&app.shared, command, &window.ctx, app.output_id);
+            window.frame(&mut app, Vec::new());
+        }
+        app.open_library_on(super::view::RunLibrary::Songs);
+        app.open_library_search();
+        window.frame(&mut app, Vec::new());
+        window.frame(&mut app, typed(&format!("{:02}", round % 100)));
+        window.frame(&mut app, Vec::new());
+        app.floating.close_topic();
+
+        let mut target = VideoTarget::new(&card.gpu, format!("film-{round}"));
+        let video = Video::open_into(
+            &film,
+            VideoOptions {
+                looping: true,
+                silent: true,
+                volume: 0.0,
+                audio: AudioOutput::Null,
+                max_render: [3840, 2160],
+                paused: false,
+            },
+            Box::new(|| {}),
+            target.sink(),
+        )
+        .expect("the film opens");
+        let recipe = looks[round % looks.len()].recipe();
+        for frame in 0..12 {
+            card.frame(
+                (round * 12 + frame) as f64 / 60.0,
+                &mut |ctx, painter, rect| {
+                    crate::backdrop::paint_preview(painter, rect, &recipe, started, Instant::now());
+                    if let Some(texture) = target.texture(ctx) {
+                        shown += 1;
+                        painter.image(
+                            texture.id(),
+                            rect,
+                            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                            egui::Color32::WHITE,
+                        );
+                    }
+                    output::paint_slide(painter, rect, "Canta, casa", &template, 1.0);
+                },
+            );
+            std::thread::sleep(BUDGET);
+        }
+        drop(video);
+        drop(target);
+
+        if round == 1 || round % (rounds / 12).max(1) == 0 {
+            let (memory, threads, files) = held();
+            let graphics = card
+                .gpu
+                .device
+                .generate_allocator_report()
+                .map_or(0, |report| report.total_allocated_bytes / (1024 * 1024));
+            println!("{round:5}  {memory:9}  {threads:7}  {files:10}  {graphics:11}");
+        }
+    }
+    println!(
+        "{rounds} rounds in {:.0} s, {shown} video frames shown",
+        started.elapsed().as_secs_f64()
+    );
+}

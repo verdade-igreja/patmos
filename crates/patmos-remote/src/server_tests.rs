@@ -73,3 +73,49 @@ fn skips_a_busy_loopback_port_when_the_platform_refuses_it() {
     }
     server.stop();
 }
+
+/// Phones connecting and dropping, and the server started and stopped, many times over.
+#[test]
+#[ignore = "a measurement: scripts/soak.sh"]
+fn many_phones() {
+    use std::io::{Read, Write};
+    let held = || {
+        let status = std::fs::read_to_string("/proc/self/status").expect("Linux");
+        let field = |name: &str| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix(name))
+                .and_then(|rest| rest.split_whitespace().next())
+                .map(str::to_owned)
+                .expect("a field")
+        };
+        let files = std::fs::read_dir("/proc/self/fd").expect("fd").count();
+        format!(
+            "{} kB, {} threads, {files} open files",
+            field("VmRSS:"),
+            field("Threads:")
+        )
+    };
+    println!("before: {}", held());
+    for round in 1..=100 {
+        let server = started(ServerOptions::loopback_ephemeral());
+        for phone in 0..20 {
+            let mut stream = std::net::TcpStream::connect(server.local_addr()).expect("connect");
+            // Half of them go without a word.
+            if phone % 2 == 0 {
+                stream
+                    .write_all(b"GET / HTTP/1.1\r\nHost: patmos\r\nConnection: close\r\n\r\n")
+                    .expect("ask");
+                let mut answer = Vec::new();
+                stream.read_to_end(&mut answer).expect("answer");
+            }
+        }
+        server.stop();
+        if round % 20 == 0 {
+            println!("after {} phones: {}", round * 20, held());
+        }
+    }
+    // The web server's spare threads end after a few quiet seconds.
+    std::thread::sleep(Duration::from_secs(20));
+    println!("20 s later: {}", held());
+}

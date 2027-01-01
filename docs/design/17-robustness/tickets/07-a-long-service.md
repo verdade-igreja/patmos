@@ -1,6 +1,6 @@
 # 07 A long service does not grow
 
-Status: open
+Status: done
 Blocked by: 01
 
 ## What
@@ -11,3 +11,22 @@ A scripted run of several hours' worth of actions: thousands of slide changes, v
 
 - The script is in `scripts/` and its first results are here.
 - Anything that only grows is fixed or ticketed.
+
+## Notes from implementation
+
+`scripts/soak.sh`. First results, 2027-01-01, Intel Graphics (ADL GT2), 600 rounds in 189 s: 6000 slide changes, 600 videos opened and closed, 600 searches, every ready look drawn.
+
+| Round | Memory MB | Threads | Open files | Graphics MB |
+| --- | --- | --- | --- | --- |
+| 1 | 219 | 29 | 224 | 33 |
+| 100 | 780 | 30 | 224 | 25 |
+| 250 | 952 | 30 | 224 | 25 |
+| 450 | 925 | 30 | 224 | 33 |
+| 600 | 937 | 30 | 224 | 33 |
+
+Memory stops growing by round 250, once every look's shader has been built and kept. A real service uses a few looks. Whether to drop shaders no longer in use belongs to ticket [04](04-stay-light.md).
+
+Phone server, 100 starts and stops with 2000 connections: 3.3 MB and 2 threads before; 15 MB and 402 threads at the end; 10 MB and 2 threads 20 s later.
+
+Not covered: the phone commands themselves, the output window, sound.
+

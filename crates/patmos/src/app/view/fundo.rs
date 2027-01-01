@@ -1726,6 +1726,16 @@ impl Page<'_> {
             SEE_ALL_W,
             Intent::BackdropTab(TAB_SETTINGS),
         );
+        let draw = more.translate(Vec2::new(more.width() + metrics.space(space::SM), 0.0));
+        let label = tr.t("fundo-sortear");
+        self.button(
+            ui,
+            draw,
+            Control::BackdropSortear,
+            Button::new(&label).variant(Variant::Secondary),
+            SEE_ALL_W,
+            Intent::BackdropSortear,
+        );
     }
 
     /// The sixteen palettes, then the four colours to change one by one.

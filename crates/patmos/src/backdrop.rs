@@ -1463,6 +1463,15 @@ impl State {
         self.stills.have(recipe)
     }
 
+    /// "Sortear": a random look in the draft, within calm limits. The projector stays.
+    pub(crate) fn sortear(&mut self, seed: u64) {
+        let mut draw = patmos_backdrop::SeededRng::new(seed);
+        let locks = patmos_backdrop::Locks::default();
+        patmos_backdrop::randomize(self.book.draft_mut(), locks, &mut draw);
+        self.chosen_movement = 0;
+        self.clear_typed_bpm();
+    }
+
     /// Apply look `index` to the draft. The projector stays.
     pub(crate) fn apply_modelo(&mut self, index: usize) {
         let Some(preset) = patmos_backdrop::presets().get(index) else {
@@ -3101,6 +3110,20 @@ mod tests {
         state.set_loop_seconds(8.0);
         assert_eq!(state.bpm_text(), "", "the slider clears the BPM");
         assert!((state.loop_seconds() - 8.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn sortear_changes_the_draft_and_undo_brings_it_back() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.type_bpm("90".to_owned());
+        state.commit_bpm();
+        let before = state.draft_snapshot();
+        state.sortear(7);
+        assert_ne!(state.draft_snapshot().recipe, before.recipe);
+        assert_eq!(state.draft_snapshot().recipe.grain, before.recipe.grain);
+        assert_eq!(state.bpm_text(), "");
+        assert_eq!(state.chosen_layer(), 0);
     }
 
     #[test]

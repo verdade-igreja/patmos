@@ -33,3 +33,8 @@ chosen colours with "Ver os 136", the colours as one bar with "Trocar", how long
 "Mais ajustes", undo, and the wall changes only on "Usar no telão".
 Still to do: the page in place of the sheet; "Começar de um modelo" under the preview; Movimento
 and Cores as six pictures each; "Sortear" in the pane; "Criar a partir deste" in the editor.
+
+2026-12-31 (Claude), second slice: "Sortear" is back, beside "Mais ajustes" on the sheet's first
+screen. It draws movement, colours and settings, and "Desfazer" brings the look back. The editor
+redesign of 14-fundo-editor had dropped it and its three locks; this ticket asks for it again.
+The locks did not come back: "Sortear respects locks" is open.

@@ -1541,6 +1541,10 @@ fn show_page(
     }
     if open == page::Page::EditFile {
         if let Some(state) = &input.edit_file {
+            // A name still in the box is not stored yet.
+            if state.name == state.title {
+                saved_mark(ui, framed.parts.header, metrics, tr);
+            }
             out.edit_file = edit_file::show(ui, framed.parts.body, metrics, tr, state).intents;
         }
         return out;
@@ -1554,15 +1558,7 @@ fn show_page(
             let body = framed.parts.body;
             super::fundo::library_page(ui, body, metrics, tr, state, &mut page_out);
             if state.editor.as_ref().is_some_and(|editor| editor.saved) {
-                let header = framed.parts.header;
-                let right = header.right() - metrics.space(patmos_kit::space::LG);
-                ui.painter().text(
-                    egui::pos2(right, header.center().y),
-                    egui::Align2::RIGHT_CENTER,
-                    tr.t("fundo-saved"),
-                    metrics.font(patmos_kit::TextRole::Small),
-                    ui.theme().text.muted,
-                );
+                saved_mark(ui, framed.parts.header, metrics, tr);
             }
             out.edit_fundo = page_out.intents;
             if framed.undo {
@@ -1573,6 +1569,10 @@ fn show_page(
     }
     if open == page::Page::EditDeck {
         if let Some(state) = &input.edit_deck {
+            // A name still in the box is not stored yet.
+            if state.name == state.title {
+                saved_mark(ui, framed.parts.header, metrics, tr);
+            }
             out.edit_deck = edit_deck::show(ui, framed.parts.body, metrics, tr, state).intents;
         }
         return out;
@@ -1735,6 +1735,20 @@ pub(crate) fn notice_line<'a>(
     background_error
         .filter(|text| !text.is_empty())
         .map(|text| (text, true))
+}
+
+/// "Salvo" at the right of a page that saves by itself.
+fn saved_mark(ui: &egui::Ui, header: Rect, metrics: Metrics, tr: &Tr) {
+    ui.painter().text(
+        egui::pos2(
+            header.right() - metrics.space(patmos_kit::space::LG),
+            header.center().y,
+        ),
+        egui::Align2::RIGHT_CENTER,
+        tr.t("edit-saved"),
+        metrics.font(patmos_kit::TextRole::Small),
+        ui.theme().text.muted,
+    );
 }
 
 #[cfg(test)]

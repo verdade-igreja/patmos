@@ -37,6 +37,8 @@ pub(crate) struct State<'a> {
     pub collections: &'a [(String, bool)],
     pub video: bool,
     pub on_air: bool,
+    /// The section a new item goes to, when one is chosen.
+    pub section: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +48,8 @@ pub(crate) enum Intent {
     NameDone,
     Encaixe(Encaixe),
     Collection(usize),
+    /// "+ Nova": a collection with this file in it.
+    NewCollection,
     MakeSlides,
     MakeLyrics,
     UseBackground,
@@ -230,16 +234,19 @@ fn tools(
     // The actions stand at the foot.
     let add = Rect::from_min_max(Pos2::new(inner.left(), inner.bottom() - control), inner.max);
     let behind = add.translate(Vec2::new(0.0, -(control + gap)));
+    let add_words = match state.section {
+        Some(section) => tr.t_args("lib-add-in", &[("section", section.to_owned())]),
+        None => tr.t("lib-add-end"),
+    };
     for (at, label, variant, asked) in [
         (
             behind,
-            "lib-pane-background",
+            tr.t("lib-pane-background"),
             Variant::Outline,
             Intent::UseBackground,
         ),
-        (add, "edit-file-add", Variant::Default, Intent::Add),
+        (add, add_words, Variant::Default, Intent::Add),
     ] {
-        let label = tr.t(label);
         let mut child = place(ui, at, ("edit-file-foot", label.clone()));
         if Button::new(&label)
             .variant(variant)
@@ -308,26 +315,31 @@ fn tools(
         },
     );
 
-    if !state.collections.is_empty() {
-        caption(ui, inner, &mut top, m, &tr.t("edit-file-collections"));
-        let lists: Vec<(&str, bool)> = state
-            .collections
-            .iter()
-            .map(|(name, inside)| (name.as_str(), *inside))
-            .collect();
-        chips(
-            ui,
-            inner,
-            &mut top,
-            m,
-            "edit-file-list",
-            &lists,
-            floor,
-            |at| {
-                out.push(Intent::Collection(at));
-            },
-        );
-    }
+    caption(ui, inner, &mut top, m, &tr.t("edit-file-collections"));
+    let new = tr.t("edit-file-new-collection");
+    let mut lists: Vec<(&str, bool)> = state
+        .collections
+        .iter()
+        .map(|(name, inside)| (name.as_str(), *inside))
+        .collect();
+    lists.push((new.as_str(), false));
+    let count = state.collections.len();
+    chips(
+        ui,
+        inner,
+        &mut top,
+        m,
+        "edit-file-list",
+        &lists,
+        floor,
+        |at| {
+            out.push(if at == count {
+                Intent::NewCollection
+            } else {
+                Intent::Collection(at)
+            });
+        },
+    );
 
     caption(ui, inner, &mut top, m, &tr.t("lib-make-from-this"));
     let lyrics = tr.t("lib-from-lyrics");

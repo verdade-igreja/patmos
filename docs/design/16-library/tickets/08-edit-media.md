@@ -38,3 +38,10 @@ the page, adding pictures already in the library. Still to do: announcements.
 
 Fit, 2026-12-31: the picture and slides pages were seen at 960x510 in pt-BR and en; nothing is cut.
 Not seen at 1280x680, and no comparison with the reference PNGs of this ticket by the view script.
+
+2026-12-31 (Claude): the picture and video page has "Salvo" (not while a typed name is still in
+the box), "+ Nova" (asks for the name; the collection starts with this file, one undo step), and
+its add button says where it adds. The slides page has "Salvo" too. Compared at 960x510 in pt-BR
+with library-new-edit-image-pt-br-680.png: the one difference left is the fourth "Encaixe"
+(Original), which the program has and the draft left out.
+Still to do: on the slides page, dropping files and adding pictures already in the library.

@@ -9,6 +9,7 @@ use patmos_core::SongError;
 use patmos_library::{LibraryError, MediaId, PlaylistId, RunItem, SongId, VersionId};
 
 use super::sidebar::run_item_label;
+use super::undo::UndoStep;
 use super::view::window_metrics;
 use super::{ItemId, PatmosApp, library_notice, lock_library};
 
@@ -43,6 +44,12 @@ pub(in crate::app) enum NamePrompt {
         name: String,
         fault: Option<NameFault>,
     },
+    /// "+ Nova" on a file's page: a collection that starts with that file.
+    NewCollection {
+        file: MediaId,
+        name: String,
+        fault: Option<NameFault>,
+    },
     /// A saved fundo animado.
     Look {
         id: u64,
@@ -64,6 +71,7 @@ impl NamePrompt {
             | Self::Media { name, .. }
             | Self::Announcement { name, .. }
             | Self::Collection { name, .. }
+            | Self::NewCollection { name, .. }
             | Self::Look { name, .. }
             | Self::Version { name, .. } => name,
         }
@@ -75,6 +83,7 @@ impl NamePrompt {
             | Self::Media { name, .. }
             | Self::Announcement { name, .. }
             | Self::Collection { name, .. }
+            | Self::NewCollection { name, .. }
             | Self::Look { name, .. }
             | Self::Version { name, .. } => name,
         }
@@ -86,6 +95,7 @@ impl NamePrompt {
             | Self::Media { fault, .. }
             | Self::Announcement { fault, .. }
             | Self::Collection { fault, .. }
+            | Self::NewCollection { fault, .. }
             | Self::Look { fault, .. }
             | Self::Version { fault, .. } => *fault,
         }
@@ -97,6 +107,7 @@ impl NamePrompt {
             | Self::Media { fault: slot, .. }
             | Self::Announcement { fault: slot, .. }
             | Self::Collection { fault: slot, .. }
+            | Self::NewCollection { fault: slot, .. }
             | Self::Look { fault: slot, .. }
             | Self::Version { fault: slot, .. } => *slot = fault,
         }
@@ -185,7 +196,8 @@ impl PatmosApp {
         let before = name.clone();
         let empty = self.tr.t("run-rename-empty");
         let version = matches!(prompt, NamePrompt::Version { .. });
-        let duplicate = if matches!(prompt, NamePrompt::Collection { .. }) {
+        let new_list = matches!(prompt, NamePrompt::NewCollection { .. });
+        let duplicate = if new_list || matches!(prompt, NamePrompt::Collection { .. }) {
             self.tr.t("lib-collection-taken")
         } else if version {
             self.tr.t("song-editor-version-taken")
@@ -197,12 +209,18 @@ impl PatmosApp {
             Some(NameFault::Duplicate) => Some(duplicate.as_str()),
             None => None,
         };
-        let title = if version {
+        let title = if new_list {
+            self.tr.t("edit-file-new-collection-title")
+        } else if version {
             self.tr.t("song-page-rename-title")
         } else {
             self.tr.t("run-rename-title")
         };
-        let label = self.tr.t("run-rename");
+        let label = self.tr.t(if new_list {
+            "lib-collection-name"
+        } else {
+            "run-rename"
+        });
         let save = self.tr.t("save");
         let cancel = self.tr.t("cancel");
         let metrics = window_metrics(ctx.content_rect().size(), self.ui.state.size);
@@ -257,6 +275,7 @@ impl PatmosApp {
             NamePrompt::Media { id, .. } => self.write_media_name(id, &name),
             NamePrompt::Announcement { id, .. } => self.write_announcement_name(id, &name),
             NamePrompt::Collection { id, .. } => self.write_collection_name(id, &name),
+            NamePrompt::NewCollection { file, .. } => self.write_new_collection(file, &name),
             NamePrompt::Look { id, .. } => self.write_look_name(id, &name),
             NamePrompt::Version { id, .. } => self.write_version_name(id, &name, ctx),
         }
@@ -350,6 +369,23 @@ impl PatmosApp {
             Ok(()) => {
                 self.name_prompt = None;
                 self.refresh_library_lists();
+            }
+            Err(err) => self.finish_rename(err),
+        }
+    }
+
+    fn write_new_collection(&mut self, file: MediaId, name: &str) {
+        let written = {
+            let mut library = lock_library(&self.library);
+            library
+                .add_playlist(name)
+                .and_then(|list| library.add_to_playlist(list, file).map(|()| list))
+        };
+        match written {
+            Ok(list) => {
+                self.name_prompt = None;
+                self.refresh_library_lists();
+                self.push_undo(UndoStep::Listed(file, list));
             }
             Err(err) => self.finish_rename(err),
         }

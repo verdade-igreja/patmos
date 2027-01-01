@@ -869,6 +869,10 @@ impl PatmosApp {
                 Intent::Step { down } => self.step_choice(down),
                 Intent::NewSong => self.ask_editor(EditorRequest::NewSong),
                 Intent::TextLook => self.open_page(view::Page::TextLook),
+                Intent::Edit(key) if kind == Some(RunLibrary::Announcements) => {
+                    self.open_library_on(RunLibrary::Announcements);
+                    self.apply_announce_intents(vec![view::AnnounceIntent::Select(key)], ctx);
+                }
                 Intent::Edit(key) => {
                     if kind == Some(RunLibrary::Slides) {
                         let deck = usize::try_from(key)
@@ -3511,6 +3515,26 @@ mod tests {
             &eframe::egui::Context::default(),
         );
         assert_eq!(app.event_background, Some(media));
+    }
+
+    #[test]
+    fn editar_on_an_announcement_in_tudo_opens_its_fields() {
+        let mut library = patmos_library::Library::open_in_memory().expect("library");
+        let first = library.add_announcement("Um").expect("announcement");
+        library.add_announcement("Dois").expect("announcement");
+        let (mut app, _dir) = super::super::tests::app_on(library);
+        let ctx = eframe::egui::Context::default();
+        app.open_library_on(view::RunLibrary::All);
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Of(
+                view::RunLibrary::Announcements,
+                Box::new(view::LibraryIntent::Edit(first)),
+            )],
+            None,
+            &ctx,
+        );
+        assert_eq!(app.floating.topic(), Some(Topic::Announcements));
+        assert_eq!(app.announce.selected_id(), Some(first));
     }
 
     #[test]

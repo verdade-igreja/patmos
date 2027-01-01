@@ -1,5 +1,5 @@
 //! The song shown beside the library's list: its title, its versions as pills sized to their
-//! labels, its arrangement as pills, and its slides as 16:9 cards, two across.
+//! labels, its arrangement as pills, and its words, slide by slide, under a picture of one.
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. Which version is marked to
 //! add, what renaming or deleting does, and the song editor are the application's.
@@ -14,7 +14,7 @@ use patmos_kit::{
 };
 
 use super::purpose::{Purpose, PurposeExt};
-use super::song_page::{Slide, SlideLook, slide_grid};
+use super::song_page::{Slide, SlideLook};
 
 /// "Editar" beside the title.
 const EDIT_W: f32 = 96.0;
@@ -22,9 +22,8 @@ const EDIT_W: f32 = 96.0;
 const MENU_W: f32 = 220.0;
 /// A version or arrangement pill.
 const PILL_H: f32 = 28.0;
-/// A slide card is at most this wide. Two of them sit side by side.
-const SLIDE_MAX_W: f32 = 260.0;
-const SLIDE_ACROSS: usize = 2;
+/// The picture is drawn only with this much room left for the name and the words.
+const UNDER_PICTURE: f32 = 220.0;
 const RENAME_BUTTON_W: f32 = 96.0;
 const HAIRLINE: f32 = 1.0;
 
@@ -76,7 +75,8 @@ pub(crate) enum Control {
     RenameField,
     RenameSave,
     RenameCancel,
-    Slides,
+    Picture,
+    Words,
 }
 
 #[derive(Default)]
@@ -95,8 +95,21 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
     let control = m.px(size::CONTROL);
     let gap = m.space(space::SM);
 
+    // The picture of one slide, when the words still have room under it.
+    let picture_h = rect.width() * 9.0 / 16.0;
+    let mut first = rect.top();
+    if rect.height() - picture_h >= m.px(UNDER_PICTURE) {
+        let at = Rect::from_min_size(rect.min, Vec2::new(rect.width(), picture_h));
+        picture(ui, at, m, state);
+        out.controls.push((Control::Picture, at));
+        first = at.bottom() + m.space(space::MD);
+    }
+
     // The title, "Editar" and "•••" on one line.
-    let top = Rect::from_min_size(rect.min, Vec2::new(rect.width(), control));
+    let top = Rect::from_min_size(
+        Pos2::new(rect.left(), first),
+        Vec2::new(rect.width(), control),
+    );
     let more = Rect::from_min_size(
         Pos2::new(top.right() - control, top.top()),
         Vec2::splat(control),
@@ -151,14 +164,16 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
     );
     y = line.bottom() + m.space(space::MD);
 
-    // The versions, or the rename row while one is renamed.
-    let row = Rect::from_min_size(Pos2::new(rect.left(), y), Vec2::new(rect.width(), control));
-    if let Some(name) = state.rename {
-        rename_row(ui, row, m, tr, name, &mut out);
-    } else {
-        pills(ui, row, m, state, &mut out);
+    // The versions, or the rename row while one is renamed. One version needs no pill.
+    if state.rename.is_some() || state.versions.len() > 1 {
+        let row = Rect::from_min_size(Pos2::new(rect.left(), y), Vec2::new(rect.width(), control));
+        if let Some(name) = state.rename {
+            rename_row(ui, row, m, tr, name, &mut out);
+        } else {
+            pills(ui, row, m, state, &mut out);
+        }
+        y = row.bottom() + m.space(space::MD);
     }
-    y = row.bottom() + m.space(space::MD);
 
     if super::song_page::ARRANGEMENT {
         // "ARRANJO" and the steps, as pills. The band is fixed so the slides do not move.
@@ -192,32 +207,94 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
         y = line.bottom() + m.space(space::MD);
     }
 
-    let grid = Rect::from_min_max(Pos2::new(rect.left(), y.min(rect.bottom())), rect.max);
-    if grid.height() > 0.0 && grid.width() > 0.0 {
-        let gap = m.space(space::MD);
-        let wide = (m.px(SLIDE_MAX_W) * SLIDE_ACROSS as f32 + gap * (SLIDE_ACROSS as f32 - 1.0))
-            .min(grid.width());
-        let grid = Rect::from_min_size(grid.min, Vec2::new(wide, grid.height()));
-        let seen = egui::Id::unique("preview-found");
-        let now = (state.title.to_owned(), state.found);
-        let before = ui.data_mut(|data| data.get_temp::<(String, Option<usize>)>(seen));
-        let new = before.as_ref() != Some(&now);
-        ui.data_mut(|data| data.insert_temp(seen, now));
-        let _ = slide_grid(
-            ui,
-            grid,
-            m,
-            "preview-slides",
-            state.slides,
-            state.look,
-            &tr.t("slide-too-long"),
-            None,
-            state.found.map(|slide| (slide, new)),
-            SLIDE_ACROSS,
-        );
-        out.controls.push((Control::Slides, grid));
+    let words = Rect::from_min_max(Pos2::new(rect.left(), y.min(rect.bottom())), rect.max);
+    if words.height() > 0.0 && words.width() > 0.0 {
+        lyrics(ui, words, m, state);
+        out.controls.push((Control::Words, words));
     }
     out
+}
+
+/// The slide a search found, else the first, as the output would show it.
+fn picture(ui: &egui::Ui, rect: Rect, m: Metrics, state: &State<'_>) {
+    let theme = ui.theme();
+    ui.painter()
+        .rect_filled(rect, m.radius(radius::SM), theme.surface.backdrop);
+    let shown = state.found.and_then(|at| state.slides.get(at));
+    let Some(slide) = shown.or_else(|| state.slides.first()) else {
+        return;
+    };
+    let [wide, high] = state.look.frame.map(|side| side.max(1) as f32);
+    let scale = (rect.width() / wide).min(rect.height() / high);
+    let screen = Rect::from_center_size(rect.center(), Vec2::new(wide, high) * scale);
+    crate::output::paint_slide_scaled(
+        &ui.painter_at(screen),
+        screen,
+        &slide.text,
+        &state.look.template,
+        state.look.frame,
+    );
+}
+
+/// Every slide's name and lines, one under the other. The slide a search found has its name in
+/// the accent colour and is brought into sight once.
+fn lyrics(ui: &mut egui::Ui, area: Rect, m: Metrics, state: &State<'_>) {
+    let seen = egui::Id::unique("preview-found");
+    let now = (state.title.to_owned(), state.found);
+    let before = ui.data_mut(|data| data.get_temp::<(String, Option<usize>)>(seen));
+    let new = before.as_ref() != Some(&now);
+    ui.data_mut(|data| data.insert_temp(seen, now));
+
+    let step = m.px(size::HELP_H);
+    let gap = m.space(space::MD);
+    let heights: Vec<f32> = state
+        .slides
+        .iter()
+        .map(|slide| step * (slide.text.lines().count() + 1) as f32)
+        .collect();
+    let full = heights.iter().map(|high| high + gap).sum();
+    let mut child = place(ui, area, "preview-words");
+    child.set_clip_rect(area.intersect(ui.clip_rect()));
+    patmos_kit::scroll_y(&mut child, "preview-words", |ui| {
+        let (content, _) = ui.allocate_exact_size(Vec2::new(area.width(), full), Sense::hover());
+        let width = content.width() - ui.spacing().scroll.allocated_width();
+        let mut top = content.top();
+        for (index, (slide, high)) in state.slides.iter().zip(&heights).enumerate() {
+            let block =
+                Rect::from_min_size(Pos2::new(content.left(), top), Vec2::new(width, *high));
+            top = block.bottom() + gap;
+            let found = state.found == Some(index);
+            if found && new {
+                ui.scroll_to_rect(block, Some(egui::Align::Center));
+            }
+            if !ui.clip_rect().intersects(block) {
+                continue;
+            }
+            let theme = ui.theme();
+            let name_ink = if found {
+                theme.accent.light
+            } else {
+                theme.text.muted
+            };
+            let mut line = Rect::from_min_size(block.min, Vec2::new(width, step));
+            let lines = std::iter::once((
+                slide.caption.as_str(),
+                m.strong(TextRole::Caption),
+                name_ink,
+            ))
+            .chain(
+                slide
+                    .text
+                    .lines()
+                    .map(|text| (text, m.font(TextRole::Body), theme.text.primary)),
+            );
+            for (text, font, ink) in lines {
+                let shown = patmos_kit::ellipsize(ui, text, font.clone(), width);
+                patmos_kit::paint_text(ui, line, &shown, font, ink, Align2::LEFT_CENTER);
+                line = line.translate(Vec2::new(0.0, step));
+            }
+        }
+    });
 }
 
 /// The version pills, one line, each as wide as its label. The one looked at is outlined.
@@ -619,8 +696,8 @@ mod tests {
             place_of(&looking, Control::Edit)
         );
         assert_eq!(
-            place_of(&renaming, Control::Slides),
-            place_of(&looking, Control::Slides)
+            place_of(&renaming, Control::Words),
+            place_of(&looking, Control::Words)
         );
         for state in [&looking, &renaming] {
             for (_, placed) in render(&ctx, &tr, rect, state, Vec::new()).controls {

@@ -3,8 +3,9 @@
 
 use eframe::egui;
 use patmos_core::Encaixe;
-use patmos_library::{MediaId, MediaKind};
+use patmos_library::{MediaId, MediaKind, RunItem};
 
+use super::item_rename::NamePrompt;
 use super::library_panel::Pick;
 use super::undo::UndoStep;
 use super::view::{self, EditFileIntent as Intent, Topic};
@@ -27,6 +28,7 @@ pub(in crate::app) struct EditFileData {
     collections: Vec<(String, bool)>,
     video: bool,
     on_air: bool,
+    section: Option<String>,
 }
 
 impl EditFileData {
@@ -40,6 +42,7 @@ impl EditFileData {
             collections: &self.collections,
             video: self.video,
             on_air: self.on_air,
+            section: self.section.as_deref(),
         }
     }
 }
@@ -94,6 +97,18 @@ impl PatmosApp {
             collections: self.collections_of(file),
             video: media.kind == MediaKind::Video,
             on_air: self.file_on_air(file),
+            section: self.target_section_name(),
+        })
+    }
+
+    /// The chosen section's name: where "Adicionar" puts the file.
+    fn target_section_name(&self) -> Option<String> {
+        let target = self.library_target?;
+        self.items.iter().find_map(|item| match item {
+            RunItem::Section(section) if section.id == target && !section.special => {
+                Some(section.name.clone())
+            }
+            _ => None,
         })
     }
 
@@ -163,6 +178,13 @@ impl PatmosApp {
                         self.push_undo(UndoStep::Listed(file, list));
                     }
                 }
+                Intent::NewCollection => {
+                    self.name_prompt = Some(NamePrompt::NewCollection {
+                        file,
+                        name: String::new(),
+                        fault: None,
+                    });
+                }
                 Intent::MakeSlides => {
                     self.leave_edit_file();
                     self.make_slides_from(file);
@@ -230,6 +252,15 @@ mod tests {
         assert_eq!(stored(&app), ("Depois".to_owned(), old));
         app.undo_latest(&ctx);
         assert_eq!(stored(&app).0, "antes.png");
+
+        app.apply_edit_file_intents(vec![Intent::NewCollection], &ctx);
+        if let Some(NamePrompt::NewCollection { name, .. }) = &mut app.name_prompt {
+            *name = "Natal".to_owned();
+        }
+        app.apply_name_prompt(crate::app::item_rename::NameChoice::Confirm, &ctx);
+        assert_eq!(app.name_prompt, None);
+        let lists = app.collections_of(file);
+        assert!(lists.contains(&("Natal".to_owned(), true)), "{lists:?}");
 
         app.leave_page();
         assert_eq!(app.page, None);

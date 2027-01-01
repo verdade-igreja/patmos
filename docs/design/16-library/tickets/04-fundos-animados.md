@@ -44,3 +44,6 @@ where it stood, on the songs and roteiro items that wore it too.
 
 2026-12-31 (Claude): the panel plays the chosen fundo animado, and only that one, at about 30
 pictures a second. The frame measure with a video on air is still to do.
+
+2026-12-31 (Claude): the tile of the fundo on the wall says "No ar" (amber border) in place of the
+dot. Seen in the running app at 960x510. Duplicar: "Variação" does it.

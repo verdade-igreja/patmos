@@ -360,7 +360,7 @@ fn item(
     let theme = ui.theme();
     let h = (rect.width() * 9.0 / 16.0).min(rect.height());
     let picture = Rect::from_min_size(rect.min, Vec2::new(rect.width(), h));
-    wall::paint_picture(ui, picture, m, row);
+    wall::paint_picture(ui, picture, m, tr, row);
     if kind == Library::Looks
         && let Some(moving) = playing
     {

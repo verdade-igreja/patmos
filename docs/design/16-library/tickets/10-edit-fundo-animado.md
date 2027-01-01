@@ -50,3 +50,20 @@ bar. The draft's own colours take a place when they are not among the five.
 2026-12-31 (Claude), fifth slice: the locks are back, as three switches under "Mais ajustes" →
 Ajustes ("Ao sortear, manter": Estilo, Cores, Ajustes). With all three on, "Sortear" is dimmed.
 They hold while the app is open.
+
+2026-12-31 (Claude), what is left, read off the two reference PNGs. Build it in this order; none
+of it is started.
+
+1. Saving. The references show "Salvo" in the header and no "Salvar" or "Salvar como novo": the
+   edit is kept as it is made, and "Variação" makes the copy. Decide and test first: a shipped look
+   cannot be overwritten (`Book::overwrite` refuses stock), so the first change to one has to make a
+   copy; and check that keeping a change to the look on air does not change the wall.
+2. The page (`view::Page`, header "Biblioteca") in place of `Sheet::Fundo`, in all the places that
+   open the sheet (library, backgrounds strip, Settings, undo), with Esc and "Desfazer".
+3. The pane: Nome field; Movimento 3x2 with "Todos…" last; Cores 3x2; the loop time (in "Ajustes…"
+   at 1280x680); Sortear and Ajustes…; "Criar a partir deste"; "Usar como fundo" at the foot.
+   "Todos…" has no screen yet: today the other movements are only in Camadas.
+4. Under the preview: the line "Prévia. O projetor não muda enquanto você edita.", then "Começar de
+   um modelo" with "Ver os 136" (4x3 at 1920x1080, 2x1 at 1280x680).
+
+Neither reference covers 960x510, which the fit test asks for.

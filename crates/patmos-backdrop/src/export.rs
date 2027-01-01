@@ -402,7 +402,7 @@ impl Offline {
     fn render_frame(&self, recipe: &Recipe, phase: f32) -> Result<Vec<u8>, ExportError> {
         let uniforms = Uniforms::new(recipe, self.width, self.height, phase);
         self.engine.compile_now(&uniforms);
-        let slot = self.engine.write(&self.queue, &uniforms);
+        let drawn = self.engine.prepare_full(&self.queue, &uniforms);
         let view = self.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
@@ -422,7 +422,7 @@ impl Offline {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            self.engine.draw(&mut pass, slot, &uniforms);
+            self.engine.draw(&mut pass, &drawn);
         }
         encoder.copy_texture_to_buffer(
             self.texture.as_image_copy(),

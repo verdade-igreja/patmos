@@ -21,13 +21,14 @@ mod palette;
 mod presets;
 mod random;
 mod recipe;
+mod scaled;
 
 pub use book::{Book, Entry};
 pub use export::{
     ExportError, ExportFormat, ExportOptions, FPS, HEIGHT, Stills, WIDTH, even_size, export_video,
     ffmpeg_args, ffmpeg_available, full_still, size_fits_gpu,
 };
-pub use gpu::{Engine, Uniforms};
+pub use gpu::{Drawn, Engine, Uniforms};
 pub use looks::{LOOKS, Look, get as look};
 pub use palette::{
     FIELDS, LIGHTS, PALETTES, Palette, Swatch, nearest_light, position as swatch_position,

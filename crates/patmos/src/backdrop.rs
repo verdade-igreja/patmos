@@ -6,8 +6,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -2277,7 +2277,7 @@ fn paint_at(
             rect,
             Draw {
                 uniforms,
-                slot: AtomicUsize::new(0),
+                drawn: Mutex::new(None),
             },
         ),
     ));
@@ -2285,7 +2285,7 @@ fn paint_at(
 
 struct Draw {
     uniforms: patmos_backdrop::Uniforms,
-    slot: AtomicUsize,
+    drawn: Mutex<Option<patmos_backdrop::Drawn>>,
 }
 
 impl CallbackTrait for Draw {
@@ -2294,14 +2294,14 @@ impl CallbackTrait for Draw {
         _device: &wgpu::Device,
         queue: &wgpu::Queue,
         _screen: &egui_wgpu::ScreenDescriptor,
-        _encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut wgpu::CommandEncoder,
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
         let Some(engine) = resources.get::<patmos_backdrop::Engine>() else {
             return Vec::new();
         };
-        let slot = engine.write(queue, &self.uniforms);
-        self.slot.store(slot, Ordering::Relaxed);
+        let drawn = engine.prepare(queue, encoder, &self.uniforms);
+        *self.drawn.lock().unwrap_or_else(PoisonError::into_inner) = Some(drawn);
         Vec::new()
     }
 
@@ -2318,7 +2318,9 @@ impl CallbackTrait for Draw {
             return;
         };
         pass.set_scissor_rect(x, y, width, height);
-        engine.draw(pass, self.slot.load(Ordering::Relaxed), &self.uniforms);
+        if let Some(drawn) = &*self.drawn.lock().unwrap_or_else(PoisonError::into_inner) {
+            engine.draw(pass, drawn);
+        }
     }
 }
 

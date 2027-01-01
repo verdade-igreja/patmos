@@ -34,6 +34,8 @@ mod library_panel;
 mod live;
 mod live_video;
 mod make_from;
+#[cfg(test)]
+mod measure;
 mod modals;
 pub(crate) use backup::KEY_KEPT;
 pub(crate) use modals::song_problem_text;

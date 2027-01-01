@@ -54,6 +54,7 @@ rfd = { workspace = true, features = ["xdg-portal"] }
 rfd = { workspace = true }
 
 [dev-dependencies]
+pollster = "1"
 rusqlite.workspace = true
 patmos-kit = { path = "../patmos-kit", features = ["scroll-probe"] }
 fluent-syntax.workspace = true

@@ -102,7 +102,7 @@ impl PatmosApp {
     }
 
     /// The chosen section's name: where "Adicionar" puts the file.
-    fn target_section_name(&self) -> Option<String> {
+    pub(in crate::app) fn target_section_name(&self) -> Option<String> {
         let target = self.library_target?;
         self.items.iter().find_map(|item| match item {
             RunItem::Section(section) if section.id == target && !section.special => {

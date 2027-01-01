@@ -195,6 +195,49 @@ mod tests {
         assert!(unused.is_empty(), "no code uses {unused:?}");
     }
 
+    /// An id with no words shows on screen as itself.
+    #[test]
+    fn every_id_the_code_asks_for_is_in_the_catalog() {
+        let ids = message_ids("pt-BR.ftl", PT_BR);
+        let mut asked = BTreeSet::new();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        collect_asked(&src, &mut asked);
+        assert!(asked.len() > 100, "the scan found nothing to check");
+        let missing: Vec<_> = asked.difference(&ids).collect();
+        assert!(missing.is_empty(), "not in the catalogs: {missing:?}");
+    }
+
+    /// Every literal handed straight to `t` or `t_args` under `dir`, outside test modules.
+    fn collect_asked(dir: &std::path::Path, found: &mut BTreeSet<String>) {
+        for entry in std::fs::read_dir(dir).expect("source folder") {
+            let path = entry.expect("source entry").path();
+            if path.is_dir() {
+                collect_asked(&path, found);
+                continue;
+            }
+            let name = path.file_name().and_then(|name| name.to_str());
+            let name = name.unwrap_or("");
+            // The design mocks are not in the program that ships.
+            if !name.ends_with(".rs")
+                || name.ends_with("_design.rs")
+                || name == "i18n.rs"
+                || name == "tests.rs"
+            {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("source file");
+            let code = text.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
+            for call in ["tr.t(", "tr.t_args("] {
+                for after in code.split(call).skip(1) {
+                    let literal = after.trim_start().strip_prefix('"');
+                    if let Some((id, _)) = literal.and_then(|rest| rest.split_once('"')) {
+                        found.insert(id.to_owned());
+                    }
+                }
+            }
+        }
+    }
+
     /// Every `"quoted-id"` in the code under `dir`. This file and the test modules do not count.
     fn collect_literals(dir: &std::path::Path, found: &mut BTreeSet<String>) {
         for entry in std::fs::read_dir(dir).expect("source folder") {

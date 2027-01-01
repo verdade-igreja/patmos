@@ -1444,6 +1444,9 @@ impl PatmosApp {
             .as_ref()
             .map(edit_deck::EditDeckData::pictures)
             .unwrap_or_default();
+        let edit_deck_library = edit_deck_data
+            .as_ref()
+            .and_then(edit_deck::EditDeckData::library);
         let compare_data = self.compare_data();
         let models_data = self.text_models_data(output_size);
         let library_data = self.library_data(ui.ctx());
@@ -1595,7 +1598,7 @@ impl PatmosApp {
             edit_file: edit_file_data.as_ref().map(edit_file::EditFileData::state),
             edit_deck: edit_deck_data
                 .as_ref()
-                .map(|data| data.state(&edit_deck_pictures)),
+                .map(|data| data.state(&edit_deck_pictures, edit_deck_library.as_deref())),
             edit_fundo: edit_fundo_data.as_ref(),
             compare: compare_data.as_ref().map(compare::CompareData::state),
             run_order: run_data.state(

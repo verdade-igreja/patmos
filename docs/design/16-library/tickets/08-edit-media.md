@@ -48,3 +48,9 @@ Still to do: on the slides page, dropping files and adding pictures already in t
 
 2026-12-31 (Claude): files dropped on the slides page join the end of the slides (covered by a
 test of the drop; not tried with a real drag). Still to do: adding pictures already in the library.
+
+2026-12-31 (Claude): "Da biblioteca" on the slides page shows the library's pictures; a click
+adds one to the end, and "Voltar" or Esc returns to the slides. Seen in the running app at 960x510.
+The slides page's add button showed the id `edit-file-add` (removed wording, 01e1854), and a folded
+section's "+" tooltip showed `run-section-add`; both fixed, and a test now fails for any id the
+code asks for that the catalogs lack.

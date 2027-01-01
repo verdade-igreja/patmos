@@ -81,9 +81,12 @@ Where every control of the sheet went:
   four colours, the layers, "Exportar vídeo…": "Ajustes…", in the pane, with "Voltar".
 - "Desfazer": beside "Biblioteca". "Salvar" and "Salvar como novo": gone.
 
-Differences from the references and what is open: no "Salvo" mark; no "Prévia. O projetor não
-muda…" line; no "Criar a partir deste" on the page (the library's pane has it); the ready looks
-have their names on the picture, not under it; "Ver os 136" is a little above its caption; the
-export button is beside "Voltar" under "Ajustes…". The sheet still opens from the
-backgrounds strip and Configurações (ticket 11). Frame rate while dragging with video on air is
-not measured.
+Then added: the "Salvo" mark, "A prévia não muda o projetor." over the preview's foot, "Criar a
+partir deste" (Imagem, Vídeo, Variação) when the pane is tall enough. A variation is stored at its
+first change, since the book holds one of each picture; for the same reason the page never saves
+over an entry it did not open.
+
+Differences from the references and what is open: the ready looks have their names on the
+picture, not under it; the export button is beside "Voltar" under "Ajustes…". The sheet still
+opens from the backgrounds strip and Configurações (ticket 11). Frame rate while dragging with
+video on air is not measured: it needs real hardware.

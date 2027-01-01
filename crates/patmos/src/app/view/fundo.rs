@@ -16,7 +16,7 @@ use patmos_kit::{
 };
 
 use super::super::template_editor::{fit_aspect, output_aspect};
-use super::settings::{Control, ExportNote, Intent, Out};
+use super::settings::{Control, ExportNote, Intent, Make, Out};
 use crate::backdrop::Slot;
 use crate::i18n::Tr;
 use crate::output;
@@ -195,6 +195,8 @@ pub(crate) struct EditorIn {
     pub live: bool,
     /// "Salvar" can write over the opened look: not a new one, not a stock look.
     pub can_overwrite: bool,
+    /// What the draft shows is in the library, so the library page may say "Salvo".
+    pub saved: bool,
 }
 
 /// A style on the first screen: the draft's colours with another base movement.
@@ -1392,7 +1394,7 @@ impl Page<'_> {
         let column_w = half / metrics.scale;
         let under = self.preview(ui, left, editor);
         if page.modelos.is_none() && editor.tab == TAB_START {
-            self.featured(ui, under, editor, 4);
+            self.featured(ui, under, editor, 4, 0.0);
         }
         if let Some(modelos) = &page.modelos {
             self.modelos(ui, right, modelos, column_w);
@@ -1421,6 +1423,7 @@ impl Page<'_> {
         let pane = Rect::from_min_max(Pos2::new(rect.right() - pane_w, rect.top()), rect.max);
         let left = Rect::from_min_max(rect.min, Pos2::new(pane.left() - gap, rect.bottom()));
         let under = self.preview(ui, left, editor);
+        self.page_note(ui);
         if page.modelos.is_none() {
             self.page_looks(ui, under, editor);
         }
@@ -1428,6 +1431,21 @@ impl Page<'_> {
         if let Some(picker) = &page.picker {
             self.picker_card(ui, left, picker);
         }
+    }
+
+    /// The words over the preview's foot, where they take no room from anything.
+    fn page_note(&mut self, ui: &mut egui::Ui) {
+        let metrics = self.metrics;
+        let Some(&(_, preview)) = self
+            .out
+            .controls
+            .iter()
+            .find(|(control, _)| *control == Control::BackdropPreview)
+        else {
+            return;
+        };
+        let note = self.tr.t("fundo-note-preview");
+        badge(ui, metrics, preview, &note, Align2::LEFT_BOTTOM);
     }
 
     /// "Começar de um modelo" on the page, with the way to every look beside its name.
@@ -1463,7 +1481,8 @@ impl Page<'_> {
         } else {
             4
         };
-        self.featured(ui, under, editor, cols);
+        let lift = (head - metrics.px(size::CAPTION_H)) * 0.5;
+        self.featured(ui, under, editor, cols, lift);
     }
 
     fn pane(&mut self, ui: &mut egui::Ui, pane: Rect, editor: &EditorIn) {
@@ -1665,6 +1684,49 @@ impl Page<'_> {
         if cut.rest().height() >= small + control {
             let _ = cut.top(small);
             self.loop_slider(ui, cut.top(control), editor, column_w);
+        }
+        if cut.rest().height() >= small + caption_h + control {
+            let _ = cut.top(small);
+            self.caption(ui, cut.top(caption_h), &tr.t("lib-make-from-this"));
+            self.page_makes(ui, cut.top(control));
+        }
+    }
+
+    fn page_makes(&mut self, ui: &mut egui::Ui, row: Rect) {
+        let (metrics, tr, page) = (self.metrics, self.tr, self.page);
+        let between = metrics.space(space::SM);
+        let width = (row.width() - 2.0 * between) / 3.0;
+        // While it is being made the video's button says how far.
+        let video = match page.export {
+            ExportNote::Running(percent) => format!("{percent} %"),
+            _ => tr.t("lib-make-video"),
+        };
+        let exports = !matches!(
+            page.export,
+            ExportNote::Running(_) | ExportNote::Unavailable
+        );
+        for (slot, (make, label, enabled)) in [
+            (Make::Image, tr.t("lib-make-image"), true),
+            (Make::Video, video, exports),
+            (Make::Variation, tr.t("lib-make-variation"), true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = Rect::from_min_size(
+                Pos2::new(row.left() + slot as f32 * (width + between), row.top()),
+                Vec2::new(width, row.height()),
+            );
+            self.button(
+                ui,
+                at,
+                Control::BackdropMake(make),
+                Button::new(&label)
+                    .variant(Variant::Secondary)
+                    .enabled(enabled),
+                width / metrics.scale,
+                Intent::BackdropMake(make),
+            );
         }
     }
 
@@ -1940,7 +2002,14 @@ impl Page<'_> {
     }
 
     /// "Começar de um modelo": whole rows of four only, so nothing is cut or scrolls.
-    fn featured(&mut self, ui: &mut egui::Ui, room: Rect, editor: &EditorIn, cols: usize) {
+    fn featured(
+        &mut self,
+        ui: &mut egui::Ui,
+        room: Rect,
+        editor: &EditorIn,
+        cols: usize,
+        lift: f32,
+    ) {
         let (metrics, tr) = (self.metrics, self.tr);
         let gap = metrics.px(HAIRLINE_GAP);
         let tile_w = ((room.width() - gap * (cols as f32 - 1.0)) / cols as f32).max(1.0);
@@ -1954,6 +2023,7 @@ impl Page<'_> {
             return;
         }
         let caption = Rect::from_min_size(room.min, Vec2::new(room.width(), caption_h));
+        let caption = caption.translate(Vec2::new(0.0, -lift));
         self.caption(ui, caption, &tr.t("fundo-start-from"));
         for (slot, look) in editor.featured.iter().take(rows * cols).enumerate() {
             let origin = Pos2::new(

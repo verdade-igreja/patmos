@@ -281,6 +281,14 @@ pub(crate) struct UpdatesIn {
 
 pub(crate) use super::emet::EmetIn;
 
+/// "Criar a partir deste" on the library's fundo page.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub(crate) enum Make {
+    Image,
+    Video,
+    Variation,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
     /// "Desfazer" beside "Voltar", or Ctrl/Cmd+Z: the last switch or choice goes back.
@@ -425,6 +433,7 @@ pub(crate) enum Intent {
     /// "Salvar como novo": the draft becomes a new look.
     BackdropSaveNew,
     BackdropEditorUse,
+    BackdropMake(Make),
     EmetBase(String),
     /// The key as typed. It stays in memory until Emet accepts it.
     EmetKey(String),
@@ -540,6 +549,7 @@ pub(crate) enum Control {
     BackdropSave,
     BackdropSaveNew,
     BackdropEditorUse,
+    BackdropMake(Make),
     BackdropExport,
     BackdropExportSize,
     BackdropExportFps,
@@ -3149,6 +3159,7 @@ mod tests {
                 })
                 .collect(),
             locks: [false, true, false],
+            saved: true,
             featured: (0..4)
                 .map(|index| super::super::FundoFeatured {
                     index: 20 + index,

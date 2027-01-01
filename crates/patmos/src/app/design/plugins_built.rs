@@ -146,6 +146,7 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         featured: Vec::new(),
         sets: Vec::new(),
         locks: [false; 3],
+        saved: true,
         title: title.clone(),
         scenes: (0..patmos_backdrop::SCENES.len())
             .map(|index| tr.t(&format!("plugins-scene-{index}")))

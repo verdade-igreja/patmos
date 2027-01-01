@@ -154,7 +154,7 @@ pub(crate) use settings::problem_id as updates_problem_id;
 pub(crate) use settings::setting_was_marked;
 pub(crate) use settings::{
     BackupIn, BackupNote, Control as SettingsControl, DeviceChoice, EmetIn, ExportNote,
-    Intent as SettingsIntent, LANGUAGES, LanguageIn, LinkPage, Marks, Nav, ObsIn, ObsLinks,
+    Intent as SettingsIntent, LANGUAGES, LanguageIn, LinkPage, Make, Marks, Nav, ObsIn, ObsLinks,
     OutputIn, OutputScreen, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn,
     Row as SettingsRow, RowMark, SoundIn, Status, Tone, UpdateProblem, UpdateState, UpdatesIn,
     mark_setting, phone_status, row_of,

@@ -496,6 +496,7 @@ impl PatmosApp {
                 }
                 self.refresh_library_lists();
                 self.sync_live_deck(ctx);
+                self.reload_edit_deck();
                 self.retract_offer();
             }
             Err(err) => {

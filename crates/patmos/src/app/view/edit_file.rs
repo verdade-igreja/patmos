@@ -17,7 +17,7 @@ const WIDE: f32 = 900.0;
 const SCREEN: [f32; 2] = [1920.0, 1080.0];
 
 /// The ways of "Encaixe na tela", with their words.
-const FITS: [(Encaixe, &str); 4] = [
+pub(super) const FITS: [(Encaixe, &str); 4] = [
     (Encaixe::Fit, "encaixe-fit"),
     (Encaixe::Fill, "encaixe-fill"),
     (Encaixe::Stretch, "encaixe-stretch"),
@@ -36,6 +36,7 @@ pub(crate) struct State<'a> {
     /// Each collection, and whether the file is in it.
     pub collections: &'a [(String, bool)],
     pub video: bool,
+    pub on_air: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,7 +72,14 @@ pub(crate) fn show(
         area.min,
         Pos2::new(pane.left() - m.space(space::LG), area.bottom()),
     );
-    preview(ui, left, m, tr, state);
+    preview(
+        ui,
+        left,
+        m,
+        tr,
+        (state.still, state.pixels, state.encaixe),
+        state.on_air,
+    );
     tools(ui, pane, m, tr, state, &mut out);
     Painted { intents: out }
 }
@@ -103,7 +111,14 @@ fn placed(screen: Rect, pixels: [f32; 2], encaixe: Encaixe) -> (Rect, Rect) {
 }
 
 /// The church screen as it would show the file, and the words that say it does not change.
-fn preview(ui: &egui::Ui, area: Rect, m: Metrics, tr: &Tr, state: &State<'_>) {
+pub(super) fn preview(
+    ui: &egui::Ui,
+    area: Rect,
+    m: Metrics,
+    tr: &Tr,
+    (still, pixels, encaixe): (Option<&egui::TextureHandle>, Option<[u32; 2]>, Encaixe),
+    on_air: bool,
+) {
     let help = m.px(size::HELP_H);
     let gap = m.space(space::SM);
     let width = area
@@ -113,24 +128,28 @@ fn preview(ui: &egui::Ui, area: Rect, m: Metrics, tr: &Tr, state: &State<'_>) {
     let screen = Rect::from_min_size(area.min, Vec2::new(width, width * SCREEN[1] / SCREEN[0]));
     let corner = CornerRadius::same(m.radius(radius::MD));
     ui.painter().rect_filled(screen, corner, Color32::BLACK);
-    if let Some(still) = state.still {
+    if let Some(still) = still {
         let [w, h] = still.resolution();
-        let pixels = state.pixels.unwrap_or([w as u32, h as u32]);
-        let (at, cut) = placed(screen, pixels.map(|side| side as f32), state.encaixe);
+        let pixels = pixels.unwrap_or([w as u32, h as u32]);
+        let (at, cut) = placed(screen, pixels.map(|side| side as f32), encaixe);
         ui.painter().image(still.id(), at, cut, Color32::WHITE);
     }
     let note = Rect::from_min_size(
         Pos2::new(screen.left(), screen.bottom() + gap),
         Vec2::new(screen.width(), help),
     );
-    let words = tr.t("edit-file-preview");
+    let words = tr.t(if on_air {
+        "edit-file-on-air"
+    } else {
+        "edit-file-preview"
+    });
     let font = m.font(TextRole::Small);
     let shown = patmos_kit::ellipsize(ui, &words, font.clone(), note.width());
     let ink = ui.theme().text.soft;
     patmos_kit::paint_text(ui, note, &shown, font, ink, Align2::CENTER_CENTER);
 }
 
-fn caption(ui: &egui::Ui, inner: Rect, top: &mut f32, m: Metrics, words: &str) {
+pub(super) fn caption(ui: &egui::Ui, inner: Rect, top: &mut f32, m: Metrics, words: &str) {
     *top += m.space(space::MD);
     let at = Rect::from_min_size(
         Pos2::new(inner.left(), *top),
@@ -145,7 +164,7 @@ fn caption(ui: &egui::Ui, inner: Rect, top: &mut f32, m: Metrics, words: &str) {
 
 /// Buttons side by side, a new line when one does not fit. `top` ends under the last.
 #[allow(clippy::too_many_arguments)]
-fn chips(
+pub(super) fn chips(
     ui: &mut egui::Ui,
     inner: Rect,
     top: &mut f32,

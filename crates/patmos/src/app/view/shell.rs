@@ -22,9 +22,9 @@ use patmos_kit::{self, Metrics, ThemeExt};
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
-    announcements, backgrounds, bg_preview, compare, edge, edit_file, library, live_rows, monitors,
-    new_song, page, recording, run_order, run_setup, run_templates, settings, song_page,
-    text_models, top_bar, viewer,
+    announcements, backgrounds, bg_preview, compare, edge, edit_deck, edit_file, library,
+    live_rows, monitors, new_song, page, recording, run_order, run_setup, run_templates, settings,
+    song_page, text_models, top_bar, viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -761,6 +761,7 @@ pub(crate) struct FrameIn<'a> {
     pub new_song: Option<new_song::State<'a>>,
     pub compare: Option<compare::State<'a>>,
     pub edit_file: Option<edit_file::State<'a>>,
+    pub edit_deck: Option<edit_deck::State<'a>>,
     /// A confirmation dialog is open over the floating panels.
     pub dialog: bool,
     /// The run-order column.
@@ -819,6 +820,7 @@ pub(crate) struct FrameOut {
     pub new_song: Vec<new_song::Intent>,
     pub compare: Vec<compare::Intent>,
     pub edit_file: Vec<edit_file::Intent>,
+    pub edit_deck: Vec<edit_deck::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
     /// Where the page over the middle column is, while one is open.
@@ -1284,6 +1286,7 @@ pub(crate) fn frame(
         new_song: paged.new_song,
         compare: paged.compare,
         edit_file: paged.edit_file,
+        edit_deck: paged.edit_deck,
         page_back: paged.back || topic_out.back,
         panel_rect: centre.page.then_some(laid.editor),
         run_order: run_order
@@ -1442,6 +1445,7 @@ struct PageOut {
     new_song: Vec<new_song::Intent>,
     compare: Vec<compare::Intent>,
     edit_file: Vec<edit_file::Intent>,
+    edit_deck: Vec<edit_deck::Intent>,
     text_models: Vec<text_models::Intent>,
 }
 
@@ -1471,6 +1475,11 @@ fn show_page(
             .unwrap_or_default(),
         page::Page::EditFile => input
             .edit_file
+            .as_ref()
+            .map(|state| state.title.to_owned())
+            .unwrap_or_default(),
+        page::Page::EditDeck => input
+            .edit_deck
             .as_ref()
             .map(|state| state.title.to_owned())
             .unwrap_or_default(),
@@ -1518,6 +1527,12 @@ fn show_page(
     if open == page::Page::EditFile {
         if let Some(state) = &input.edit_file {
             out.edit_file = edit_file::show(ui, framed.parts.body, metrics, tr, state).intents;
+        }
+        return out;
+    }
+    if open == page::Page::EditDeck {
+        if let Some(state) = &input.edit_deck {
+            out.edit_deck = edit_deck::show(ui, framed.parts.body, metrics, tr, state).intents;
         }
         return out;
     }
@@ -3143,6 +3158,7 @@ mod tests {
             new_song: None,
             compare: None,
             edit_file: None,
+            edit_deck: None,
             dialog: false,
             viewer: None,
             run_order: super::run_order::State {

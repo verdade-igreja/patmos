@@ -15,6 +15,7 @@ mod deck_fit;
 mod drop_paint;
 mod drop_slot;
 mod edge;
+mod edit_deck;
 mod edit_file;
 mod emet;
 mod find_any;
@@ -81,6 +82,9 @@ pub(crate) use compare::design as compare_design;
 pub(crate) use compare::{Intent as CompareIntent, Row as CompareRow, State as CompareState};
 #[cfg(feature = "design")]
 pub(crate) use deck_fit::{draw_card as draw_card_menu, set_menu as set_fit_menu};
+pub(crate) use edit_deck::{
+    Intent as EditDeckIntent, Picture as EditDeckPicture, State as EditDeckState,
+};
 pub(crate) use edit_file::{Intent as EditFileIntent, State as EditFileState};
 pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine};
 pub(crate) use find_any::{Intent as FindAnyIntent, Row as FindAnyRow, State as FindAnyState};

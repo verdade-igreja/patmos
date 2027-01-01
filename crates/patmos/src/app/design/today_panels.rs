@@ -169,6 +169,7 @@ pub(super) fn paint(
         new_song: None,
         compare: None,
         edit_file: None,
+        edit_deck: None,
         dialog: false,
         run_order: base.run_order,
         open_item: base.open_item,

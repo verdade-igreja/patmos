@@ -26,3 +26,9 @@ Design: ../reference/library-new-edit-image-pt-br-1080.png, ../reference/library
 Encaixe na tela (four), Coleções, "Slides"/"Letra", "Usar como fundo", "Adicionar ao roteiro";
 each change is one step of Ctrl/Cmd+Z. Differences from the reference: no "Salvo" word, no
 "+ Nova" collection, the add button does not name the section. Still to do: slides, announcements.
+
+2026-12-31 (Claude), slides: "Editar" opens a page with the preview, the pictures under it (click
+chooses, drag moves), Nome, "Antes"/"Depois"/"Tirar", "+ Imagem" (from disk), and the fit of the
+chosen picture. Each change is one undo step. A deck held by a locked run order keeps its order.
+While what is edited is on the projector, the caption says so instead. Not done: dropping files on
+the page, adding pictures already in the library. Still to do: announcements.

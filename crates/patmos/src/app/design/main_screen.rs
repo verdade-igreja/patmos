@@ -320,6 +320,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         new_song: None,
         compare: None,
         edit_file: None,
+        edit_deck: None,
         dialog: false,
         run_order: RunState {
             rows: &rows,

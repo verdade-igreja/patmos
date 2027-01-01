@@ -444,7 +444,7 @@ impl PatmosApp {
         let topic = self.floating.topic();
         let Some(kind) = library_topic(topic) else {
             // "Editar" comes back to the library as it was: what is marked and searched stays.
-            if self.edit_file.is_none() {
+            if self.edit_file.is_none() && self.edit_deck.is_none() {
                 self.library_panel.shown = None;
             }
             return None;
@@ -871,8 +871,12 @@ impl PatmosApp {
                 Intent::TextLook => self.open_page(view::Page::TextLook),
                 Intent::Edit(key) => {
                     if kind == Some(RunLibrary::Slides) {
-                        if let Ok(index) = usize::try_from(key) {
-                            self.edit_library_deck(index);
+                        let deck = usize::try_from(key)
+                            .ok()
+                            .and_then(|index| self.library_panel.decks.get(index))
+                            .map(|deck| deck.id);
+                        if let Some(deck) = deck {
+                            self.open_edit_deck(deck);
                         }
                     } else {
                         // A song with one version has no "Editar" in its detail window; this opens

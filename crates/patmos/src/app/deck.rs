@@ -177,20 +177,7 @@ impl PatmosApp {
         );
     }
 
-    /// The images of a picked deck are in the library: the deck joins the run order under
-    /// `target`, and opens when `open`.
-    pub(in crate::app) fn add_picked_deck(
-        &mut self,
-        deck: &patmos_library::DeckEntry,
-        target: Option<ItemId>,
-        open: bool,
-    ) {
-        self.remember_run();
-        if !self.add_picked_deck_now(deck, target, open) {
-            self.forget_run();
-        }
-    }
-
+    /// The deck joins the run order under `target`, and opens when `open`.
     /// Adds the deck without a new undo step. The caller recorded the run order once.
     /// `false` when the run order refused it.
     pub(in crate::app) fn add_picked_deck_now(
@@ -368,6 +355,15 @@ impl PatmosApp {
         if self.deck_by_id(item).is_none() {
             return;
         }
+        self.import_deck_images(paths, After::AppendToDeck { item });
+    }
+
+    /// Imports the pictures of `paths` (folders too) for a deck. A video is refused.
+    pub(in crate::app) fn import_deck_images(
+        &mut self,
+        paths: &[std::path::PathBuf],
+        after: After,
+    ) {
         let mut images = Vec::new();
         let mut video = false;
         for path in paths {
@@ -398,11 +394,7 @@ impl PatmosApp {
             }
             return;
         }
-        self.import_files(
-            vec![Batch::files(images)],
-            note,
-            After::AppendToDeck { item },
-        );
+        self.import_files(vec![Batch::files(images)], note, after);
     }
 
     /// Imported images join the end of `item`. A deck deleted meanwhile leaves them in the library.
@@ -558,21 +550,6 @@ impl PatmosApp {
         }
     }
 
-    /// Slides "Editar": the deck opens in this run order.
-    pub(in crate::app) fn edit_library_deck(&mut self, index: usize) {
-        let Some(deck) = self.library_panel.decks.get(index).cloned() else {
-            return;
-        };
-        if let Some(item) = self.items.iter().find_map(|row| match row {
-            RunItem::Deck(row) if row.deck == deck.id => Some(row.id),
-            _ => None,
-        }) {
-            self.select_item(item);
-            return;
-        }
-        self.add_picked_deck(&deck, self.library_target, true);
-    }
-
     /// Slides "Renomear".
     pub(in crate::app) fn rename_library_deck(&mut self, index: usize) {
         let Some(deck) = self.library_panel.decks.get(index) else {
@@ -657,6 +634,19 @@ impl PatmosApp {
     /// The live deck follows the library. A deck that no longer exists leaves the output.
     ///
     /// A live song or video whose row was removed with its media leaves too.
+    /// Whether the picture or video `file` is what the output plays.
+    pub(in crate::app) fn file_on_air(&self, file: patmos_library::MediaId) -> bool {
+        self.live
+            .and_then(|id| self.deck_or_image(id))
+            .is_some_and(|live| live.images.contains(&file))
+    }
+
+    pub(in crate::app) fn deck_on_air(&self, deck: patmos_library::DeckId) -> bool {
+        self.live
+            .and_then(|id| self.deck_by_id(id))
+            .is_some_and(|live| live.deck == deck)
+    }
+
     pub(in crate::app) fn sync_live_deck(&mut self, ctx: &egui::Context) {
         self.prune_outside_rows();
         let Some(live_id) = self.live else {

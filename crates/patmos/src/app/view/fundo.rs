@@ -137,6 +137,8 @@ pub(crate) struct EditorIn {
     pub featured: Vec<FeaturedIn>,
     /// Five colour sets for the first screen; "Todas…" follows them.
     pub sets: Vec<ColoursIn>,
+    /// What "Sortear" keeps: movement, colours, settings.
+    pub locks: [bool; 3],
     /// A draw or a ready look can be taken back.
     pub can_undo: bool,
     /// The look's name in the title.
@@ -1822,7 +1824,9 @@ impl Page<'_> {
             ui,
             draw,
             Control::BackdropSortear,
-            Button::new(&label).variant(Variant::Secondary),
+            Button::new(&label)
+                .variant(Variant::Secondary)
+                .enabled(editor.locks != [true; 3]),
             SEE_ALL_W,
             Intent::BackdropSortear,
         );
@@ -2215,6 +2219,46 @@ impl Page<'_> {
         );
         let _ = col.top(metrics.space(space::LG));
         self.bpm_row(ui, col.top(metrics.px(size::CONTROL)), editor);
+        let _ = col.top(metrics.space(space::LG));
+        self.locks_row(ui, col, editor, column_w);
+    }
+
+    /// "Ao sortear, manter": three switches side by side.
+    fn locks_row(&mut self, ui: &mut egui::Ui, col: &mut Cut, editor: &EditorIn, column_w: f32) {
+        let (metrics, tr) = (self.metrics, self.tr);
+        self.caption(
+            ui,
+            col.top(metrics.px(size::CAPTION_H)),
+            &tr.t("fundo-keep-on-draw"),
+        );
+        let row = col.top(metrics.px(size::CONTROL));
+        let width = column_w / 3.0;
+        let keys = ["fundo-style", "fundo-tab-colours", "fundo-tab-settings"];
+        for (group, key) in keys.into_iter().enumerate() {
+            let cell = Rect::from_min_size(
+                Pos2::new(row.left() + group as f32 * metrics.px(width), row.top()),
+                Vec2::new(metrics.px(width), row.height()),
+            );
+            let label = tr.t(key);
+            let mut at = place(ui, cell, ("fundo-lock", group));
+            let switched = patmos_kit::switch(
+                &mut at,
+                metrics,
+                ("fundo-lock", group),
+                Switch {
+                    label: &label,
+                    on: editor.locks[group],
+                    enabled: true,
+                    width,
+                },
+            );
+            self.out.controls.push((Control::BackdropLock(group), cell));
+            if switched.intent.is_some() {
+                self.out
+                    .intents
+                    .push(Intent::BackdropLock(group, !editor.locks[group]));
+            }
+        }
     }
 
     fn movement_row(

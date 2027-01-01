@@ -709,6 +709,7 @@ fundo-more-settings = More settings…
 fundo-sortear = Surprise me
 fundo-start-from = Start from a look
 fundo-all-colours = All…
+fundo-keep-on-draw = “Surprise me” keeps
 fundo-edit-name = Change the name
 fundo-change-colour = Change one colour
 fundo-custom-colours = Your colours

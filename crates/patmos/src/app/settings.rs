@@ -431,6 +431,7 @@ impl PatmosApp {
                     self.backdrop.ask_modelo_stills();
                 }
                 Intent::BackdropApplyModelo(index) => self.backdrop.apply_modelo(index),
+                Intent::BackdropLock(group, on) => self.backdrop.set_lock(group, on),
                 Intent::BackdropSortear => {
                     let since = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
                     self.backdrop.sortear(since.subsec_nanos().into());
@@ -601,6 +602,7 @@ impl PatmosApp {
         let editor = self.backdrop.editing().then(|| view::FundoEditor {
             featured,
             sets,
+            locks: self.backdrop.locks(),
             title: tr.t(if modelos.is_some() {
                 "fundo-title-styles"
             } else {

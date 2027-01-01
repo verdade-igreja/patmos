@@ -259,6 +259,8 @@ pub(crate) struct State {
     modelos_search: String,
     /// "Manter minhas cores". In memory only.
     keep_colours: bool,
+    /// What "Sortear" leaves as it is: movement, colours, settings. In memory only.
+    locks: [bool; 3],
     /// The draft from before the last look was applied.
     /// What "Desfazer" gives back in the editor, newest last. Each opening starts empty.
     history: Vec<DraftSnapshot>,
@@ -388,6 +390,7 @@ impl State {
             modelos: false,
             modelos_search: String::new(),
             keep_colours: false,
+            locks: [false; 3],
             history: Vec::new(),
             change_group: None,
             modelos_visible: Vec::new(),
@@ -1466,10 +1469,28 @@ impl State {
     /// "Sortear": a random look in the draft, within calm limits. The projector stays.
     pub(crate) fn sortear(&mut self, seed: u64) {
         let mut draw = patmos_backdrop::SeededRng::new(seed);
-        let locks = patmos_backdrop::Locks::default();
+        let [movement, colours, settings] = self.locks;
+        let locks = patmos_backdrop::Locks {
+            movement,
+            colours,
+            settings,
+        };
+        if locks.all() {
+            return;
+        }
         patmos_backdrop::randomize(self.book.draft_mut(), locks, &mut draw);
         self.chosen_movement = 0;
         self.clear_typed_bpm();
+    }
+
+    pub(crate) fn locks(&self) -> [bool; 3] {
+        self.locks
+    }
+
+    pub(crate) fn set_lock(&mut self, group: usize, on: bool) {
+        if let Some(lock) = self.locks.get_mut(group) {
+            *lock = on;
+        }
     }
 
     /// Apply look `index` to the draft. The projector stays.
@@ -3124,6 +3145,23 @@ mod tests {
         assert_eq!(state.draft_snapshot().recipe.grain, before.recipe.grain);
         assert_eq!(state.bpm_text(), "");
         assert_eq!(state.chosen_layer(), 0);
+    }
+
+    #[test]
+    fn sortear_leaves_what_is_locked() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.set_lock(0, true);
+        state.set_lock(1, true);
+        let before = state.draft_snapshot().recipe;
+        state.sortear(7);
+        let after = state.draft_snapshot().recipe;
+        assert_eq!(after.scene, before.scene);
+        assert_eq!(after.colors, before.colors);
+        assert_ne!(after, before, "the settings were drawn");
+        state.set_lock(2, true);
+        state.sortear(9);
+        assert_eq!(state.draft_snapshot().recipe, after);
     }
 
     #[test]

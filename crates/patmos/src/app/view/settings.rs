@@ -412,6 +412,8 @@ pub(crate) enum Intent {
     BackdropApplyModelo(usize),
     /// "Sortear": a random look in the draft.
     BackdropSortear,
+    /// What "Sortear" keeps: 0 movement, 1 colours, 2 settings.
+    BackdropLock(usize, bool),
     /// Ctrl+Z: the draft from before the last look or the last draw.
     BackdropUndo,
     /// Open or leave the name field in the editor's head.
@@ -530,6 +532,7 @@ pub(crate) enum Control {
     BackdropDone,
     BackdropSettings,
     BackdropSortear,
+    BackdropLock(usize),
     BackdropNameEdit,
     BackdropNameSave,
     BackdropNameCancel,
@@ -3145,6 +3148,7 @@ mod tests {
                     },
                 })
                 .collect(),
+            locks: [false, true, false],
             featured: (0..4)
                 .map(|index| super::super::FundoFeatured {
                     index: 20 + index,
@@ -3549,6 +3553,14 @@ mod tests {
         assert_eq!(
             click(&settings, center(Control::BackdropTap)),
             [Intent::BackdropTap]
+        );
+        assert_eq!(
+            click(&settings, center(Control::BackdropLock(0))),
+            [Intent::BackdropLock(0, true)]
+        );
+        assert_eq!(
+            click(&settings, center(Control::BackdropLock(1))),
+            [Intent::BackdropLock(1, false)]
         );
         assert_eq!(
             click(&settings, center(Control::BackdropDone)),

@@ -145,6 +145,7 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
     let editor = (state == "fundo-edit").then(|| view::FundoEditor {
         featured: Vec::new(),
         sets: Vec::new(),
+        locks: [false; 3],
         title: title.clone(),
         scenes: (0..patmos_backdrop::SCENES.len())
             .map(|index| tr.t(&format!("plugins-scene-{index}")))

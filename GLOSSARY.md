@@ -78,6 +78,12 @@ One image or video the operator chooses as the background for every item, until 
 or clear it. It does not change the item, the event or the template.
 _Avoid_: Default background, theme
 
+**Biblioteca** (library):
+The one page with everything kept: letras, images, videos, fundos animados, slides and
+announcements. The strip of **Fundos** under the slides is the short way to backgrounds; its expand
+button opens the library on what can be one.
+_Avoid_: Acervo, mídia (that is one tab of it), the expanded Fundos
+
 **Coleção** (collection; `Playlist` in code):
 A named list of images or videos in the media library, from which the operator picks backgrounds.
 It is not a run order.

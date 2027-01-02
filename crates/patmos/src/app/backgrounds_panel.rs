@@ -114,8 +114,6 @@ pub(in crate::app) struct BackgroundsData {
     search: String,
     /// A colour is chosen from the header button.
     colour_on: bool,
-    /// Fundos fills the middle column.
-    expanded: bool,
 }
 
 pub(in crate::app) fn shared_encaixe(app: &PatmosApp) -> Option<patmos_core::Encaixe> {
@@ -219,7 +217,6 @@ impl BackgroundsData {
             rows: self.rows,
             search: &self.search,
             colour_on: self.colour_on,
-            expanded: self.expanded,
         }
     }
 }
@@ -289,15 +286,7 @@ impl PatmosApp {
         files
     }
 
-    /// "Só favoritos" is a switch of expanded Fundos, and only looks can be favourites.
-    fn only_favourites(&self) -> bool {
-        self.bg_expanded && self.backdrop.filter() == view::FAVOURITES_FILTER
-    }
-
     fn passes_filter(&self, media: &Media) -> bool {
-        if self.only_favourites() {
-            return false;
-        }
         let made = media.recipe.is_some() || self.made_videos.contains(&media.sha256);
         match self.ui.state.bg_filter {
             None => true,
@@ -314,7 +303,7 @@ impl PatmosApp {
             self.ui.state.bg_filter,
             None | Some(BackgroundsFilter::Made)
         );
-        let open = self.ui.state.visibility.fundos || self.bg_expanded;
+        let open = self.ui.state.visibility.fundos;
         if !wanted || !open || playlist != 0 {
             return Vec::new();
         }
@@ -324,11 +313,9 @@ impl PatmosApp {
             .into_iter()
             .map(|tile| (tile.id, tile.recipe.colors))
             .collect();
-        let only_favourites = self.only_favourites();
         let mut looks: Vec<(SortKey, FundoTile)> = self
             .strip_looks(ctx)
             .into_iter()
-            .filter(|look| look.favorite || !only_favourites)
             .filter_map(|look| {
                 let colours = recipes.get(&look.id).map(colours_of_recipe);
                 let colours = colours.as_deref();
@@ -440,7 +427,6 @@ impl PatmosApp {
             rows: self.ui.state.visibility.fundos_rows,
             search: self.bg_search.clone(),
             colour_on: self.bg_colour.is_some(),
-            expanded: self.bg_expanded,
         }
     }
 
@@ -483,17 +469,12 @@ impl PatmosApp {
                     }
                 }
                 view::BackgroundsIntent::ToggleExpand => {
-                    if self.recording.is_none() && self.page.is_none() {
-                        self.bg_expanded = !self.bg_expanded;
-                        if self.bg_expanded && !self.ui.state.visibility.fundos {
-                            self.toggle_flag(Flag::Fundos);
-                        }
+                    // The whole list of what can go behind the words is the library's.
+                    if self.recording.is_none() {
+                        self.open_library_backgrounds();
                     }
                 }
                 view::BackgroundsIntent::ToggleFold => {
-                    if self.bg_expanded {
-                        self.bg_expanded = false;
-                    }
                     self.toggle_flag(Flag::Fundos);
                 }
                 view::BackgroundsIntent::Rows(rows) => {
@@ -507,8 +488,12 @@ impl PatmosApp {
                 view::BackgroundsIntent::Filter(filter) => self.ui.state.bg_filter = filter,
                 view::BackgroundsIntent::Sort(sort) => self.ui.state.bg_sort = sort,
                 view::BackgroundsIntent::NewLook => {
-                    self.apply_settings(ctx, vec![SettingsIntent::BackdropNew]);
-                    self.open_fundo_sheet();
+                    // The same as the library's "Criar ▸ Fundo animado": the new one is saved
+                    // there, and chosen there when the editor closes.
+                    if self.recording.is_none() {
+                        self.open_library_backgrounds();
+                        self.apply_library_intents(vec![view::LibraryIntent::NewLook], None, ctx);
+                    }
                 }
                 view::BackgroundsIntent::EditLook(id) => {
                     self.apply_settings(ctx, vec![SettingsIntent::BackdropEdit(Some(id))]);
@@ -2475,163 +2460,6 @@ mod tests {
         );
     }
 
-    fn expand(app: &mut PatmosApp) {
-        app.apply_background_intents(
-            vec![view::BackgroundsIntent::ToggleExpand],
-            &mut Vec::new(),
-            &egui::Context::default(),
-        );
-    }
-
-    fn run_frame(app: &mut PatmosApp) {
-        let ctx = egui::Context::default();
-        crate::operator::apply_style(&ctx);
-        ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::Vec2::new(1280.0, 680.0),
-                )),
-                ..Default::default()
-            },
-            |ui| app.new_frame(ui, None, None),
-        )
-        .drop_without_applying_deltas();
-    }
-
-    #[test]
-    fn expand_and_collapse_toggle_the_panel_and_leave_the_output_alone() {
-        let mut fixture = fixture();
-        let app = &mut fixture.app;
-        let ctx = egui::Context::default();
-        app.apply_background_intents(
-            vec![view::BackgroundsIntent::Publish(fixture.images[0].0)],
-            &mut Vec::new(),
-            &ctx,
-        );
-        app.set_background_override(Some(fixture.images[0]), &ctx);
-        let before = app.current_resolution().key;
-        assert!(!app.bg_expanded);
-        expand(app);
-        assert!(app.bg_expanded);
-        assert_eq!(app.current_resolution().key, before);
-        expand(app);
-        assert!(!app.bg_expanded);
-        assert_eq!(app.current_resolution().key, before);
-    }
-
-    #[test]
-    fn search_tab_and_playlist_carry_over_expanding_and_collapsing() {
-        let mut fixture = fixture();
-        let app = &mut fixture.app;
-        let ctx = egui::Context::default();
-        let _ = app.backgrounds_data(&ctx);
-        app.apply_background_intents(
-            vec![view::BackgroundsIntent::Search("a".into())],
-            &mut Vec::new(),
-            &ctx,
-        );
-        app.apply_background_intents(
-            vec![view::BackgroundsIntent::Playlist(1)],
-            &mut Vec::new(),
-            &ctx,
-        );
-        app.apply_background_intents(
-            vec![view::BackgroundsIntent::Filter(Some(
-                BackgroundsFilter::Videos,
-            ))],
-            &mut Vec::new(),
-            &ctx,
-        );
-        expand(app);
-        let data = app.backgrounds_data(&ctx);
-        assert!(data.expanded);
-        assert_eq!(data.search, "a");
-        assert_eq!(data.playlist, 1);
-        assert_eq!(data.filter, Some(BackgroundsFilter::Videos));
-        expand(app);
-        let data = app.backgrounds_data(&ctx);
-        assert!(!data.expanded);
-        assert_eq!(data.search, "a");
-        assert_eq!(data.playlist, 1);
-        assert_eq!(data.filter, Some(BackgroundsFilter::Videos));
-    }
-
-    #[test]
-    fn opening_a_page_a_roteiro_item_or_a_recording_closes_expanded() {
-        let mut fixture = fixture();
-        let app = &mut fixture.app;
-        expand(app);
-        app.open_page(view::Page::Song);
-        assert!(!app.bg_expanded, "a page closes expanded");
-
-        app.close_page();
-        expand(app);
-        app.take_middle_column();
-        assert!(!app.bg_expanded, "a roteiro item closes expanded");
-
-        expand(app);
-        {
-            let mut library = lock_library(&app.library);
-            library
-                .add_song(&crate::operator::sample_song())
-                .expect("song");
-        }
-        let song = lock_library(&app.library).summaries().expect("songs")[0].id;
-        let item = lock_library(&app.library)
-            .add_item(app.event.id, song)
-            .expect("item");
-        app.reload_items().expect("items");
-        app.select_item(item);
-        app.open_recording();
-        assert!(app.recording.is_some(), "recording starts");
-        assert!(!app.bg_expanded, "recording closes expanded");
-    }
-
-    #[test]
-    fn opening_a_topic_closes_expanded_and_leaving_it_does_not_restore_it() {
-        let mut fixture = fixture();
-        let app = &mut fixture.app;
-        expand(app);
-        app.floating.open_topic(view::Topic::Settings);
-        run_frame(app);
-        assert!(!app.bg_expanded);
-        app.floating.close_topic();
-        run_frame(app);
-        assert!(!app.bg_expanded);
-    }
-
-    #[test]
-    fn a_saved_session_that_ended_expanded_starts_docked() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("patmos.db");
-        let library = Library::open(&path).expect("library");
-        let (mut app, _) = app_on(library);
-        expand(&mut app);
-        assert!(app.bg_expanded);
-        app.persist_ui();
-        app.flush_writes();
-        drop(app);
-        let library = Library::open(&path).expect("reopen");
-        let (restarted, _) = app_on(library);
-        assert!(!restarted.bg_expanded, "the app never starts expanded");
-    }
-
-    #[test]
-    fn novo_fundo_opens_the_editor_over_the_expanded_panel() {
-        let mut fixture = fixture();
-        let app = &mut fixture.app;
-        let ctx = egui::Context::default();
-        expand(app);
-        app.apply_background_intents(
-            vec![view::BackgroundsIntent::NewLook],
-            &mut Vec::new(),
-            &ctx,
-        );
-        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
-        assert!(app.bg_expanded, "the editor opens over the expanded panel");
-    }
-
     /// Two songs in the run order, the first one open. "Domingo" lists both images.
     fn two_songs(app: &mut PatmosApp) -> [patmos_library::ItemId; 2] {
         let items = ["Manhã no monte", "Outra canção"].map(|title| {
@@ -3040,31 +2868,6 @@ mod tests {
         let one = app.items[0].id();
         app.go_live(one, 0, &ctx);
         assert_eq!(look_on_wall(&app), Some(look));
-    }
-
-    #[test]
-    fn only_favourites_is_a_filter_of_expanded_fundos() {
-        let mut fixture = fixture();
-        let app = &mut fixture.app;
-        let ctx = egui::Context::default();
-        let _ = app.backgrounds_data(&ctx);
-        app.ui.state.visibility.fundos = true;
-        let look = first_look(app);
-        app.apply_settings(&ctx, vec![SettingsIntent::BackdropFavorite(look)]);
-        app.apply_settings(&ctx, vec![SettingsIntent::BackdropFilter(1)]);
-        app.bg_expanded = true;
-        let data = app.backgrounds_data(&ctx);
-        assert_eq!(data.tiles().len(), 0, "files are no favourites");
-        assert_eq!(
-            data.looks.iter().map(|look| look.id).collect::<Vec<_>>(),
-            [look]
-        );
-        app.bg_expanded = false;
-        let docked = app.backgrounds_data(&ctx);
-        assert!(
-            !docked.tiles().is_empty() && docked.looks.len() > 1,
-            "the strip shows all"
-        );
     }
 
     fn fade_to(app: &PatmosApp) -> patmos_core::OutputState {

@@ -422,7 +422,6 @@ bg-colour-white = White
 bg-colour-black = Black
 bg-colour-grey = Grey
 bg-expand = Expand backgrounds
-bg-collapse = Collapse backgrounds
 bg-filter-images = Images
 bg-filter-videos = Videos
 bg-filter-made = Made here
@@ -1390,6 +1389,7 @@ sound-test-muted = Turn mute off to test.
 sound-test-failed = The sound did not play. Choose another sound output.
 
 # The search of everything (Ctrl/Cmd+K)
+find-words-lyrics = songs music hymns
 find-any-hint = Search songs, backgrounds, slides, run orders or settings
 find-any-recent = Opened last
 find-any-found = Found

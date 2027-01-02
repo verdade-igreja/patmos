@@ -206,12 +206,9 @@ pub(super) fn of(kind: Library, intent: Intent) -> Intent {
     }
 }
 
-/// What the projector would show: the file, or the first words on black.
-pub(super) fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, tr: &Tr, row: &Row<'_>) {
-    let corner = CornerRadius::same(m.radius(radius::MD));
-    ui.painter().rect_filled(at, corner, Color32::BLACK);
+/// A song's own picture, cut to the shape of `at`, never stretched.
+pub(super) fn paint_behind(ui: &egui::Ui, at: Rect, row: &Row<'_>) {
     if let Some(Swatch::Image(texture)) = row.behind {
-        // Cut to the tile's shape, never stretched.
         let [width, height] = texture.resolution().map(|side| side.max(1) as f32);
         let ratio = (at.aspect_ratio() * height / width).max(f32::EPSILON);
         let cut = Vec2::new(ratio.min(1.0), (1.0 / ratio).min(1.0));
@@ -222,6 +219,13 @@ pub(super) fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, tr: &Tr, ro
             Color32::WHITE,
         );
     }
+}
+
+/// What the projector would show: the file, or the first words on black.
+pub(super) fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, tr: &Tr, row: &Row<'_>) {
+    let corner = CornerRadius::same(m.radius(radius::MD));
+    ui.painter().rect_filled(at, corner, Color32::BLACK);
+    paint_behind(ui, at, row);
     let mark = match row.kind {
         // A video's length; a deck's images.
         Library::Media => row.detail,

@@ -64,3 +64,5 @@ pouco" and "Por nome" (one choice for all tabs; the filter by collection or colo
 the design says, where it listed by name.
 
 2027-01-01 (Claude): the view kept after a restart is covered by the `ui_state` round-trip test, and the four arrows over the tiles by `the_four_arrows_move_over_the_tiles_of_the_wall` (← and → act once ↑, ↓ or Tab entered the grid, as 15-ux/82 says).
+
+Look, 2027-01-01 (Claude): Letras as a list was compared with reference/library-new-songs-pt-br-1080.png. Its rows were bare titles; they now have the picture of what is behind the words (black when nothing is), and under the title "No roteiro" or the author and first lines, in place of the small run-order icon. Seen in the running app on a virtual screen with sample data (no song there has an author or a background, so those two were not seen drawn). Left different: two columns at 1920 where the reference has one.

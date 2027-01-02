@@ -2199,7 +2199,6 @@ mod tests {
                         open: OpenItem::Deck,
                         busy: Busy::None,
                         page: false,
-                        fundos_expanded: false,
                     },
                 );
                 let tr = Tr::new(lang);
@@ -2290,7 +2289,6 @@ mod tests {
                         open: OpenItem::Video,
                         busy: Busy::None,
                         page: false,
-                        fundos_expanded: false,
                     },
                 );
                 let tr = Tr::new(lang);

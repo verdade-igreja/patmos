@@ -89,7 +89,6 @@ pub(crate) use edit_file::{Intent as EditFileIntent, State as EditFileState};
 pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine};
 pub(crate) use find_any::{Intent as FindAnyIntent, Row as FindAnyRow, State as FindAnyState};
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Sheet, Topic};
-pub(crate) use fundo::FAVOURITES as FAVOURITES_FILTER;
 pub(crate) use fundo::{
     ColoursIn as FundoColours, EditorIn as FundoEditor, ExportCardIn as FundoExportCard,
     FeaturedIn as FundoFeatured, ModeloIn as FundoModelo, ModelosIn as FundoModelos,

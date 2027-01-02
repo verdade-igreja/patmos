@@ -912,18 +912,6 @@ fn escape() -> egui::Event {
     }
 }
 
-/// The expand button of Fundos, in a window low enough to start with the strip folded.
-fn expand_fundos(app: &mut super::PatmosApp) {
-    app.ui.follow_height(680.0);
-    assert!(!app.ui.state.visibility.fundos);
-    app.apply_background_intents(
-        vec![super::view::BackgroundsIntent::ToggleExpand],
-        &mut Vec::new(),
-        &egui::Context::default(),
-    );
-    assert!(app.bg_expanded);
-}
-
 fn press_escape(app: &mut super::PatmosApp) -> Vec<egui::Event> {
     press(app, vec![escape()])
 }
@@ -979,13 +967,9 @@ fn escape_ends_the_choice_of_a_songs_background_and_nothing_else() {
     let (mut app, item, _) = two_songs();
     let ctx = egui::Context::default();
     app.choose_song_background(item, &ctx);
-    app.bg_expanded = true;
     let left = press_escape(&mut app);
     assert!(left.is_empty(), "the key is eaten");
     assert_eq!(app.bg_choosing, None);
-    assert!(app.bg_expanded, "the strip closes with the next one");
-    press_escape(&mut app);
-    assert!(!app.bg_expanded);
 }
 
 #[test]
@@ -1017,10 +1001,8 @@ fn escape_closes_the_colour_picker_and_the_export_card_before_the_sheet() {
     assert!(app.backdrop.arm_export(None));
     app.floating.close_sheet();
     app.sync_fundo_sheet();
-    app.bg_expanded = true;
     press_escape(&mut app);
     assert!(!app.backdrop.export_card());
-    assert!(app.bg_expanded, "only the card closed");
 }
 
 #[test]
@@ -1183,103 +1165,6 @@ fn output_black(app: &super::PatmosApp) -> bool {
     super::shared::with_shared(&app.shared, |shared| {
         shared.live.as_ref().is_some_and(|live| live.clear().black)
     })
-}
-
-#[test]
-fn escape_collapses_expanded_fundos_after_a_dialog_a_menu_and_a_text_field() {
-    let mut app = song_app();
-    app.bg_expanded = true;
-    app.field_before = Some(super::TextField::Inline);
-    let left = press_escape(&mut app);
-    assert!(app.bg_expanded, "Esc leaves the field first");
-    assert_eq!(left.len(), 1, "the key is left for the field");
-    app.field_before = None;
-    press_escape(&mut app);
-    assert!(!app.bg_expanded, "then Esc collapses");
-
-    app.bg_expanded = true;
-    app.pending_delete_media = Some(patmos_library::MediaId(1));
-    press_escape(&mut app);
-    assert!(app.bg_expanded, "a dialog takes Esc first");
-    app.pending_delete_media = None;
-    press_escape(&mut app);
-    assert!(!app.bg_expanded);
-
-    expand_fundos(&mut app);
-    let ctx = egui::Context::default();
-    crate::operator::apply_style(&ctx);
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
-    let frame = |app: &mut super::PatmosApp, events: Vec<egui::Event>| {
-        ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(screen),
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                app.close_floating_on_escape(ui);
-                app.new_frame(ui, None, None);
-            },
-        )
-        .drop_without_applying_deltas();
-    };
-    frame(&mut app, Vec::new());
-    frame(&mut app, Vec::new());
-    // The playlist is on the second line of the expanded header, right of the filters.
-    let playlist = egui::pos2(735.0, 98.0);
-    let press = |pressed| egui::Event::PointerButton {
-        pos: playlist,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    frame(&mut app, vec![egui::Event::PointerMoved(playlist)]);
-    frame(&mut app, vec![press(true)]);
-    frame(&mut app, vec![press(false)]);
-    frame(&mut app, Vec::new());
-    assert!(egui::Popup::is_any_open(&ctx), "the playlist menu is open");
-    frame(&mut app, vec![escape()]);
-    assert!(app.bg_expanded, "a menu takes Esc first");
-    frame(&mut app, vec![escape()]);
-    assert!(!app.bg_expanded);
-}
-
-#[test]
-fn alt_arrows_and_f3_still_work_while_fundos_is_expanded() {
-    let mut app = song_app();
-    let ctx = egui::Context::default();
-    let item = app.selection_item().expect("selected item");
-    app.go_live(item, 0, &ctx);
-    app.bg_expanded = true;
-    let before = live_position(&app);
-    run_keys(
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::ArrowDown,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::ALT,
-        }],
-    );
-    assert_ne!(
-        live_position(&app),
-        before,
-        "Alt+↓ still moves the live song"
-    );
-    assert!(app.bg_expanded, "moving the song does not collapse");
-    run_keys(
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::F3,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
-    assert!(output_black(&app), "F3 still blacks out");
-    assert!(app.bg_expanded);
 }
 
 #[test]
@@ -4280,10 +4165,16 @@ fn assert_f3_blacks_then_restores(
 }
 
 fn open_playlist_menu(app: &mut super::PatmosApp, ctx: &egui::Context) {
-    expand_fundos(app);
+    // The strip starts folded in a window this low; unfold it as a click would.
+    app.ui.follow_height(680.0);
+    app.apply_background_intents(
+        vec![super::view::BackgroundsIntent::ToggleFold],
+        &mut Vec::new(),
+        ctx,
+    );
     operator_pass(app, ctx, Vec::new(), None);
     operator_pass(app, ctx, Vec::new(), None);
-    let playlist = egui::pos2(735.0, 98.0);
+    let playlist = egui::pos2(912.0, 480.0);
     let press = |pressed| egui::Event::PointerButton {
         pos: playlist,
         button: egui::PointerButton::Primary,
@@ -6368,26 +6259,6 @@ fn escape_clears_the_search_of_the_library_then_leaves_it() {
     assert!(app.floating.topic().is_some(), "only the text went");
     window.escape(&mut app);
     assert!(!app.floating.is_open());
-}
-
-#[test]
-fn escape_clears_the_search_of_fundos_then_folds_the_expanded_strip() {
-    let mut app = song_app();
-    expand_fundos(&mut app);
-    let window = Window::new(&mut app);
-    // The search on the second line of the expanded strip.
-    let field = (14..62).map(|step| step as f32 * 20.0).find(|x| {
-        window.click(&mut app, egui::pos2(*x, 96.0));
-        super::view::fundos_search_focused(&window.ctx)
-    });
-    assert!(field.is_some(), "the search was found");
-    app.bg_search = "azul".to_owned();
-    window.settle(&mut app);
-    window.escape(&mut app);
-    assert!(app.bg_search.is_empty());
-    assert!(app.bg_expanded, "only the text went");
-    window.escape(&mut app);
-    assert!(!app.bg_expanded);
 }
 
 #[test]

@@ -700,7 +700,12 @@ impl PatmosApp {
                 } else {
                     self.tr.t(parent)
                 },
-                words: String::new(),
+                // The tab was "Músicas" before it was "Letras".
+                words: if page == PageName::Songs {
+                    fold_search(&self.tr.t("find-words-lyrics"))
+                } else {
+                    String::new()
+                },
                 colours: Vec::new(),
             });
         }
@@ -970,7 +975,6 @@ impl PatmosApp {
         if self.floating.floats() {
             self.floating.close_top();
         }
-        self.bg_expanded = false;
         if let Some(item) = in_run {
             self.run_reveal = Some(item);
             let section = self
@@ -1057,7 +1061,6 @@ impl PatmosApp {
         if self.floating.floats() {
             self.floating.close_top();
         }
-        self.bg_expanded = false;
         self.remember_opened(Opened::Media(id));
         self.show_in_library(RunLibrary::Media, id);
     }

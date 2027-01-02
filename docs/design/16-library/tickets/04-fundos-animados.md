@@ -47,3 +47,5 @@ pictures a second. The frame measure with a video on air is still to do.
 
 2026-12-31 (Claude): the tile of the fundo on the wall says "No ar" (amber border) in place of the
 dot. Seen in the running app at 960x510. Duplicar: "Variação" does it.
+
+2027-01-01 (Claude): a favourite chosen in the library is covered in the strip's list (`a_favourite_chosen_in_the_library_is_the_strip_s_favourite_too`).

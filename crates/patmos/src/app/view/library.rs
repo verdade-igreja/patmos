@@ -2642,6 +2642,43 @@ mod tests {
     }
 
     #[test]
+    fn the_four_arrows_move_over_the_tiles_of_the_wall() {
+        use egui::{Key, Modifiers};
+        let rows: Vec<Row<'_>> = (0..40).map(|key| row(100 + key, "Hino", false)).collect();
+        let state = state(Library::All, &rows, &[]);
+        let ctx = egui::Context::default();
+        let first = frame(&ctx, "pt-BR", &state, Vec::new());
+        let across = first.across;
+        assert!(across > 1, "a wall has more than one tile across");
+        let at = center(&first, Control::Row(0));
+        let _ = frame(&ctx, "pt-BR", &state, click_at(at));
+        let go = |key| frame(&ctx, "pt-BR", &state, arrow(key, Modifiers::NONE)).intents;
+        let across = across as i64;
+        assert_eq!(
+            go(Key::ArrowDown),
+            [Intent::Of(
+                Library::Songs,
+                Box::new(Intent::Click(100 + across))
+            )]
+        );
+        assert_eq!(
+            go(Key::ArrowRight),
+            [Intent::Of(
+                Library::Songs,
+                Box::new(Intent::Click(101 + across))
+            )]
+        );
+        assert_eq!(
+            go(Key::ArrowUp),
+            [Intent::Of(Library::Songs, Box::new(Intent::Click(101)))]
+        );
+        assert_eq!(
+            go(Key::ArrowLeft),
+            [Intent::Of(Library::Songs, Box::new(Intent::Click(100)))]
+        );
+    }
+
+    #[test]
     fn the_arrows_choose_the_next_row_and_enter_adds_it() {
         use egui::{Key, Modifiers};
         use patmos_core::Gesture;

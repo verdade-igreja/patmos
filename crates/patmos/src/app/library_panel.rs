@@ -2561,6 +2561,38 @@ mod tests {
     }
 
     #[test]
+    fn a_favourite_chosen_in_the_library_is_the_strip_s_favourite_too() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        app.floating.open_topic(Topic::Library);
+        let tile = app.backdrop.all_tiles().into_iter().next().expect("a look");
+        let key = i64::try_from(tile.id).unwrap();
+        let favorite = |app: &PatmosApp| {
+            app.backdrop
+                .all_tiles()
+                .iter()
+                .any(|look| look.id == tile.id && look.favorite)
+        };
+        let before = tile.favorite;
+        for expected in [!before, before] {
+            app.apply_library_intents(
+                vec![view::LibraryIntent::Of(
+                    RunLibrary::Looks,
+                    Box::new(view::LibraryIntent::FavoriteLook(key)),
+                )],
+                None,
+                &ctx,
+            );
+            // A look that is no longer kept leaves the list.
+            if expected {
+                assert!(favorite(&app));
+            } else {
+                assert!(!favorite(&app));
+            }
+        }
+    }
+
+    #[test]
     fn a_new_announcement_is_scrolled_to_and_the_search_that_hid_it_is_cleared() {
         let mut app = app();
         let ctx = eframe::egui::Context::default();

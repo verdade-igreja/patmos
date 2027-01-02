@@ -62,3 +62,5 @@ Differences, left as they are:
 pouco" and "Por nome" (one choice for all tabs; the filter by collection or colour stays on
 "Tudo"). While something is typed the best answers stay first. Letras now opens by last use, as
 the design says, where it listed by name.
+
+2027-01-01 (Claude): the view kept after a restart is covered by the `ui_state` round-trip test, and the four arrows over the tiles by `the_four_arrows_move_over_the_tiles_of_the_wall` (← and → act once ↑, ↓ or Tab entered the grid, as 15-ux/82 says).

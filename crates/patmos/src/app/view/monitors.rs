@@ -522,7 +522,6 @@ mod tests {
                 open: OpenItem::Song,
                 busy: shell::Busy::None,
                 page: false,
-                fundos_expanded: false,
             },
         )
         .live_monitor

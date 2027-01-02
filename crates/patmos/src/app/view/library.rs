@@ -23,8 +23,8 @@ use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
 use patmos_kit::{
-    self, Button, Icon, IconButton, Metrics, Size, TextInput, TextRole, TooltipExt, Variant, Width,
-    paint_icon, place, radius, size, space,
+    self, Button, Icon, IconButton, Metrics, Size, TextInput, TextRole, Variant, Width, paint_icon,
+    place, radius, size, space,
 };
 
 use super::super::fundo_search::Colour;
@@ -841,6 +841,8 @@ pub(crate) enum Only {
     /// The collection at this place among `playlists`.
     Collection(usize),
     Colour(Colour),
+    /// Only fundos animados can be favourites.
+    Favourites,
 }
 
 /// "Usados há pouco ▾" or "Por nome ▾", or what is shown alone, and its menu.
@@ -863,6 +865,7 @@ fn order_menu(
     let filter = match state.only.filter(|_| everything) {
         Some(Only::Collection(at)) => state.playlists.get(at).cloned(),
         Some(Only::Colour(colour)) => Some(tr.t(colour_key(colour))),
+        Some(Only::Favourites) => Some(tr.t("fundo-only-favorites")),
         None => None,
     };
     let label = filter
@@ -935,6 +938,12 @@ fn order_menu(
                     picked = Some(Intent::Only(Some(Only::Colour(colour))));
                     body.close();
                 }
+            }
+            let on = state.only == Some(Only::Favourites);
+            let name = tr.t("fundo-only-favorites");
+            if body.item(&name).check(Some(on)).show().intent.is_some() {
+                picked = Some(Intent::Only(Some(Only::Favourites)));
+                body.close();
             }
         });
         if state.only.is_some() {
@@ -1606,8 +1615,9 @@ fn paint_row(
     focus_ring(ui, rect, m, m.radius(radius::MD), &response);
     let pad = m.space(space::MD);
     let mut left = rect.left() + pad;
-    if state.kind == Library::All {
+    if state.kind == Library::All || state.kind == Library::Songs {
         // One width for every kind, so the names line up: the file, or the sign of its kind.
+        // A song is what is behind its words, or black.
         let w = m.px(LIST_PICTURE_W);
         let h = rect.height() - 2.0 * m.space(space::XS);
         let at = Rect::from_min_size(Pos2::new(left, rect.center().y - h * 0.5), Vec2::new(w, h));
@@ -1620,6 +1630,8 @@ fn paint_row(
                 swatch,
                 m,
             );
+        } else if kind == Library::Songs {
+            wall::paint_behind(ui, at, row);
         } else {
             let icon = Rect::from_center_size(at.center(), Vec2::splat(m.px(size::ICON)));
             paint_icon(ui, icon, wall::sign(row), m, theme.text.soft);
@@ -1634,28 +1646,6 @@ fn paint_row(
         left = thumb.right() + pad;
     }
     let mut right = rect.right() - pad;
-    if kind == Library::Songs {
-        // Reserve the mark on every song row so the title does not move.
-        let mark = m.px(size::ICON);
-        let mark_rect = Rect::from_center_size(
-            Pos2::new(right - mark * 0.5, rect.center().y),
-            Vec2::splat(mark),
-        );
-        if row.in_run {
-            let theme = ui.theme();
-            paint_icon(ui, mark_rect, Icon::ListChecks, m, theme.accent.base);
-            let tip = tr.t("lib-in-run");
-            let hover = ui.interact(
-                mark_rect,
-                ui.scope_id().with(("library-in-run", index)),
-                Sense::hover(),
-            );
-            hover.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, tip.clone()));
-            let _ = hover.tooltip(tip);
-            shown.push((Control::InRun(index), mark_rect));
-        }
-        right = (mark_rect.left() - m.space(space::XS)).max(left);
-    }
     if kind == Library::Announcements {
         let label = tr.t("an-on-air-pill");
         let font = m.font(TextRole::Small);
@@ -1730,7 +1720,30 @@ fn paint_row(
         Pos2::new(words.left(), title_box.bottom() + m.space(space::XS)),
         Vec2::new(words.width(), m.px(TextRole::Small.size())),
     );
-    if let Some(found) = row.found {
+    if kind == Library::Songs && row.found.is_none() {
+        // Where it already is, or who wrote it and how it starts.
+        let small = m.font(TextRole::Small);
+        let (line, ink) = if row.in_run {
+            (tr.t("lib-in-run"), theme.accent.base)
+        } else {
+            let words = if row.slide == row.title {
+                String::new()
+            } else {
+                row.slide.replace('\n', " / ")
+            };
+            let line = [row.detail, words.as_str()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            (line, theme.text.soft)
+        };
+        let line = patmos_kit::ellipsize(ui, &line, small.clone(), words.width());
+        patmos_kit::paint_text(ui, sub, &line, small, ink, Align2::LEFT_CENTER);
+        if row.in_run {
+            shown.push((Control::InRun(index), sub));
+        }
+    } else if let Some(found) = row.found {
         let mut job = egui::text::LayoutJob::default();
         let mut at = 0;
         let quiet = egui::TextFormat::simple(m.font(TextRole::Small), theme.text.soft);
@@ -2490,7 +2503,6 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: true,
-                fundos_expanded: false,
             },
         )
         .editor

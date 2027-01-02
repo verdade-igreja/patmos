@@ -134,7 +134,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         open: scene.open,
         busy: Busy::None,
         page: false,
-        fundos_expanded: false,
     };
     let (right, fundos) = column_and_strip_rects(window, visibility, centre);
 

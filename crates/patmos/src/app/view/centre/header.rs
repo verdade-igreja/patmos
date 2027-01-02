@@ -560,7 +560,6 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: false,
-                fundos_expanded: false,
             },
         );
         (laid.header, metrics)
@@ -940,7 +939,6 @@ mod tests {
                 open: OpenItem::Nothing,
                 busy: Busy::None,
                 page: false,
-                fundos_expanded: false,
             },
         );
         let pos = slots(laid.header, metrics).mode.center();
@@ -972,7 +970,6 @@ mod tests {
                             open: OpenItem::Nothing,
                             busy: Busy::None,
                             page: false,
-                            fundos_expanded: false,
                         },
                         &tr,
                         &input,
@@ -1038,7 +1035,6 @@ mod tests {
             open: OpenItem::Song,
             busy: Busy::None,
             page: false,
-            fundos_expanded: false,
         }
     }
 
@@ -1215,7 +1211,6 @@ mod tests {
                         open: OpenItem::Nothing,
                         busy: Busy::None,
                         page: false,
-                        fundos_expanded: false,
                     },
                     &tr,
                     &input,
@@ -1393,7 +1388,6 @@ mod tests {
             notice_warning: false,
             notice_count: None,
             add_in: None,
-            fundo_side: None,
             programa: Default::default(),
             progress: None,
             notice_action: None,
@@ -1462,7 +1456,6 @@ mod tests {
                 rows: 1,
                 search: "",
                 colour_on: false,
-                expanded: false,
             },
             bg_preview: None,
             start: None,

@@ -129,7 +129,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             open: OpenItem::Deck,
             busy: Busy::None,
             page: false,
-            fundos_expanded: false,
         };
         centre_item_menu(ui.ctx(), state == "run-order");
         draw_card_menu(ui.ctx(), (state == "one-image").then_some(2));

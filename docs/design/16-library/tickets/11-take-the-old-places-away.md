@@ -20,3 +20,26 @@ Design: ../notes.md
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+2027-01-01 (Claude): the expanded Fundos panel is gone. Its expand button opens the library on
+what can be a background (no tab lit: images, videos and fundos animados together), and "Novo
+fundo" opens the editor the way "Criar ▸ Fundo animado" does. Typing "músicas" in Ctrl/Cmd+K finds
+"Letras". Compared on a virtual screen at 1920×1080; the small windows have no new view.
+
+What the old page and the expanded panel did, and where it is now:
+
+| Before | Now |
+| --- | --- |
+| Pick a look for behind the words | click it in the strip, or the library ▸ "Fundos animados" |
+| See which one is live | the amber edge in the strip; Programa |
+| Turn it off | F4, or "Tirar fundo" in the tile's menu |
+| Filter by colour | "Cor" and the search of the strip |
+| Favourites, "Só favoritos" | "Favoritar" in the tile's menu; "Só favoritos" in the library's order menu |
+| A new one | "Novo fundo" in the strip; "Criar" in the library |
+| Quick colours, preview, "Todos os ajustes…" | the item's pane and its "Editar" page |
+| "Usar agora" | "Pôr no ar" and "Usar como fundo do roteiro" in the pane |
+| Edit, delete | the tile's menu; the pane |
+| Export a video | "Vídeo" in the pane; "Exportar vídeo…" in the tile's menu |
+
+Left: the Configurações page's own code, now [12](12-remove-the-settings-page.md); the volunteer
+test of 15-ux/38, which needs a person; the owner has not seen the lists above.

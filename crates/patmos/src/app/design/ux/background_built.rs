@@ -80,7 +80,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             open: OpenItem::Song,
             busy: Busy::None,
             page: false,
-            fundos_expanded: false,
         };
         centre_item_menu(ui.ctx(), state == "song-menu");
         if state == "tile-menu" {

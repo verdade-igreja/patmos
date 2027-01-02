@@ -527,8 +527,6 @@ pub struct PatmosApp {
     bg_lists: backgrounds_panel::BackgroundLists,
     /// The Fundos search. Memory only: a restart starts empty. Stays when the tab or playlist changes.
     bg_search: String,
-    /// Fundos fills the middle column. Memory only: a restart starts docked.
-    bg_expanded: bool,
     /// Where the operator put Programa.
     programa: view::Programa,
     /// The player opened by "Pré-visualizar" on a background video.
@@ -978,7 +976,6 @@ impl PatmosApp {
             background_override,
             bg_lists: backgrounds_panel::BackgroundLists::default(),
             bg_search: String::new(),
-            bg_expanded: false,
             programa,
             bg_preview: None,
             find_any: find_any::FindAny::default(),
@@ -1342,10 +1339,6 @@ impl PatmosApp {
         position: Option<Position>,
     ) {
         self.settle_middle_column();
-        // Opening a page, a topic or a recording closes expanded; leaving them does not restore it.
-        if self.page.is_some() || self.recording.is_some() || self.floating.topic().is_some() {
-            self.bg_expanded = false;
-        }
         self.ui.follow_height(ui.max_rect().height());
         let mut visibility = self.ui.state.visibility;
         visibility.preview = self.preview_mode;
@@ -1358,10 +1351,6 @@ impl PatmosApp {
                 view::Busy::None
             },
             page: self.page.is_some(),
-            fundos_expanded: self.bg_expanded
-                && self.page.is_none()
-                && self.recording.is_none()
-                && self.floating.topic().is_none(),
         };
         self.sync_frozen_mark();
         let (title, place) = match &self.frozen_mark {
@@ -1505,7 +1494,6 @@ impl PatmosApp {
             .as_ref()
             .map(viewer::ViewerData::cards)
             .unwrap_or_default();
-        let fundo_side = self.bg_expanded.then(|| self.plugins_page(ui.ctx()));
         let library_rows = library_data.as_ref().map(|data| self.library_rows(data));
         let add_in = self.open_is_outside().then(|| {
             let section = self
@@ -1566,7 +1554,6 @@ impl PatmosApp {
             notice_warning: notice_warning || self.notice.is_problem(),
             notice_count: notice_count.as_deref(),
             add_in: add_in.as_deref(),
-            fundo_side: fundo_side.as_ref(),
             programa: self.programa,
             notice_action: notice_action.as_deref(),
             progress: progress
@@ -1671,7 +1658,6 @@ impl PatmosApp {
             }
         }
         self.apply_background_intents(painted.backgrounds, &mut actions, ui.ctx());
-        self.apply_settings(ui.ctx(), painted.fundo_side);
         self.apply_find_any(painted.find_any, ui.ctx());
         for intent in painted.bg_preview {
             match intent {
@@ -2880,7 +2866,7 @@ impl PatmosApp {
             }
             return true;
         }
-        if !(sheet || page || self.bg_expanded) {
+        if !(sheet || page) {
             // Several rows chosen in the run order go back to the open one.
             let several = !self.run_locked && self.run_pick.ids.len() > 1;
             if several && escape(ui) {
@@ -2931,21 +2917,16 @@ impl PatmosApp {
 
     /// Something is over the open item: a sheet, a page or the expanded Fundos strip.
     fn centre_covered(&self) -> bool {
-        self.floating.floats()
-            || self.page.is_some()
-            || self.floating.topic().is_some()
-            || self.bg_expanded
+        self.floating.floats() || self.page.is_some() || self.floating.topic().is_some()
     }
 
-    /// Leaves the sheet, else the page, else the expanded Fundos strip.
+    /// Leaves the sheet, else the page, nothing else.
     fn leave_top(&mut self) {
         if self.floating.floats() {
             self.floating.close_top();
         } else if self.page.is_some() || self.floating.topic().is_some() {
             self.library_panel.searching = false;
             self.leave_page();
-        } else {
-            self.bg_expanded = false;
         }
     }
 
@@ -2986,7 +2967,6 @@ impl PatmosApp {
         self.floating.close_topic();
         self.floating.close_sheet();
         self.page = Some(page);
-        self.bg_expanded = false;
     }
 
     /// One page holds the middle column. Opening a page closes the topic, so a page and a topic
@@ -3015,7 +2995,6 @@ impl PatmosApp {
         if self.page.is_some() && !self.page_guard_close() {
             self.close_page();
         }
-        self.bg_expanded = false;
     }
 
     fn toggle_shortcuts(&mut self) {

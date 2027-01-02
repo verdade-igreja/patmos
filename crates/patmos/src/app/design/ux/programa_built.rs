@@ -90,7 +90,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             },
             busy: Busy::None,
             page: false,
-            fundos_expanded: false,
         };
         let out = frame(ui, visibility, centre, &tr, &input);
         let mut picture = out.live_picture;

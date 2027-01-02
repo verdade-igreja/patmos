@@ -74,6 +74,8 @@ pub(in crate::app) struct LibraryPanel {
     pub(in crate::app) awaiting_look: Option<Vec<u64>>,
     /// "Tudo" shows only the fundos animados: the tab of that name.
     looks_only: bool,
+    /// "Tudo" shows only what can go behind the words: where Fundos' expand button leads.
+    backgrounds_only: bool,
     /// The fundo animado moving in the panel, and since when.
     playing: Option<(u64, Instant)>,
     /// The fundo animado each made file came from.
@@ -170,6 +172,7 @@ struct RowData {
 enum Kept {
     Collection(PlaylistId),
     Colour(Colour),
+    Favourites,
 }
 
 /// The bit of `library_list` that says this kind is a list.
@@ -667,7 +670,10 @@ impl PatmosApp {
             total,
             collection,
             // On "Tudo" the filter says which of its two tabs is up.
-            filter: if kind == RunLibrary::All {
+            filter: if kind == RunLibrary::All && panel.backgrounds_only {
+                // No tab is lit.
+                2
+            } else if kind == RunLibrary::All {
                 usize::from(panel.looks_only)
             } else {
                 filter
@@ -682,6 +688,7 @@ impl PatmosApp {
                     .position(|list| list.id == id)
                     .map(view::LibraryOnly::Collection),
                 Kept::Colour(colour) => Some(view::LibraryOnly::Colour(colour)),
+                Kept::Favourites => Some(view::LibraryOnly::Favourites),
             }),
             naming,
             search: self.search.clone(),
@@ -715,8 +722,15 @@ impl PatmosApp {
         self.search.clear();
         self.library_panel.filter = 0;
         self.library_panel.looks_only = false;
+        self.library_panel.backgrounds_only = false;
         self.library_panel.collection = None;
         self.library_panel.naming = None;
+    }
+
+    /// The library on images, videos and fundos animados: what "expand" on Fundos leads to.
+    pub(in crate::app) fn open_library_backgrounds(&mut self) {
+        self.open_library_on(RunLibrary::All);
+        self.library_panel.backgrounds_only = true;
     }
 
     /// Scrolls the open list to the row `key`.
@@ -827,6 +841,7 @@ impl PatmosApp {
                         // "Tudo" has every kind.
                         self.floating.open_topic(Topic::Library);
                         self.library_panel.looks_only = false;
+                        self.library_panel.backgrounds_only = false;
                         self.show_brought(vec![pick]);
                     }
                 }
@@ -841,6 +856,7 @@ impl PatmosApp {
                             .get(at)
                             .map(|list| Kept::Collection(list.id)),
                         view::LibraryOnly::Colour(colour) => Some(Kept::Colour(colour)),
+                        view::LibraryOnly::Favourites => Some(Kept::Favourites),
                     });
                     panel.picked.clear();
                 }
@@ -854,6 +870,7 @@ impl PatmosApp {
                 Intent::Filter(filter) => {
                     if library_topic(self.floating.topic()) == Some(RunLibrary::All) {
                         self.library_panel.looks_only = filter == 1;
+                        self.library_panel.backgrounds_only = false;
                     } else {
                         self.library_panel.filter = filter.min(2);
                     }
@@ -1118,6 +1135,13 @@ impl PatmosApp {
     fn listed(&mut self, kind: RunLibrary) -> Rc<[Listed]> {
         if kind == RunLibrary::All {
             let wall = self.wall_list();
+            if self.library_panel.backgrounds_only {
+                return wall
+                    .iter()
+                    .filter(|row| matches!(row.kind, RunLibrary::Media | RunLibrary::Looks))
+                    .copied()
+                    .collect();
+            }
             if self.library_panel.looks_only {
                 return wall
                     .iter()
@@ -1226,6 +1250,7 @@ impl PatmosApp {
             search: self.search.clone(),
             filter: match self.library_panel.only {
                 Some(Kept::Colour(colour)) => colour as usize + 1,
+                Some(Kept::Favourites) => usize::MAX,
                 _ => 0,
             },
             collection: match self.library_panel.only {
@@ -1247,7 +1272,7 @@ impl PatmosApp {
                     .backdrop
                     .kept_tiles()
                     .iter()
-                    .map(|tile| 1 + tile.stored_name.len())
+                    .map(|tile| 1 + tile.stored_name.len() + 1000 * usize::from(tile.favorite))
                     .sum::<usize>(),
         };
         if let Some((made, rows)) = &self.library_panel.listed[4]
@@ -1309,6 +1334,15 @@ impl PatmosApp {
             },
             ..Query::default()
         };
+        // A fundo animado is the only thing with a star.
+        let favourites: Option<Vec<i64>> = (only == Some(Kept::Favourites)).then(|| {
+            self.backdrop
+                .kept_tiles()
+                .iter()
+                .filter(|tile| tile.favorite)
+                .filter_map(|tile| i64::try_from(tile.id).ok())
+                .collect()
+        });
         find(&entries, &query, &found_songs)
             .into_iter()
             .filter_map(|found| {
@@ -1332,6 +1366,11 @@ impl PatmosApp {
                     }
                     Kind::Look => (RunLibrary::Looks, entry.key, 0),
                 };
+                if let Some(favourites) = &favourites
+                    && !(kind == RunLibrary::Looks && favourites.contains(&key))
+                {
+                    return None;
+                }
                 Some(Listed {
                     kind,
                     key,
@@ -2590,6 +2629,54 @@ mod tests {
                 assert!(!favorite(&app));
             }
         }
+    }
+
+    #[test]
+    fn expand_on_fundos_opens_the_library_on_what_can_be_a_background() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        lock_library(&app.library).add_announcement("Ceia").unwrap();
+        app.reload_announcements();
+        let look = app.backdrop.all_tiles().first().map(|tile| tile.id);
+        app.backdrop.toggle_favorite(look.expect("a look"));
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::ToggleExpand],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.floating.topic(), Some(Topic::Library));
+        let listed = app.listed(RunLibrary::All);
+        assert!(!listed.is_empty(), "the kept fundos are there");
+        assert!(
+            listed
+                .iter()
+                .all(|row| matches!(row.kind, RunLibrary::Media | RunLibrary::Looks))
+        );
+        // The "Tudo" tab gives everything back.
+        app.apply_library_intents(vec![view::LibraryIntent::Filter(0)], None, &ctx);
+        assert!(app.listed(RunLibrary::All).len() > listed.len());
+    }
+
+    #[test]
+    fn only_favourites_keeps_the_fundos_with_a_star() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        app.floating.open_topic(Topic::Library);
+        let tile = app.backdrop.all_tiles().into_iter().next().expect("a look");
+        if !tile.favorite {
+            app.backdrop.toggle_favorite(tile.id);
+        }
+        let only = Some(view::LibraryOnly::Favourites);
+        app.apply_library_intents(vec![view::LibraryIntent::Only(only)], None, &ctx);
+        let stars = app
+            .backdrop
+            .all_tiles()
+            .iter()
+            .filter(|t| t.favorite)
+            .count();
+        let listed = app.listed(RunLibrary::All);
+        assert_eq!(listed.len(), stars);
+        assert!(listed.iter().all(|row| row.kind == RunLibrary::Looks));
     }
 
     #[test]

@@ -148,7 +148,6 @@ pub(super) fn paint(
         notice_warning: base.notice_warning,
         notice_count: None,
         add_in: None,
-        fundo_side: None,
         programa: Default::default(),
         progress: base.progress,
         notice_action: base.notice_action,
@@ -184,7 +183,6 @@ pub(super) fn paint(
         open: OpenItem::Song,
         busy,
         page: input.page.is_some(),
-        fundos_expanded: false,
     };
     let _ = view::frame(ui, WINDOW, centre, tr, &input);
 }

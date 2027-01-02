@@ -26,7 +26,6 @@ pub(in crate::app::design) const SCREEN: Screen = Screen {
         "more",
         "own",
         "choosing",
-        "expanded",
     ],
     frames: FRAMES,
     draw,
@@ -54,10 +53,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 .load_texture(tile.pt, image, egui::TextureOptions::LINEAR)
         })
         .collect();
-    let side = super::super::plugins_built::fundo(&tr, "fundo-changed");
     with_fixture(&tr, true, |input| {
         let mut input = input;
-        input.fundo_side = (state == "expanded").then_some(&side);
         let (mut tiles, mut looks, mut order) = (Vec::new(), Vec::new(), Vec::new());
         for (key, (tile, texture)) in (1..).zip(shown.iter().zip(&textures)) {
             let name = say(lang, tile.pt, tile.en);
@@ -103,7 +100,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         if state == "typed" {
             backgrounds.search = say(lang, "azu", "blu");
         }
-        backgrounds.expanded = state == "expanded";
         backgrounds.scope = BackgroundScope {
             song,
             goes: match state {
@@ -131,7 +127,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             open: OpenItem::Song,
             busy: Busy::None,
             page: false,
-            fundos_expanded: state == "expanded",
         };
         for (menu, open) in [("fundos-sort-menu", "sort"), ("fundos-more-menu", "more")] {
             let id = egui::Id::unique(menu);

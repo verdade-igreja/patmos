@@ -1169,7 +1169,6 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: false,
-                fundos_expanded: false,
             },
         );
         let mut out = None;
@@ -1700,7 +1699,6 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: false,
-                fundos_expanded: false,
             },
         );
         let pos = Pos2::new(laid.slides.left() + 30.0, laid.slides.top() + 30.0);
@@ -1797,7 +1795,6 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: false,
-                fundos_expanded: false,
             },
         );
         let mut out = None;

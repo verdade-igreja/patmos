@@ -81,7 +81,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             open: OpenItem::Song,
             busy: Busy::None,
             page: false,
-            fundos_expanded: false,
         };
         let _ = frame(ui, visibility, centre, &tr, &input);
     });

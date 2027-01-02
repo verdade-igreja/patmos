@@ -510,7 +510,6 @@ pub(super) fn draw_with(
         notice_warning: false,
         notice_count: None,
         add_in: None,
-        fundo_side: None,
         programa: Default::default(),
         progress: None,
         notice_action: None,
@@ -579,7 +578,6 @@ pub(super) fn draw_with(
             rows: 1,
             search: "",
             colour_on: false,
-            expanded: false,
         },
         bg_preview: None,
         start: None,
@@ -598,7 +596,6 @@ pub(super) fn draw_with(
         open,
         busy: Busy::None,
         page: false,
-        fundos_expanded: false,
     };
     let out = frame(ui, visibility, centre, &tr, &input);
     Pictures {

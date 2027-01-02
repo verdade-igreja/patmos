@@ -37,7 +37,6 @@ const BUILT_STATES: &[&str] = &[
     "docked-1",
     "docked-2",
     "docked-4",
-    "expanded",
     "search",
     "search-empty",
     "animados",
@@ -185,12 +184,10 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
         .collect();
     let cruz_name = if en { IMAGES[1].1 } else { IMAGES[1].0 };
     let cruz = tr.t_args("monitor-background", &[("name", cruz_name.to_owned())]);
-    let expanded = state == "expanded";
     let centre = Centre {
         open: OpenItem::Song,
         busy: Busy::None,
         page: false,
-        fundos_expanded: expanded,
     };
     let window = window_of(state);
     if state == "animados" || state == "gerados" || state == "look-preview" {
@@ -266,7 +263,6 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
                 rows: rows_of(state),
                 search: query,
                 colour_on: false,
-                expanded: false,
                 ..base.backgrounds
             },
             bg_preview: (state == "look-preview").then(|| {
@@ -301,7 +297,6 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
             rows: rows_of(state),
             search: query,
             colour_on: false,
-            expanded,
             ..base.backgrounds
         },
         ..base
@@ -489,7 +484,6 @@ fn paint_window(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: 
         open: OpenItem::Song,
         busy: Busy::None,
         page: false,
-        fundos_expanded: false,
     };
     if state == "animados" || state == "gerados" {
         let name = if state == "gerados" {

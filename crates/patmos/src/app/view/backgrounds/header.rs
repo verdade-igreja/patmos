@@ -13,9 +13,6 @@ const WIDE: f32 = 1300.0;
 const NARROW: f32 = 1028.0;
 /// Below this the heading goes.
 const LABEL_FROM: f32 = 780.0;
-/// The expanded panel, on two lines, shortens its filters below this.
-const EXPANDED_ROOMY: f32 = 900.0;
-
 /// "Fundos" / "Backgrounds".
 const LABEL_W: f32 = 104.0;
 const SEARCH_W: f32 = 296.0;
@@ -108,7 +105,7 @@ impl Line {
     }
 }
 
-pub(super) fn plan(strip: Rect, metrics: Metrics, expanded: bool) -> Plan {
+pub(super) fn plan(strip: Rect, metrics: Metrics) -> Plan {
     let inner = strip.shrink(metrics.space(patmos_kit::space::MD));
     let gap = patmos_kit::space::SM;
     let icon = patmos_kit::size::CONTROL_SM;
@@ -122,37 +119,8 @@ pub(super) fn plan(strip: Rect, metrics: Metrics, expanded: bool) -> Plan {
     let width = strip.width() / metrics.scale;
     let mut line = line_of(inner.top());
     let fold = line.left(icon);
-    let label = (expanded || width >= LABEL_FROM).then(|| line.left(LABEL_W));
+    let label = (width >= LABEL_FROM).then(|| line.left(LABEL_W));
     let expand = line.right(icon);
-    if expanded {
-        let new = line.right(NEW_W);
-        let goes = (line.room() >= GOES_MIN).then(|| line.left(line.room().min(GOES_MAX)));
-        let cover = new;
-        let mut second = line_of(inner.top() + metrics.px(patmos_kit::size::CONTROL + gap));
-        let roomy = width >= EXPANDED_ROOMY;
-        let (filter, playlist) = if roomy {
-            (FILTER_W, PLAYLIST_W)
-        } else {
-            (FILTER_TIGHT, PLAYLIST_TIGHT)
-        };
-        let others = filter * 3.0 + playlist + COLOUR_W + SORT_W + gap * 6.0;
-        let search = second.left((second.room() - others).min(SEARCH_W));
-        return Plan {
-            fold,
-            label,
-            search,
-            filters: std::array::from_fn(|_| second.left(filter)),
-            playlist: second.left(playlist),
-            colour: Some(second.left(COLOUR_W)),
-            sort: Some(second.left(SORT_W)),
-            goes,
-            new,
-            rows: None,
-            more: None,
-            expand,
-            cover,
-        };
-    }
     let wide = width >= WIDE;
     let rows = wide.then(|| line.right(ROWS_W));
     let more = (!wide).then(|| line.right(icon));
@@ -208,7 +176,7 @@ pub(super) fn header(
     folded: bool,
     out: &mut Out,
 ) {
-    let plan = plan(rect, metrics, state.expanded);
+    let plan = plan(rect, metrics);
     let heading = tr.t("bg-heading");
     // Down while the row is open, right while the strip is only the header.
     let caret = if folded {
@@ -446,11 +414,7 @@ fn expand_button(
     state: &State<'_>,
     out: &mut Out,
 ) {
-    let (icon, tip, salt) = if state.expanded {
-        (Icon::ArrowsIn, tr.t("bg-collapse"), "fundos-collapse")
-    } else {
-        (Icon::ArrowsOut, tr.t("bg-expand"), "fundos-expand")
-    };
+    let (icon, tip, salt) = (Icon::ArrowsOut, tr.t("bg-expand"), "fundos-expand");
     let mut slot = at(ui, rect, salt);
     let button = IconButton::new(icon, &tip)
         .variant(Variant::Ghost)

@@ -135,8 +135,6 @@ pub(crate) struct State<'a> {
     pub search: &'a str,
     /// A colour is chosen from the header button. The rectangle stays the same either way.
     pub colour_on: bool,
-    /// The panel fills the middle column. The rows button is not drawn; its slot stays.
-    pub expanded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,7 +233,7 @@ pub(crate) enum Control {
     SortChoice(Sort),
     /// "⋯": what a narrow header has no room for.
     More,
-    /// "1 linha ▾" and its menu. Not drawn while expanded.
+    /// "1 linha ▾" and its menu.
     Rows,
     /// Expand or collapse the panel.
     Expand,
@@ -364,21 +362,16 @@ struct StripParts {
     tile: Vec2,
 }
 
-fn header_block(metrics: Metrics, expanded: bool) -> f32 {
-    let line = metrics.px(patmos_kit::size::CONTROL);
-    if expanded {
-        line * 2.0 + metrics.space(patmos_kit::space::SM)
-    } else {
-        line
-    }
+fn header_block(metrics: Metrics) -> f32 {
+    metrics.px(patmos_kit::size::CONTROL)
 }
 
 /// The grid, arrows and bar under the header. `None` when the strip is folded.
-fn strip_parts(strip: Rect, metrics: Metrics, expanded: bool) -> Option<StripParts> {
+fn strip_parts(strip: Rect, metrics: Metrics) -> Option<StripParts> {
     let pad = metrics.space(patmos_kit::space::MD);
     let gap = metrics.space(patmos_kit::space::SM);
     let inner = strip.shrink(pad);
-    let header = header_block(metrics, expanded);
+    let header = header_block(metrics);
     if inner.height() <= header + gap + 1.0 {
         return None;
     }
@@ -498,13 +491,9 @@ fn place_at(state: &State<'_>, index: usize) -> Place {
 }
 
 /// Shown rows: the saved choice, capped by what the strip rectangle holds.
-/// Expanded, every row that fits is shown.
 fn shown_rows(parts: &StripParts, state: &State<'_>) -> usize {
     let stride = (parts.tile.y + parts.gap).max(1.0);
     let held = (((parts.tiles.height() + parts.gap) / stride).floor() as usize).max(1);
-    if state.expanded {
-        return held;
-    }
     let asked = state.rows.clamp(1, 4) as usize;
     asked.min(held)
 }
@@ -559,7 +548,7 @@ pub(super) fn show(
         rect.top() + 0.5,
         Stroke::new(1.0, theme.border.subtle),
     );
-    let parts = strip_parts(rect, metrics, state.expanded);
+    let parts = strip_parts(rect, metrics);
     if parts.is_none() {
         folded_bar(ui, rect, tr, state, &mut out);
     }
@@ -1490,22 +1479,6 @@ mod tests {
         }
     }
 
-    fn expanded_rect(w: f32, h: f32) -> Rect {
-        let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
-        super::super::shell::regions(
-            window,
-            open_visibility(),
-            super::super::window_metrics(window.size(), super::super::SizeChoice::Auto),
-            super::super::shell::Centre {
-                open: super::super::shell::OpenItem::Song,
-                busy: super::super::shell::Busy::None,
-                page: false,
-                fundos_expanded: true,
-            },
-        )
-        .fundos
-    }
-
     fn strip_rect(w: f32, h: f32) -> Rect {
         strip_rect_rows(w, h, 1)
     }
@@ -1522,7 +1495,6 @@ mod tests {
                 open: super::super::shell::OpenItem::Song,
                 busy: super::super::shell::Busy::None,
                 page: false,
-                fundos_expanded: false,
             },
         )
         .fundos
@@ -1690,7 +1662,6 @@ mod tests {
             rows: 1,
             search: "",
             colour_on: false,
-            expanded: false,
         })
     }
 
@@ -1704,11 +1675,11 @@ mod tests {
 
     #[test]
     fn no_two_controls_of_the_header_overlap_at_any_width() {
-        for expanded in [false, true] {
+        {
             let mut width = 700.0;
             while width <= 1700.0 {
                 let strip = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 202.0));
-                let plan = header::plan(strip, Metrics::new(1.0), expanded);
+                let plan = header::plan(strip, Metrics::new(1.0));
                 let mut all = vec![plan.fold, plan.search, plan.playlist, plan.new, plan.expand];
                 all.extend(plan.filters);
                 let maybe = [
@@ -1721,19 +1692,16 @@ mod tests {
                 ];
                 all.extend(maybe.into_iter().flatten());
                 for (index, rect) in all.iter().enumerate() {
-                    assert!(
-                        rect.width() > 23.9,
-                        "{width} {expanded}: {rect:?} in {plan:?}"
-                    );
-                    assert!(strip.contains_rect(*rect), "{width} {expanded}: {rect:?}");
+                    assert!(rect.width() > 23.9, "{width}: {rect:?} in {plan:?}");
+                    assert!(strip.contains_rect(*rect), "{width}: {rect:?}");
                     for other in &all[index + 1..] {
                         assert!(
                             !rect.shrink(0.1).intersects(*other),
-                            "{width} {expanded}: {rect:?} over {other:?}"
+                            "{width}: {rect:?} over {other:?}"
                         );
                     }
                 }
-                assert!(plan.search.width() > 95.0, "{width} {expanded}");
+                assert!(plan.search.width() > 95.0, "{width}");
                 assert!(plan.goes.is_some() || plan.cover.width() > 131.0, "{width}");
                 width += 4.0;
             }
@@ -1744,7 +1712,7 @@ mod tests {
     fn the_search_is_twice_as_wide_as_it_was_and_the_wide_header_folds_nothing() {
         let plan = |width: f32| {
             let strip = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 202.0));
-            header::plan(strip, Metrics::new(1.0), false)
+            header::plan(strip, Metrics::new(1.0))
         };
         let wide = plan(1600.0);
         assert_eq!(wide.search.width(), 296.0);
@@ -1851,7 +1819,7 @@ mod tests {
         let metrics = Metrics::new(1.0);
         for width in [1600.0, 1028.0, 800.0] {
             let strip = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 202.0));
-            let plan = header::plan(strip, metrics, false);
+            let plan = header::plan(strip, metrics);
             for language in ["pt-BR", "en"] {
                 let tr = Tr::new(language);
                 fresh()
@@ -1959,17 +1927,12 @@ mod tests {
             Vec2::new(1280.0, 680.0),
             Vec2::new(960.0, 510.0),
         ] {
-            for expanded in [false, true] {
-                let rect = if expanded {
-                    expanded_rect(screen.x, screen.y)
-                } else {
-                    strip_rect(screen.x, screen.y)
-                };
+            {
+                let rect = strip_rect(screen.x, screen.y);
                 with_state(Some(Filter::Images), &images, Some(10), |state| {
                     let tr = Tr::new("pt-BR");
                     let draw = |goes: Goes| {
                         let mut state = *state;
-                        state.expanded = expanded;
                         state.scope = Scope {
                             song: Some("Uma canção de nome muito comprido mesmo"),
                             goes,
@@ -2437,7 +2400,6 @@ mod tests {
                     rows: 1,
                     search: "",
                     colour_on: false,
-                    expanded: false,
                 },
                 10,
             )
@@ -2471,7 +2433,7 @@ mod tests {
                     },
                     |ui| {
                         let rect = strip_rect(screen.x, screen.y);
-                        let parts = strip_parts(rect, metrics, false).expect("a grid");
+                        let parts = strip_parts(rect, metrics).expect("a grid");
                         let font = metrics.font(TextRole::Small);
                         let shown = patmos_kit::ellipsize(ui, &full, font.clone(), parts.tile.x);
                         let width = ui
@@ -2633,7 +2595,6 @@ mod tests {
             rows: 1,
             search: "",
             colour_on: false,
-            expanded: false,
         })
     }
 
@@ -3135,7 +3096,6 @@ mod tests {
             rows: 1,
             search: "",
             colour_on: false,
-            expanded: false,
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -3194,7 +3154,6 @@ mod tests {
                 rows,
                 search: "",
                 colour_on: false,
-                expanded: false,
             };
             let ctx = fresh();
             let tr = Tr::new("pt-BR");
@@ -3233,7 +3192,6 @@ mod tests {
             rows: 2,
             search: "",
             colour_on: false,
-            expanded: false,
         };
         let rect = strip_rect_rows(screen.x, screen.y, 2);
         for language in ["pt-BR", "en"] {
@@ -3292,7 +3250,6 @@ mod tests {
             rows: 2,
             search: "",
             colour_on: false,
-            expanded: false,
         };
         let rect = strip_rect_rows(screen.x, screen.y, 2);
         let tr = Tr::new("pt-BR");
@@ -3352,7 +3309,6 @@ mod tests {
             rows: 2,
             search: "",
             colour_on: false,
-            expanded: false,
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -3436,7 +3392,6 @@ mod tests {
             rows: 2,
             search: "",
             colour_on: false,
-            expanded: false,
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -3623,7 +3578,6 @@ mod tests {
             rows: 1,
             search: "",
             colour_on: false,
-            expanded: false,
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -3745,194 +3699,5 @@ mod tests {
             leave("esc");
             leave("tile");
         });
-    }
-
-    #[test]
-    fn the_expanded_header_fits_at_1280_and_960_in_both_languages() {
-        let images = tiles(16, false);
-        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
-            let rect = expanded_rect(screen.x, screen.y);
-            for language in ["pt-BR", "en"] {
-                let playlists = vec!["Fundos".to_owned(), "Domingo".to_owned()];
-                let state = State {
-                    playlists: &playlists,
-                    playlist: 0,
-                    sort: Sort::Name,
-                    filter: Some(Filter::Images),
-                    tiles: &images,
-                    chosen: None,
-                    scope: Scope::default(),
-                    hidden: false,
-                    selected: &[],
-                    enabled: true,
-                    encaixe: None,
-                    looks: &[],
-                    order: &[],
-                    rows: 1,
-                    search: "",
-                    colour_on: false,
-                    expanded: true,
-                };
-                let ctx = fresh();
-                let tr = Tr::new(language);
-                let out = settle(&ctx, &tr, &state, rect, screen);
-                for (control, found) in &out.controls {
-                    if matches!(control, Control::Rows | Control::RowsChoice(_)) {
-                        panic!("{language} {screen:?}: rows is drawn while expanded");
-                    }
-                    assert!(
-                        rect.contains_rect(found.shrink(0.5)),
-                        "{language} {screen:?} {control:?} {found:?} not in {rect:?}"
-                    );
-                }
-                let fold = control(&out, Control::Fold);
-                let search = control(&out, Control::Search);
-                let expand = control(&out, Control::Expand);
-                assert!(
-                    search.top() >= fold.bottom() - 0.5,
-                    "{language} {screen:?}: search is on the second line"
-                );
-                assert!(
-                    expand.bottom() <= search.top() + 0.5,
-                    "{language} {screen:?}: expand stays on the first line"
-                );
-                assert!(
-                    visible_tiles(&out).len() > 5,
-                    "{language} {screen:?}: {:?}",
-                    visible_tiles(&out)
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn expanding_and_collapsing_keeps_the_first_visible_tile_in_view() {
-        let images = tiles(24, false);
-        let playlists = vec!["Fundos".to_owned()];
-        let mut state = State {
-            playlists: &playlists,
-            playlist: 0,
-            sort: Sort::Name,
-            filter: Some(Filter::Images),
-            tiles: &images,
-            chosen: None,
-            scope: Scope::default(),
-            hidden: false,
-            selected: &[],
-            enabled: true,
-            encaixe: None,
-            looks: &[],
-            order: &[],
-            rows: 1,
-            search: "",
-            colour_on: false,
-            expanded: false,
-        };
-        let ctx = fresh();
-        let tr = Tr::new("pt-BR");
-        let screen = Vec2::new(1280.0, 680.0);
-        let docked = strip_rect(screen.x, screen.y);
-        let _ = click_on(&ctx, &tr, &state, docked, screen, Control::ArrowDown);
-        let before = settle(&ctx, &tr, &state, docked, screen);
-        let first = visible_tiles(&before)[0];
-        assert_eq!(first, 5);
-
-        state.expanded = true;
-        let expanded = expanded_rect(screen.x, screen.y);
-        let open = settle(&ctx, &tr, &state, expanded, screen);
-        assert!(
-            visible_tiles(&open).contains(&first),
-            "{:?}",
-            visible_tiles(&open)
-        );
-
-        state.expanded = false;
-        let back = settle(&ctx, &tr, &state, docked, screen);
-        assert!(
-            visible_tiles(&back).contains(&first),
-            "{:?}",
-            visible_tiles(&back)
-        );
-    }
-
-    #[test]
-    fn escape_in_the_expanded_search_leaves_the_field() {
-        let images = tiles(4, false);
-        let playlists = vec!["Fundos".to_owned()];
-        let state = State {
-            playlists: &playlists,
-            playlist: 0,
-            sort: Sort::Name,
-            filter: Some(Filter::Images),
-            tiles: &images,
-            chosen: None,
-            scope: Scope::default(),
-            hidden: false,
-            selected: &[],
-            enabled: true,
-            encaixe: None,
-            looks: &[],
-            order: &[],
-            rows: 1,
-            search: "",
-            colour_on: false,
-            expanded: true,
-        };
-        let ctx = fresh();
-        let tr = Tr::new("pt-BR");
-        let screen = Vec2::new(1280.0, 680.0);
-        let rect = expanded_rect(screen.x, screen.y);
-        let drawn = settle(&ctx, &tr, &state, rect, screen);
-        let search = control(&drawn, Control::Search).center();
-        let _ = render_rect(
-            &ctx,
-            &tr,
-            &state,
-            vec![egui::Event::PointerMoved(search)],
-            egui::Modifiers::NONE,
-            rect,
-            screen,
-        );
-        let press = |pressed| egui::Event::PointerButton {
-            pos: search,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let _ = render_rect(
-            &ctx,
-            &tr,
-            &state,
-            vec![press(true)],
-            egui::Modifiers::NONE,
-            rect,
-            screen,
-        );
-        let _ = render_rect(
-            &ctx,
-            &tr,
-            &state,
-            vec![press(false)],
-            egui::Modifiers::NONE,
-            rect,
-            screen,
-        );
-        assert!(ctx.text_edit_focused(), "the search field takes the click");
-        let _ = render_rect(
-            &ctx,
-            &tr,
-            &state,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: Some(egui::Key::Escape),
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-            egui::Modifiers::NONE,
-            rect,
-            screen,
-        );
-        assert!(!ctx.text_edit_focused(), "Esc leaves the search field");
     }
 }

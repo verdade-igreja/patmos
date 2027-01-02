@@ -427,7 +427,6 @@ bg-colour-white = Branco
 bg-colour-black = Preto
 bg-colour-grey = Cinza
 bg-expand = Expandir fundos
-bg-collapse = Recolher fundos
 bg-filter-images = Imagens
 bg-filter-videos = Vídeos
 bg-filter-made = Criados
@@ -1397,6 +1396,7 @@ sound-test-muted = Desligue o mudo para testar.
 sound-test-failed = O som não tocou. Escolha outra saída de som.
 
 # A busca de tudo (Ctrl/Cmd+K)
+find-words-lyrics = músicas canções hinos
 find-any-hint = Buscar música, fundo, slide, roteiro ou configuração
 find-any-recent = Abertos por último
 find-any-found = Encontrados

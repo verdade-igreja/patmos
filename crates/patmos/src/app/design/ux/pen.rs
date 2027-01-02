@@ -101,7 +101,6 @@ pub(super) fn window_with(
             },
             busy: Busy::None,
             page: false,
-            fundos_expanded: false,
         };
         let _ = frame(ui, visibility, centre, &tr, &input);
     });

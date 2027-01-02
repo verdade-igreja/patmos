@@ -465,7 +465,6 @@ mod tests {
             open: super::super::shell::OpenItem::Song,
             busy: super::super::shell::Busy::None,
             page: false,
-            fundos_expanded: false,
         };
         let plain = super::super::shell::regions(window, visibility, metrics, centre);
         for shown in [Shown::Float, Shown::Under] {
